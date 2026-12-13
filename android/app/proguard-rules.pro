@@ -40,3 +40,7 @@
 # Kotlin runtime metadata used by reflection-based plugin code.
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlin.**
+
+# Play Billing (transitive via plugins) references Error Prone annotations
+# that are not on the runtime classpath; they are compile-time only.
+-dontwarn com.google.errorprone.annotations.**
