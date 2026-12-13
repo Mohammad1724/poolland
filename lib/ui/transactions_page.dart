@@ -10,7 +10,6 @@ import '../data/models.dart';
 import '../data/repository.dart';
 import 'design.dart';
 import 'forms/transaction_edit_page.dart';
-import 'theme.dart';
 import 'widgets/txn_actions.dart';
 import 'widgets/widgets.dart';
 
@@ -20,6 +19,7 @@ enum _TxnDirectionTab { all, outflows, inflows }
 
 class TransactionsPage extends StatefulWidget {
   const TransactionsPage({super.key, this.controller});
+
   /// Owned by the shell, so tapping the already-open tab can scroll this page
   /// back to the top. Tests and other callers can leave it null.
   final ScrollController? controller;
@@ -86,7 +86,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   Widget _filterGroupLabel(String label) => Text(
     label.tr,
     style: TextStyle(
-      fontSize: FontSizes.small,
+      fontSize: FontSizes.body,
       fontWeight: FontWeight.w700,
       color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
     ),
@@ -96,12 +96,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
     final scheme = Theme.of(context).colorScheme;
     final items = <(_TxnDirectionTab, String, Color)>[
       (_TxnDirectionTab.all, 'All'.tr, scheme.primary),
-      (_TxnDirectionTab.outflows, 'Outflows'.tr, AppTheme.expense),
-      (_TxnDirectionTab.inflows, 'Inflows'.tr, AppTheme.revenue),
+      (
+        _TxnDirectionTab.outflows,
+        'Outflows'.tr,
+        SemanticColors.of(context).expense,
+      ),
+      (
+        _TxnDirectionTab.inflows,
+        'Inflows'.tr,
+        SemanticColors.of(context).revenue,
+      ),
     ];
 
     return Container(
-      constraints: const BoxConstraints(minHeight: 38),
+      constraints: const BoxConstraints(minHeight: 54),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
@@ -133,7 +141,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: FontSizes.caption,
                       fontWeight: _directionTab == tab
                           ? FontWeight.w800
                           : FontWeight.w600,
@@ -253,21 +261,28 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: FontSizes.body,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Income {income} • Expense {expense}'.trArgs({
-                          'income': Money.text(summary.income, compact: true),
-                          'expense': Money.text(summary.expense, compact: true),
-                        }),
+                        'Income received {income} • Expenses paid {expense}'
+                            .trArgs({
+                              'income': Money.text(
+                                summary.income,
+                                compact: true,
+                              ),
+                              'expense': Money.text(
+                                summary.expensePaid,
+                                compact: true,
+                              ),
+                            }),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: FontSizes.caption,
                           color: onSurface.withValues(alpha: 0.6),
                         ),
                       ),
@@ -320,14 +335,13 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 const SizedBox(height: 6),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: FilterChip(
+                  child: AppFilterChip(
                     key: const ValueKey('txn_search_all_months_chip'),
-                    visualDensity: VisualDensity.compact,
                     selected: _searchAllMonths,
                     onSelected: (v) => setState(() => _searchAllMonths = v),
                     label: Text(
                       'Search in all months'.tr,
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(fontSize: FontSizes.caption),
                     ),
                   ),
                 ),
@@ -379,17 +393,16 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                   TxnScope.business,
                                   TxnScope.personal,
                                 ])
-                                  ChoiceChip(
+                                  AppChoiceChip(
                                     label: Text(
                                       opt == null ? 'All'.tr : opt.label,
                                       style: const TextStyle(
-                                        fontSize: FontSizes.small,
+                                        fontSize: FontSizes.body,
                                       ),
                                     ),
                                     showCheckmark: false,
                                     selected: repo.scopeFilter == opt,
-                                    onSelected: (_) =>
-                                        repo.setScopeFilter(opt),
+                                    onSelected: (_) => repo.setScopeFilter(opt),
                                   ),
                               ],
                             ),
@@ -400,7 +413,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                               spacing: Insets.sm,
                               runSpacing: Insets.sm,
                               children: [
-                                ChoiceChip(
+                                AppChoiceChip(
                                   label: Text('All'.tr),
                                   showCheckmark: false,
                                   selected: _kind == null,
@@ -408,7 +421,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                       setState(() => _kind = null),
                                 ),
                                 for (final k in TxnKind.values)
-                                  ChoiceChip(
+                                  AppChoiceChip(
                                     avatar: Icon(k.icon, size: 15),
                                     label: Text(k.shortLabel),
                                     showCheckmark: false,
@@ -443,6 +456,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         Expanded(
           child: list.isEmpty
               ? EmptyState(
+                  onRefresh: () => repo.refreshAll(),
                   icon: Icons.receipt_long_outlined,
                   title: hasActiveFilters
                       ? 'No items found'
@@ -460,137 +474,154 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     onRefresh: () => repo.refreshAll(),
                     color: Theme.of(context).colorScheme.primary,
                     child: ListView.builder(
-                  controller: widget.controller,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-                  // Build a bit beyond the viewport so fast flings over long
-                  // histories never show blank space.
-                  // ignore: deprecated_member_use
-                  cacheExtent: 600,
-                  itemCount: groupList.length,
-                  itemBuilder: (context, groupIndex) {
-                    final entry = groupList[groupIndex];
-                    final dayTotal = entry.value.fold<double>(
-                      0,
-                      (a, t) =>
-                          a +
-                          (t.kind == TxnKind.expense ||
-                                  t.kind == TxnKind.refund ||
-                                  t.kind == TxnKind.payablePayment
-                              ? -Ledger.base(t)
-                              : Ledger.base(t)),
-                    );
-                    return RepaintBoundary(
-                      child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  J.dFull(entry.value.first.date),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: onSurface.withValues(alpha: 0.72),
+                      controller: widget.controller,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                      // Build a bit beyond the viewport so fast flings over long
+                      // histories never show blank space.
+                      // ignore: deprecated_member_use
+                      cacheExtent: 600,
+                      itemCount: groupList.length,
+                      itemBuilder: (context, groupIndex) {
+                        final entry = groupList[groupIndex];
+                        final dayTotal = entry.value.fold<double>(
+                          0,
+                          (a, t) =>
+                              a +
+                              (t.kind == TxnKind.expense ||
+                                      t.kind == TxnKind.refund ||
+                                      t.kind == TxnKind.payablePayment
+                                  ? -Ledger.base(t)
+                                  : Ledger.base(t)),
+                        );
+                        return EnterMotion(
+                          index: groupIndex,
+                          child: RepaintBoundary(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    4,
+                                    12,
+                                    4,
+                                    6,
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth:
-                                      MediaQuery.sizeOf(context).width < 360
-                                      ? 110
-                                      : 180,
-                                ),
-                                child: Text(
-                                  Money.text(
-                                    dayTotal,
-                                    compact: true,
-                                    signed: true,
-                                  ),
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.ellipsis,
-                                  textDirection: TextDirection.ltr,
-                                  textAlign: TextAlign.end,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: dayTotal > 0
-                                        ? AppTheme.revenue
-                                        : dayTotal < 0
-                                        ? AppTheme.expense
-                                        : onSurface.withValues(alpha: 0.6),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Card(
-                          // Clips the swipe hint to the card's rounded corners,
-                          // so a row can slide without spilling over the edge.
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              for (
-                                var i = 0;
-                                i < entry.value.length;
-                                i++
-                              ) ...[
-                                // The same swipe-reveal actions as the
-                                // dashboard, the personal page and the customer
-                                // statement: edit, duplicate, delete. One
-                                // gesture vocabulary for every transaction row
-                                // in the app, which is also what the gesture
-                                // tour promises.
-                                SwipeActions(
-                                  key: ValueKey(
-                                    'txn-swipe-${entry.value[i].id}',
-                                  ),
-                                  actions: txnSwipeActions(
-                                    context,
-                                    entry.value[i],
-                                    repo,
-                                  ),
-                                  child: TxnTile(
-                                    txn: entry.value[i],
-                                    categoryName: repo.categoryName(
-                                      entry.value[i].categoryId,
-                                    ),
-                                    customerName: repo.customerName(
-                                      entry.value[i].customerId,
-                                    ),
-                                    onTap: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => TransactionEditPage(
-                                          existing: entry.value[i],
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          J.dFull(entry.value.first.date),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: FontSizes.caption,
+                                            fontWeight: FontWeight.w700,
+                                            color: onSurface.withValues(
+                                              alpha: 0.72,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                      const SizedBox(width: 8),
+                                      ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          maxWidth:
+                                              MediaQuery.sizeOf(context).width <
+                                                  360
+                                              ? 110
+                                              : 180,
+                                        ),
+                                        child: Text(
+                                          Money.text(
+                                            dayTotal,
+                                            compact: true,
+                                            signed: true,
+                                          ),
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          overflow: TextOverflow.ellipsis,
+                                          textDirection: TextDirection.ltr,
+                                          textAlign: TextAlign.end,
+                                          style: TextStyle(
+                                            fontSize: FontSizes.caption,
+                                            fontWeight: FontWeight.w800,
+                                            color: dayTotal > 0
+                                                ? SemanticColors.of(context)
+                                                      .revenue
+                                                : dayTotal < 0
+                                                ? SemanticColors.of(context)
+                                                      .expense
+                                                : onSurface.withValues(
+                                                    alpha: 0.6,
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                if (i != entry.value.length - 1)
-                                  Divider(
-                                    height: 1,
-                                    color: Theme.of(context).dividerColor,
+                                Card(
+                                  // Clips the swipe hint to the card's rounded corners,
+                                  // so a row can slide without spilling over the edge.
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    children: [
+                                      for (
+                                        var i = 0;
+                                        i < entry.value.length;
+                                        i++
+                                      ) ...[
+                                        // The same swipe-reveal actions as the
+                                        // dashboard and the customer
+                                        // statement: edit, duplicate, delete. One
+                                        // gesture vocabulary for every transaction row
+                                        // in the app, which is also what the gesture
+                                        // tour promises.
+                                        SwipeActions(
+                                          key: ValueKey(
+                                            'txn-swipe-${entry.value[i].id}',
+                                          ),
+                                          actions: txnSwipeActions(
+                                            context,
+                                            entry.value[i],
+                                            repo,
+                                          ),
+                                          child: TxnTile(
+                                            txn: entry.value[i],
+                                            categoryName: repo.categoryName(
+                                              entry.value[i].categoryId,
+                                            ),
+                                            customerName: repo.customerName(
+                                              entry.value[i].customerId,
+                                            ),
+                                            onTap: () => Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    TransactionEditPage(
+                                                      existing: entry.value[i],
+                                                    ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        if (i != entry.value.length - 1)
+                                          Divider(
+                                            height: 1,
+                                            color: Theme.of(context)
+                                                .dividerColor,
+                                          ),
+                                      ],
+                                    ],
                                   ),
+                                ),
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
+                        );
+                      },
                     ),
-                    );
-                  },
-                ),
-                ),
+                  ),
                 ),
         ),
       ],

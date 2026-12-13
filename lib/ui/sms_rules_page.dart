@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../core/localization.dart';
@@ -9,7 +12,6 @@ import '../core/sms/sms_models.dart';
 import '../core/sms/sms_parser.dart';
 import '../data/repository.dart';
 import '../data/store.dart';
-import 'theme.dart';
 import 'widgets/widgets.dart';
 
 Future<void> _syncArrivalRuleHints(AppRepository repo) {
@@ -100,11 +102,10 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
                     'Inbox messages enter the review queue only when matched by an enabled rule. Pasted messages can be added manually. No transaction is recorded until you review it and explicitly choose Personal or VPN business.'
                         .tr,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: FontSizes.caption,
                       height: 1.6,
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.68),
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.68),
                     ),
                   ),
                 ],
@@ -146,11 +147,10 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
                       : 'No custom rules yet. Add a sender ID or phrase to recognize a bank or payment service not listed above.'
                             .tr,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: FontSizes.caption,
                     height: 1.6,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.68),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.68),
                   ),
                 ),
               )
@@ -165,20 +165,14 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
                 child: Text(
                   'No items found'.tr,
                   style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.68),
+                    fontSize: FontSizes.caption,
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.68),
                   ),
                 ),
               )
             else
-              _ruleCard(
-                context,
-                repo,
-                filteredBuiltin,
-                allowDelete: false,
-              ),
+              _ruleCard(context, repo, filteredBuiltin, allowDelete: false),
           ],
         ),
       ),
@@ -218,7 +212,7 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
       leading: Icon(
         allowDelete ? Icons.rule_rounded : Icons.account_balance_outlined,
         size: 20,
-        color: enabled ? AppTheme.primary : null,
+        color: enabled ? SemanticColors.of(context).primary : null,
       ),
       title: Row(
         children: [
@@ -228,16 +222,16 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 13.5,
+                fontSize: FontSizes.body,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
           if (modified) ...[
             const SizedBox(width: 6),
-            const TagChip(
+            TagChip(
               'Customized',
-              color: AppTheme.info,
+              color: SemanticColors.of(context).info,
               dense: true,
             ),
           ],
@@ -247,28 +241,25 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
         _ruleDescription(rule),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 10.5, height: 1.35),
+        style: const TextStyle(fontSize: FontSizes.caption, height: 1.35),
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
             tooltip: 'Edit'.tr,
-            visualDensity: VisualDensity.compact,
             onPressed: () => _openEditRule(context, existingRule: rule),
             icon: const Icon(Icons.edit_outlined, size: 19),
           ),
           if (modified)
             IconButton(
               tooltip: 'Reset to default'.tr,
-              visualDensity: VisualDensity.compact,
               onPressed: () => _resetBuiltinRule(context, repo, rule),
               icon: const Icon(Icons.restart_alt_rounded, size: 19),
             ),
           if (allowDelete)
             IconButton(
               tooltip: 'Delete custom rule'.tr,
-              visualDensity: VisualDensity.compact,
               onPressed: () => _deleteRule(context, repo, rule),
               icon: const Icon(Icons.delete_outline_rounded, size: 19),
             ),
@@ -282,9 +273,7 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
                 if (context.mounted) {
                   showSnack(
                     context,
-                    value
-                        ? 'Recognition rule enabled.'
-                        : 'Recognition rule disabled. Messages that no longer match an enabled rule are removed from the review queue.',
+                    value ? 'Recognition rule enabled.' : 'Recognition rule disabled. Messages that no longer match an enabled rule are removed from the review queue.',
                   );
                 }
               },
@@ -313,9 +302,7 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
         );
       }
     }
-    details.add(
-      rule.defaultUnit == AmountUnit.rial ? 'Rials'.tr : 'Tomans'.tr,
-    );
+    details.add(rule.defaultUnit == AmountUnit.rial ? 'Rials'.tr : 'Tomans'.tr);
     return details.join(' · ');
   }
 
@@ -339,9 +326,8 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
     final confirmed = await confirmDialog(
       context,
       title: 'Reset to default'.tr,
-      message:
-          'Reset "{bank}" recognition settings back to factory defaults?'
-              .trArgs({'bank': rule.bankName.tr}),
+      message: 'Reset "{bank}" recognition settings back to factory defaults?'
+          .trArgs({'bank': rule.bankName.tr}),
       okLabel: 'Reset'.tr,
     );
     if (!confirmed) return;
@@ -358,9 +344,8 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
     final confirmed = await confirmDialog(
       context,
       title: 'Delete custom rule?'.tr,
-      message:
-          'This rule will no longer identify SMS messages. Existing transactions will not be changed.'
-              .tr,
+      message: 'This rule will no longer identify SMS messages. Existing transactions will not be changed.'
+          .tr,
       okLabel: 'Delete'.tr,
       danger: true,
     );
@@ -374,11 +359,7 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
 /// Form for adding or editing a bank or payment-provider recognition rule
 /// (supports both built-in banks and custom rules).
 class SmsRuleEditPage extends StatefulWidget {
-  const SmsRuleEditPage({
-    super.key,
-    this.initialMessage,
-    this.existingRule,
-  });
+  const SmsRuleEditPage({super.key, this.initialMessage, this.existingRule});
 
   final SmsMessage? initialMessage;
   final BankRule? existingRule;
@@ -490,9 +471,8 @@ class _SmsRuleEditPageState extends State<SmsRuleEditPage> {
                 final ok = await confirmDialog(
                   context,
                   title: 'Reset to default'.tr,
-                  message:
-                      'Reset "{bank}" recognition settings back to factory defaults?'
-                          .trArgs({'bank': builtin.bankName.tr}),
+                  message: 'Reset "{bank}" recognition settings back to factory defaults?'
+                      .trArgs({'bank': builtin.bankName.tr}),
                   okLabel: 'Reset'.tr,
                 );
                 if (!ok) return;
@@ -517,11 +497,10 @@ class _SmsRuleEditPageState extends State<SmsRuleEditPage> {
                         : 'The sender and SMS sample are prefilled. Confirm the bank or service name and detection hints before saving.')
                     .tr,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: FontSizes.caption,
                   height: 1.6,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.68),
+                  color: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.68),
                 ),
               ),
             ),
@@ -564,15 +543,15 @@ class _SmsRuleEditPageState extends State<SmsRuleEditPage> {
             const SizedBox(height: 18),
             Text(
               'Assumed amount unit (if the message omits it)'.tr,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                fontSize: FontSizes.body,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 8),
-            SegmentedButton<AmountUnit>(
+            AppSegmented<AmountUnit>(
               segments: [
-                ButtonSegment(
-                  value: AmountUnit.rial,
-                  label: Text('Rials'.tr),
-                ),
+                ButtonSegment(value: AmountUnit.rial, label: Text('Rials'.tr)),
                 ButtonSegment(
                   value: AmountUnit.toman,
                   label: Text('Tomans'.tr),
@@ -649,7 +628,7 @@ class _SmsRuleEditPageState extends State<SmsRuleEditPage> {
           Expanded(
             child: Text(
               message,
-              style: const TextStyle(fontSize: 12, height: 1.5),
+              style: const TextStyle(fontSize: FontSizes.caption, height: 1.5),
             ),
           ),
         ],

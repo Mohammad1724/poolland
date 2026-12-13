@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../core/format_utils.dart';
@@ -6,7 +9,6 @@ import '../../core/haptics.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
-import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../motion_kit.dart';
 import 'sms_review_sheet.dart';
@@ -118,7 +120,9 @@ class _PaymentSheetState extends State<_PaymentSheet> {
     final balance = repo.balanceOf(widget.customer);
     final absBalance = balance.abs();
     final catKind = _receive ? TxnKind.income : TxnKind.expense;
-    final accent = _receive ? AppTheme.revenue : AppTheme.expense;
+    final accent = _receive
+        ? SemanticColors.of(context).revenue
+        : SemanticColors.of(context).expense;
     final actionLabel = _busy
         ? 'Saving…'
         : (_receive ? 'Record receipt' : 'Record payment');
@@ -151,7 +155,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                   'customer': widget.customer.name,
                 }),
                 style: const TextStyle(
-                  fontSize: 15,
+                  fontSize: FontSizes.title,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -169,12 +173,12 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                         'amount': Money.text(balance, signed: true),
                       }),
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: FontSizes.caption,
                   color: scheme.onSurface.withValues(alpha: 0.6),
                 ),
               ),
               const SizedBox(height: 16),
-              SegmentedButton<bool>(
+              AppSegmented<bool>(
                 segments: [
                   ButtonSegment(
                     value: true,
@@ -227,8 +231,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                     final typed = parseAmount(_amount.text);
                     final halfBal = (absBalance / 2).roundToDouble();
                     final isFull = (typed - absBalance).abs() < 1;
-                    final isHalf =
-                        halfBal > 0 && (typed - halfBal).abs() < 1;
+                    final isHalf = halfBal > 0 && (typed - halfBal).abs() < 1;
                     return Wrap(
                       spacing: 8,
                       runSpacing: 6,
@@ -262,7 +265,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                             child: Text(
                               '${'Full balance'.tr} (${Money.text(absBalance, compact: true)})',
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: FontSizes.caption,
                                 fontWeight: isFull
                                     ? FontWeight.w800
                                     : FontWeight.w600,
@@ -302,7 +305,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                             child: Text(
                               '50% of balance'.tr,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: FontSizes.caption,
                                 fontWeight: isHalf
                                     ? FontWeight.w800
                                     : FontWeight.w600,
@@ -330,8 +333,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                   catKind,
                   scope: TxnScope.business,
                 ),
-                onSelectCategory: (cat) =>
-                    setState(() => _categoryId = cat.id),
+                onSelectCategory: (cat) => setState(() => _categoryId = cat.id),
               ),
               const SizedBox(height: 12),
               AppTextField(

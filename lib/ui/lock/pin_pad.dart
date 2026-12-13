@@ -36,7 +36,7 @@ class _PinDotsState extends State<PinDots> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(PinDots old) {
     super.didUpdateWidget(old);
-    if (widget.error && !old.error && Motion.motionEnabled) {
+    if (widget.error && !old.error && Motion.on(context)) {
       _shake.forward(from: 0);
     }
   }
@@ -59,13 +59,16 @@ class _PinDotsState extends State<PinDots> with SingleTickerProviderStateMixin {
             // Changing the key restarts the little pop whenever the dot's
             // filled state flips.
             key: ValueKey('pin-dot-$i-${i < widget.filled}'),
-            tween: Tween(begin: Motion.motionEnabled ? 1.30 : 1.0, end: 1.0),
+            tween: Tween(begin: Motion.on(context) ? 1.30 : 1.0, end: 1.0),
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOut,
             builder: (context, scale, child) =>
                 Transform.scale(scale: scale, child: child),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
+              duration: Motion.adaptive(
+                context,
+                const Duration(milliseconds: 120),
+              ),
               margin: const EdgeInsets.symmetric(horizontal: 7),
               width: 13,
               height: 13,
@@ -83,7 +86,7 @@ class _PinDotsState extends State<PinDots> with SingleTickerProviderStateMixin {
           ),
       ],
     );
-    if (!Motion.motionEnabled) return row;
+    if (!Motion.on(context)) return row;
     return AnimatedBuilder(
       animation: _shake,
       builder: (context, child) {
@@ -117,14 +120,16 @@ class PinPad extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final persian = AppLocalization.languageCode == 'fa';
-    String label(int digit) =>
-        persian ? Fmt.toFaDigits('$digit') : '$digit';
+    String label(int digit) => persian ? Fmt.toFaDigits('$digit') : '$digit';
 
     Widget key(int digit) => _PinKey(
       onPressed: enabled ? () => onDigit('$digit') : null,
       child: Text(
         label(digit),
-        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          fontSize: FontSizes.display,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
 

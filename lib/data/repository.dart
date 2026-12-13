@@ -1,5 +1,8 @@
+import 'dart:async' show Zone, unawaited;
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../core/app_lock.dart';
@@ -93,8 +96,8 @@ class AppRepository extends ChangeNotifier {
     );
     subscriptions = _readBox(
       'subscriptions',
-      () => s.loadSubscriptions()
-        ..sort((a, b) => a.endDate.compareTo(b.endDate)),
+      () =>
+          s.loadSubscriptions()..sort((a, b) => a.endDate.compareTo(b.endDate)),
     );
     transactions = _readBox(
       'transactions',
@@ -102,6 +105,9 @@ class AppRepository extends ChangeNotifier {
     );
     categories = _readBox('categories', s.loadCategories);
     plans = _readBox('plans', s.loadPlans);
+    final pinState = s.pinAttemptState();
+    _pinFailures = pinState.failures;
+    _pinLockedUntil = pinState.lockedUntil;
     smsRules = _readBox('sms_rules', s.loadSmsRules);
     smsHistory = _readBox('sms_state_v2', s.loadSmsHistory);
     budgets = _readBox('budgets', s.loadBudgets);
@@ -154,6 +160,8 @@ class AppRepository extends ChangeNotifier {
   List<Txn>? _visibleTxns;
   Balances? _totals;
   double? _cashBalance;
+  double? _futureNetCash;
+  double? _personalNetCashToDate;
   int? _activeSubsCount;
   List<Subscription>? _alerts;
   Map<String, double>? _balancesMap;
@@ -179,6 +187,8 @@ class AppRepository extends ChangeNotifier {
     _visibleTxns = null;
     _totals = null;
     _cashBalance = null;
+    _futureNetCash = null;
+    _personalNetCashToDate = null;
     _activeSubsCount = null;
     _alerts = null;
     _balancesMap = null;
@@ -191,8 +201,7 @@ class AppRepository extends ChangeNotifier {
 
   List<Customer> get activeCustomers {
     _syncCache();
-    return _activeCustomers ??=
-        customers.where((c) => !c.archived).toList();
+    return _activeCustomers ??= customers.where((c) => !c.archived).toList();
   }
 
   List<Plan> get activePlans {
@@ -212,9 +221,7 @@ class AppRepository extends ChangeNotifier {
   Subscription? subscriptionById(String? id) {
     if (id == null) return null;
     _syncCache();
-    final map = _subscriptionsById ??= {
-      for (final s in subscriptions) s.id: s,
-    };
+    final map = _subscriptionsById ??= {for (final s in subscriptions) s.id: s};
     return map[id];
   }
 
@@ -245,9 +252,10 @@ class AppRepository extends ChangeNotifier {
     TxnKind categoryKind, {
     TxnScope scope = TxnScope.business,
   }) =>
-      categoriesOf(categoryKind, scope: scope)
-          .where((c) => c.isShortcut)
-          .toList()
+      categoriesOf(
+          categoryKind,
+          scope: scope,
+        ).where((c) => c.isShortcut).toList()
         ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
   /// Categories used the most in real transactions, for preset chips:
@@ -383,8 +391,9 @@ class AppRepository extends ChangeNotifier {
     if (scope == null) return transactions;
     _syncCache();
     if (scope == TxnScope.business) return businessTxns;
-    return _personalTxns ??=
-        transactions.where((t) => t.scope == TxnScope.personal).toList();
+    return _personalTxns ??= transactions
+        .where((t) => t.scope == TxnScope.personal)
+        .toList();
   }
 
   /// Business transactions — everything except personal transactions.
@@ -392,8 +401,9 @@ class AppRepository extends ChangeNotifier {
   /// do not distort VPN business profit.
   List<Txn> get businessTxns {
     _syncCache();
-    return _businessTxns ??=
-        transactions.where((t) => t.scope != TxnScope.personal).toList();
+    return _businessTxns ??= transactions
+        .where((t) => t.scope != TxnScope.personal)
+        .toList();
   }
 
   Summary summary({DateTime? from, DateTime? to, TxnScope? scope}) {
@@ -403,7 +413,8 @@ class AppRepository extends ChangeNotifier {
         '${to?.millisecondsSinceEpoch ?? '-'}|${scope?.name ?? '-'}';
     return _summaryCache.putIfAbsent(
       key,
-      () => Ledger.summarize(scopeTxns(scope), from: from, to: to, scope: scope),
+      () =>
+          Ledger.summarize(scopeTxns(scope), from: from, to: to, scope: scope),
     );
   }
 
@@ -412,7 +423,8 @@ class AppRepository extends ChangeNotifier {
     final key = '$months|${scope?.name ?? '-'}';
     return _seriesCache.putIfAbsent(
       key,
-      () => Ledger.monthlySeries(scopeTxns(scope), months: months, scope: scope),
+      () =>
+          Ledger.monthlySeries(scopeTxns(scope), months: months, scope: scope),
     );
   }
 
@@ -442,8 +454,10 @@ class AppRepository extends ChangeNotifier {
 
   List<Subscription> get alerts {
     _syncCache();
-    return _alerts ??=
-        Ledger.alerts(subscriptions, reminderDays: settings.reminderDays);
+    return _alerts ??= Ledger.alerts(
+      subscriptions,
+      reminderDays: settings.reminderDays,
+    );
   }
 
   int get activeSubsCount {
@@ -453,15 +467,46 @@ class AppRepository extends ChangeNotifier {
 
   Map<String, double> balancesMap() {
     _syncCache();
-    return _balancesMap ??=
-        Ledger.balancesByCustomer(customers, businessTxns);
+    return _balancesMap ??= Ledger.balancesByCustomer(customers, businessTxns);
   }
 
-  /// Cash/bank balance = opening balance + net business cash flow.
+  /// Cash/bank balance **today** = opening balance + net business cash
+  /// flow dated up to today.
+  ///
+  /// Future-dated entries (a renewal recorded ahead of its start, a
+  /// scheduled expense) are not money in the till yet; counting them —
+  /// the old behaviour — overstated the balance until their date arrived
+  /// and then nothing visibly changed. They are reported separately in
+  /// [futureNetCash] so the exclusion is transparent, not silent.
+  /// Personal entries never touch this balance: the opening cash is the
+  /// business float, and personal money has its own [personalNetCashToDate].
   double get cashBalance {
     _syncCache();
     return _cashBalance ??=
-        settings.openingCash + summary(scope: TxnScope.business).netCash;
+        settings.openingCash +
+        summary(to: J.today, scope: TxnScope.business).netCash;
+  }
+
+  /// Net business cash flow dated after today — excluded from
+  /// [cashBalance] until its date arrives.
+  double get futureNetCash {
+    _syncCache();
+    return _futureNetCash ??= summary(
+      from: J.addDays(J.today, 1),
+      scope: TxnScope.business,
+    ).netCash;
+  }
+
+  /// Net personal cash flow up to today. There is no personal opening
+  /// balance in settings, so this is a flow total, not a balance — the UI
+  /// labels it as such instead of presenting a period number as money
+  /// currently held.
+  double get personalNetCashToDate {
+    _syncCache();
+    return _personalNetCashToDate ??= summary(
+      to: J.today,
+      scope: TxnScope.personal,
+    ).netCash;
   }
 
   /// Sorted list of debtors (contacts who owe us).
@@ -535,9 +580,7 @@ class AppRepository extends ChangeNotifier {
         .map((s) => s.id)
         .toSet();
     for (final t in transactions.where(
-      (t) =>
-          t.customerId == id ||
-          subscriptionIds.contains(t.subscriptionId),
+      (t) => t.customerId == id || subscriptionIds.contains(t.subscriptionId),
     )) {
       if (withData) {
         await store.deleteTxn(t.id);
@@ -581,7 +624,23 @@ class AppRepository extends ChangeNotifier {
     await reload();
   }
 
+  /// Deterministic record id for an idempotent operation, so a retry
+  /// (double-tap, crash between writes, re-approving an SMS) lands on
+  /// the same rows instead of creating duplicates.
+  static String _operationRecordId(String operationId, String part) =>
+      'op-${sha256.convert(utf8.encode('$operationId:$part'))}';
+
+  /// Sales currently being written, by operation id. A concurrent call
+  /// with the same id joins the in-flight write instead of racing it.
+  final Map<String, Future<Subscription>> _salesInFlight = {};
+
   /// Record a subscription sale, including income and any immediate payment.
+  ///
+  /// Pass a stable [operationId] (one per form instance / per SMS) to
+  /// make the sale idempotent: repeating the call with the same id
+  /// returns the original subscription and writes only the records a
+  /// crashed first attempt failed to reach — never a second sale.
+  /// Without an id every call is a new sale, as before.
   Future<Subscription> sellSubscription({
     required Customer customer,
     Plan? plan,
@@ -596,30 +655,113 @@ class AppRepository extends ChangeNotifier {
     String note = '',
     String? categoryId,
     int deviceCount = 1,
+    String? operationId,
+  }) {
+    if (operationId == null) {
+      return _sellSubscription(
+        customer: customer,
+        plan: plan,
+        title: title,
+        price: price,
+        currencyCode: currencyCode,
+        start: start,
+        end: end,
+        received: received,
+        receiveCurrency: receiveCurrency,
+        autoRenew: autoRenew,
+        note: note,
+        categoryId: categoryId,
+        deviceCount: deviceCount,
+      );
+    }
+    final inFlight = _salesInFlight[operationId];
+    if (inFlight != null) return inFlight;
+    final future = _sellSubscription(
+      customer: customer,
+      plan: plan,
+      title: title,
+      price: price,
+      currencyCode: currencyCode,
+      start: start,
+      end: end,
+      received: received,
+      receiveCurrency: receiveCurrency,
+      autoRenew: autoRenew,
+      note: note,
+      categoryId: categoryId,
+      deviceCount: deviceCount,
+      operationId: operationId,
+    );
+    _salesInFlight[operationId] = future;
+    // Keep the map bounded to in-flight work; the deterministic ids on
+    // disk are the durable idempotency record.
+    future.then<void>(
+      (_) {
+        _salesInFlight.remove(operationId);
+      },
+      onError: (_) {
+        _salesInFlight.remove(operationId);
+      },
+    );
+    return future;
+  }
+
+  Future<Subscription> _sellSubscription({
+    required Customer customer,
+    Plan? plan,
+    required String title,
+    required double price,
+    required String currencyCode,
+    required DateTime start,
+    required DateTime end,
+    double received = 0,
+    String? receiveCurrency,
+    bool autoRenew = false,
+    String note = '',
+    String? categoryId,
+    int deviceCount = 1,
+    String? operationId,
   }) async {
     final saleCategoryId = (categoryId == null || categoryId.isEmpty)
         ? defaultIncomeCategoryId
         : categoryId;
-    final s = Subscription(
-      id: LocalStore.newId(),
-      customerId: customer.id,
-      planId: plan?.id,
-      planName: title,
-      startDate: J.dateOnly(start),
-      endDate: J.dateOnly(end),
-      amount: price,
-      currency: currencyCode,
-      deviceCount: deviceCount,
-      note: note,
-      autoRenew: autoRenew,
-      createdAt: DateTime.now(),
-    );
-    await store.putSubscription(s);
+    final subscriptionId = operationId == null
+        ? LocalStore.newId()
+        : _operationRecordId(operationId, 'subscription');
+    // A previous attempt with this operation id may have written some
+    // or all of the records before dying. Reuse what is on disk and
+    // only fill the gaps.
+    final existingRaw = store.subscriptions.get(subscriptionId);
+    final s = existingRaw is Map
+        ? Subscription.fromMap(Map<String, dynamic>.from(existingRaw))
+        : Subscription(
+            id: subscriptionId,
+            customerId: customer.id,
+            planId: plan?.id,
+            planName: title,
+            startDate: J.dateOnly(start),
+            endDate: J.dateOnly(end),
+            amount: price,
+            currency: currencyCode,
+            deviceCount: deviceCount,
+            note: note,
+            autoRenew: autoRenew,
+            createdAt: DateTime.now(),
+          );
+    if (existingRaw == null) await store.putSubscription(s);
+
+    Future<void> putTxnIfAbsent(Txn txn) async {
+      if (!store.transactions.containsKey(txn.id)) {
+        await store.putTxn(txn);
+      }
+    }
 
     if (price > 0) {
-      await store.putTxn(
+      await putTxnIfAbsent(
         Txn(
-          id: LocalStore.newId(),
+          id: operationId == null
+              ? LocalStore.newId()
+              : _operationRecordId(operationId, 'income'),
           kind: TxnKind.income,
           amount: price,
           currency: currencyCode,
@@ -637,9 +779,11 @@ class AppRepository extends ChangeNotifier {
 
     final cur = receiveCurrency ?? currencyCode;
     if (received > 0) {
-      await store.putTxn(
+      await putTxnIfAbsent(
         Txn(
-          id: LocalStore.newId(),
+          id: operationId == null
+              ? LocalStore.newId()
+              : _operationRecordId(operationId, 'receive'),
           kind: TxnKind.receive,
           amount: received,
           currency: cur,
@@ -655,27 +799,34 @@ class AppRepository extends ChangeNotifier {
     }
 
     await reload();
-    return s;
+    // Return the on-disk record (the original, on a retry).
+    return subscriptionById(s.id) ?? s;
   }
 
   /// Renew a subscription, starting the new one the day after the previous end date.
+  ///
+  /// [operationId] is forwarded to [sellSubscription]; note the start
+  /// date is derived from [old], so a retry with the same id and the
+  /// same [old] deterministically reproduces — and reuses — the first
+  /// renewal instead of stacking another period.
   Future<Subscription> renewSubscription(
     Subscription old, {
     int? months,
     double? price,
     double? received,
     String? currencyCode,
+    String? receiveCurrency,
     DateTime? start,
     String? categoryId,
     String? note,
+    String? operationId,
   }) async {
     final customer = customerById(old.customerId);
     if (customer == null) throw StateError('Customer not found');
     final plan = planById(old.planId);
     final nextDay = J.addDays(old.endDate, 1);
     final today = J.today;
-    final startDate =
-        start ?? (nextDay.isBefore(today) ? today : nextDay);
+    final startDate = start ?? (nextDay.isBefore(today) ? today : nextDay);
     final end = plan != null
         ? plan.endFrom(startDate)
         : J.addDays(J.addMonths(startDate, months ?? 1), -1);
@@ -689,13 +840,14 @@ class AppRepository extends ChangeNotifier {
       start: startDate,
       end: end,
       received: received ?? 0,
-      receiveCurrency: currencyCode ?? old.currency,
+      receiveCurrency: receiveCurrency ?? currencyCode ?? old.currency,
       autoRenew: old.autoRenew,
       note: customNote.isNotEmpty
           ? customNote
           : 'Renewal: {plan}'.trArgs({'plan': old.planName.tr}),
       categoryId: categoryId,
       deviceCount: old.deviceCount,
+      operationId: operationId,
     );
   }
 
@@ -794,25 +946,21 @@ class AppRepository extends ChangeNotifier {
   /// Usage for all enabled budgets in the current month.
   List<BudgetUsage> budgetUsages({DateTime? now}) {
     final range = monthOf(now ?? DateTime.now());
-    return budgets
-        .where((b) => b.enabled)
-        .map((b) {
-          final cat = categoryById(b.categoryId);
-          return BudgetUsage(
-            budget: b,
-            categoryName: cat?.name ?? 'Deleted category',
-            spent: Ledger.spentIn(
-              scopeTxns(b.scope),
-              b.categoryId,
-              from: range.start,
-              to: range.end,
-              scope: b.scope,
-              categories: categories,
-            ),
-          );
-        })
-        .toList()
-      ..sort((a, b) => b.ratio.compareTo(a.ratio));
+    return budgets.where((b) => b.enabled).map((b) {
+      final cat = categoryById(b.categoryId);
+      return BudgetUsage(
+        budget: b,
+        categoryName: cat?.name ?? 'Deleted category',
+        spent: Ledger.spentIn(
+          scopeTxns(b.scope),
+          b.categoryId,
+          from: range.start,
+          to: range.end,
+          scope: b.scope,
+          categories: categories,
+        ),
+      );
+    }).toList()..sort((a, b) => b.ratio.compareTo(a.ratio));
   }
 
   Future<void> addBudget(Budget b) async {
@@ -905,8 +1053,10 @@ class AppRepository extends ChangeNotifier {
         id: LocalStore.newId(),
         kind: q.kind,
         amount: amount ?? q.amount,
-        currency: 'IRT',
-        rateToBase: settings.currency('IRT').rateToBase,
+        // Quick amounts are entered in the base currency; hardcoding IRT
+        // mispriced them whenever the base currency was changed.
+        currency: settings.baseCurrency,
+        rateToBase: settings.base.rateToBase,
         date: date ?? DateTime.now(),
         categoryId: q.categoryId,
         note: q.label,
@@ -957,7 +1107,11 @@ class AppRepository extends ChangeNotifier {
       currency: currencyCode,
       rateToBase: settings.currency(currencyCode).rateToBase,
       date: date,
-      categoryId: categoryId ?? (isReceive ? defaultIncomeCategoryId : null),
+      // A refund is contra-revenue, not an expense category; a payable
+      // settlement keeps the expense category it settles.
+      categoryId: (!isReceive && balanceOf(customer) >= -0.5)
+          ? null
+          : categoryId ?? (isReceive ? defaultIncomeCategoryId : null),
       customerId: customer.id,
       note: note.isEmpty
           ? (isReceive
@@ -1023,10 +1177,7 @@ class AppRepository extends ChangeNotifier {
   /// Moves [id] under [parentId] (or to the top level with null). Keeping
   /// the nesting one level deep: any children of [id] are flattened back
   /// to the top level when it becomes a child itself.
-  Future<void> setCategoryParent(
-    String id,
-    String? parentId,
-  ) async {
+  Future<void> setCategoryParent(String id, String? parentId) async {
     final c = categoryById(id);
     if (c == null) return;
     if (parentId == c.parentId) return;
@@ -1083,8 +1234,10 @@ class AppRepository extends ChangeNotifier {
     }
     int weight(Category c) =>
         (counts[c.id] ?? 0) +
-        (childrenOf[c.id] ?? const <Category>[])
-            .fold<int>(0, (s, k) => s + (counts[k.id] ?? 0));
+        (childrenOf[c.id] ?? const <Category>[]).fold<int>(
+          0,
+          (s, k) => s + (counts[k.id] ?? 0),
+        );
     for (final kids in childrenOf.values) {
       kids.sort((a, b) {
         final d = (counts[b.id] ?? 0).compareTo(counts[a.id] ?? 0);
@@ -1129,7 +1282,8 @@ class AppRepository extends ChangeNotifier {
       ),
     );
     if (parent != null) {
-      for (final child in categories.where((k) => k.parentId == c.id).toList()) {
+      for (final child
+          in categories.where((k) => k.parentId == c.id).toList()) {
         await store.putCategory(child.copyWith(clearParentId: true));
       }
     }
@@ -1262,20 +1416,51 @@ class AppRepository extends ChangeNotifier {
   }
 
   Future<void> upsertCurrency(CurrencyDef def) async {
+    if (def.code.trim().isEmpty ||
+        !def.rateToBase.isFinite ||
+        def.rateToBase <= 0) {
+      throw ArgumentError.value(
+        def.rateToBase,
+        'rateToBase',
+        'A currency rate must be positive',
+      );
+    }
+    // The base currency's rate is definitionally 1; letting it drift
+    // would silently rescale every converted report.
+    final effective = def.code == settings.baseCurrency
+        ? def.copyWith(rateToBase: 1)
+        : def;
     final list = [...settings.currencies];
-    final i = list.indexWhere((c) => c.code == def.code);
+    final i = list.indexWhere((c) => c.code == effective.code);
     if (i >= 0) {
-      list[i] = def;
+      list[i] = effective;
     } else {
-      list.add(def);
+      list.add(effective);
     }
     await updateSettings(settings.copyWith(currencies: list));
   }
 
-  Future<void> removeCurrency(String code) async {
-    if (code == settings.baseCurrency) return;
+  /// Whether any record still denominates money in [code]. Deleting
+  /// such a currency would leave those records pointing at a definition
+  /// that no longer exists: symbol/decimals fall back to Toman and
+  /// future edits re-rate them at 1, quietly corrupting amounts.
+  bool currencyInUse(String code) =>
+      code == settings.baseCurrency ||
+      transactions.any((t) => t.currency == code) ||
+      subscriptions.any((s) => s.currency == code) ||
+      plans.any((p) => p.currency == code) ||
+      recurringRules.any((r) => r.currency == code);
+
+  /// Remove a currency definition. Returns false — and changes
+  /// nothing — for the base currency or one still in use; the caller
+  /// tells the user why instead of the ledger silently losing the
+  /// definition under existing records.
+  Future<bool> removeCurrency(String code) async {
+    if (currencyInUse(code)) return false;
     final list = settings.currencies.where((c) => c.code != code).toList();
+    if (list.length == settings.currencies.length) return false;
     await updateSettings(settings.copyWith(currencies: list));
+    return true;
   }
 
   // ---------------- App lock ----------------
@@ -1284,8 +1469,102 @@ class AppRepository extends ChangeNotifier {
 
   /// Check a PIN against the stored hash. Always false when there is no lock,
   /// so callers cannot accidentally "unlock" an unprotected app with junk.
+  ///
+  /// Pure check with no side effects — UI entry points must use
+  /// [attemptPin] instead, or the attempt throttle can be bypassed by
+  /// guessing through whichever screen forgot to count.
   bool verifyPin(String pin) =>
       hasAppLock && AppLock.verify(pin, settings.pinHash);
+
+  // In-memory mirror of the persisted throttle state (loaded in
+  // _loadFrom). Attempts update this synchronously and persist
+  // fire-and-forget: awaiting Hive file IO before answering would
+  // stall the lock screen (and deadlock widget tests in fake async),
+  // while the write itself is queued to disk immediately. The worst
+  // case of killing the app in the same instant is one unrecorded
+  // failure, since every earlier failure was already persisted.
+  int _pinFailures = 0;
+  DateTime? _pinLockedUntil;
+
+  /// When PIN entry unlocks again after too many wrong attempts, or
+  /// null when entry is currently allowed.
+  DateTime? get pinLockedUntil {
+    final until = _pinLockedUntil;
+    if (until == null || !until.isAfter(DateTime.now())) return null;
+    return until;
+  }
+
+  Future<void> _pinPersistFuture = Future<void>.value();
+
+  void _persistPinAttempts() {
+    // Initiate the write in the root zone: the throttle state must
+    // reach disk even if the calling zone goes away (and, in widget
+    // tests, a Hive write started in fake async would otherwise never
+    // complete and would wedge store.close() in tearDown).
+    _pinPersistFuture = Zone.root.run(
+      () => store
+          .savePinAttemptState(
+            failures: _pinFailures,
+            lockedUntil: _pinLockedUntil,
+          )
+          .catchError((_) {}),
+    );
+    unawaited(_pinPersistFuture);
+  }
+
+  /// Wait for the latest throttle state to reach disk. Attempts do not
+  /// await this (the lock screen must answer immediately); it exists
+  /// for tests and for lifecycle points that can afford to flush.
+  Future<void> flushPinAttempts() => _pinPersistFuture;
+
+  /// Remaining lockout, rounded up to whole seconds for display.
+  Duration get pinLockRemaining {
+    final until = pinLockedUntil;
+    if (until == null) return Duration.zero;
+    final remaining = until.difference(DateTime.now());
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
+
+  /// One PIN entry attempt, throttled per [AppLock.lockoutFor].
+  ///
+  /// The failure count lives on disk (device-local, outside backups),
+  /// so killing/restarting the app or restoring a backup does not
+  /// reset it. A correct PIN clears the count; attempts made during a
+  /// lockout are refused without checking the PIN at all, so the
+  /// lockout cannot be used as an oracle for the right guess.
+  Future<PinAttemptResult> attemptPin(String pin) async {
+    if (!hasAppLock) return PinAttemptResult.wrong;
+    if (pinLockedUntil != null) return PinAttemptResult.lockedOut;
+    if (verifyPin(pin)) {
+      // Skip the disk write when there is nothing to clear: the common
+      // unlock path stays free of Hive IO entirely.
+      if (_pinFailures != 0 || _pinLockedUntil != null) {
+        _pinFailures = 0;
+        _pinLockedUntil = null;
+        _persistPinAttempts();
+      }
+      return PinAttemptResult.success;
+    }
+    _pinFailures += 1;
+    final lockout = AppLock.lockoutFor(_pinFailures);
+    _pinLockedUntil = lockout == Duration.zero
+        ? null
+        : DateTime.now().add(lockout);
+    _persistPinAttempts();
+    notifyListeners();
+    return lockout == Duration.zero
+        ? PinAttemptResult.wrong
+        : PinAttemptResult.lockedOut;
+  }
+
+  /// Clear the wrong-PIN count after a successful biometric unlock:
+  /// the owner proved themselves, so the throttle has done its job.
+  Future<void> clearPinAttempts() async {
+    if (_pinFailures == 0 && _pinLockedUntil == null) return;
+    _pinFailures = 0;
+    _pinLockedUntil = null;
+    _persistPinAttempts();
+  }
 
   /// Turn the lock on, or change an existing PIN.
   Future<void> setPin(String pin) async {
@@ -1293,12 +1572,19 @@ class AppRepository extends ChangeNotifier {
       throw ArgumentError.value(pin, 'pin', 'A PIN must be 4-8 digits');
     }
     await updateSettings(settings.copyWith(pinHash: AppLock.hash(pin)));
+    _pinFailures = 0;
+    _pinLockedUntil = null;
+    await store.savePinAttemptState(failures: 0);
   }
 
   /// Turn the lock off. This also drops biometric unlock, which only ever
   /// existed as a shortcut past the PIN.
-  Future<void> clearPin() =>
-      updateSettings(settings.copyWith(clearPin: true));
+  Future<void> clearPin() async {
+    await updateSettings(settings.copyWith(clearPin: true));
+    _pinFailures = 0;
+    _pinLockedUntil = null;
+    await store.savePinAttemptState(failures: 0);
+  }
 
   /// Is fingerprint/face unlock switched on?
   ///
@@ -1308,9 +1594,8 @@ class AppRepository extends ChangeNotifier {
 
   /// Turning it on without a PIN is ignored rather than stored, so the flag
   /// on disk can never disagree with [biometricUnlock].
-  Future<void> setBiometricUnlock(bool enabled) => updateSettings(
-    settings.copyWith(biometricUnlock: enabled && hasAppLock),
-  );
+  Future<void> setBiometricUnlock(bool enabled) =>
+      updateSettings(settings.copyWith(biometricUnlock: enabled && hasAppLock));
 
   // ---------------- Bank SMS ----------------
   /// Number of suggestions awaiting approval.
@@ -1337,8 +1622,7 @@ class AppRepository extends ChangeNotifier {
   /// Whether a built-in bank rule has user-saved customizations.
   bool isBuiltinSmsRuleModified(String ruleId) {
     final builtinIds = {for (final b in builtinBankRules) b.id};
-    return builtinIds.contains(ruleId) &&
-        smsRules.any((r) => r.id == ruleId);
+    return builtinIds.contains(ruleId) && smsRules.any((r) => r.id == ruleId);
   }
 
   /// The bank rules that are in effect right now: custom rules first (like
@@ -1365,29 +1649,32 @@ class AppRepository extends ChangeNotifier {
       disabledRuleIds.add(ruleId);
     }
     final sortedIds = disabledRuleIds.toList()..sort();
-    await updateSettings(
-      settings.copyWith(disabledSmsRuleIds: sortedIds),
-    );
-    _refreshPendingSms();
+    await updateSettings(settings.copyWith(disabledSmsRuleIds: sortedIds));
+    await _refreshPendingSms();
   }
 
-  void _refreshPendingSms() {
+  Future<void> _refreshPendingSms() async {
     final disabledRuleIds = settings.disabledSmsRuleIds.toSet();
-    final refreshed = smsSuggestions
-        .map((sms) {
-          final parsed = SmsParser.parse(
-            sms.message,
-            extraRules: smsRules,
-            disabledRuleIds: disabledRuleIds,
-          );
-          // A pasted message the user already queued must survive a rule
-          // toggle even when no bank matched it.
-          return sms.manual ? parsed.asManual() : parsed;
-        })
-        .where((sms) => sms.isTransaction || sms.manual)
-        .toList()
-      ..sort((a, b) => b.message.date.compareTo(a.message.date));
+    final refreshed =
+        smsSuggestions
+            .map((sms) {
+              final parsed = SmsParser.parse(
+                sms.message,
+                extraRules: smsRules,
+                disabledRuleIds: disabledRuleIds,
+              );
+              // A pasted message the user already queued must survive a rule
+              // toggle even when no bank matched it.
+              return sms.manual ? parsed.asManual() : parsed;
+            })
+            .where((sms) => sms.isTransaction || sms.manual)
+            .toList()
+          ..sort((a, b) => b.message.date.compareTo(a.message.date));
     smsSuggestions = collapseTwins(refreshed);
+    // Collapsed twins must be marked reviewed, not just dropped from the
+    // queue, or the next inbox sync resurrects them.
+    final keptKeys = {for (final s in smsSuggestions) s.key};
+    await _rejectTwins(refreshed.where((s) => !keptKeys.contains(s.key)));
     notifyListeners();
   }
 
@@ -1434,7 +1721,8 @@ class AppRepository extends ChangeNotifier {
     );
     if (alreadyQueued ||
         alreadyReviewed ||
-        smsSuggestions.any(isTwinSmsOf(queued))) {
+        smsSuggestions.any(isTwinSmsOf(queued)) ||
+        _isTwinOfHistory(queued)) {
       return SmsImportResult.duplicate;
     }
 
@@ -1489,9 +1777,12 @@ class AppRepository extends ChangeNotifier {
       if (!parsed.isTransaction) continue;
 
       // Banks sometimes send a second confirmation for the same payment.
-      // Keep only one suggestion within the existing two-minute twin window.
+      // Keep only one suggestion within the existing two-minute twin
+      // window — including against already-reviewed messages, whose twin
+      // would otherwise be queued as a fresh payment in a later sync.
       if (smsSuggestions.any(isTwinSmsOf(parsed)) ||
-          additions.any(isTwinSmsOf(parsed))) {
+          additions.any(isTwinSmsOf(parsed)) ||
+          _isTwinOfHistory(parsed)) {
         continue;
       }
       additions.add(parsed);
@@ -1525,12 +1816,59 @@ class AppRepository extends ChangeNotifier {
     return null;
   }
 
+  /// SMS approvals currently being written, by message key. A second
+  /// tap while the first is still writing joins it instead of
+  /// recording the payment twice.
+  final Map<String, Future<Txn?>> _smsApprovalsInFlight = {};
+
   /// Approve an SMS as a transaction in the selected personal/business scope.
   ///
   /// When [renewSubscriptionTarget] or [newPlanTarget] is provided for a
   /// business income transaction with a selected customer, the customer's
   /// subscription is automatically renewed or created alongside the payment.
+  ///
+  /// Idempotent per message: the SMS key is the operation id, records
+  /// get deterministic ids, and an already-approved message returns its
+  /// original transaction. Double-taps, retries after a crash between
+  /// the transaction write and the review-state write, and approving
+  /// from a stale sheet therefore never double-record a payment.
   Future<Txn?> approveSms(
+    ParsedSms sms, {
+    Customer? customer,
+    TxnKind? kind,
+    String? categoryId,
+    double? amount,
+    required TxnScope scope,
+    Subscription? renewSubscriptionTarget,
+    Plan? newPlanTarget,
+    String? note,
+  }) {
+    final inFlight = _smsApprovalsInFlight[sms.key];
+    if (inFlight != null) return inFlight;
+    final future = _approveSms(
+      sms,
+      customer: customer,
+      kind: kind,
+      categoryId: categoryId,
+      amount: amount,
+      scope: scope,
+      renewSubscriptionTarget: renewSubscriptionTarget,
+      newPlanTarget: newPlanTarget,
+      note: note,
+    );
+    _smsApprovalsInFlight[sms.key] = future;
+    future.then<void>(
+      (_) {
+        _smsApprovalsInFlight.remove(sms.key);
+      },
+      onError: (_) {
+        _smsApprovalsInFlight.remove(sms.key);
+      },
+    );
+    return future;
+  }
+
+  Future<Txn?> _approveSms(
     ParsedSms sms, {
     Customer? customer,
     TxnKind? kind,
@@ -1545,18 +1883,34 @@ class AppRepository extends ChangeNotifier {
     // explicit user decision: it may be recorded even when no rule matched.
     if (!sms.isTransaction && !sms.manual) return null;
 
+    // Already reviewed on this device: approving again must not record
+    // a second transaction. Return the original where it is known.
+    final priorStatus = store.loadSmsState()[sms.key];
+    if (priorStatus == SmsHistoryEntry.approvedStatus) {
+      smsSuggestions = smsSuggestions.where((e) => e.key != sms.key).toList();
+      await _rejectQueuedTwinsOf(sms);
+      final history = smsHistory.where((e) => e.key == sms.key).firstOrNull;
+      final txnId =
+          history?.transactionId ?? _operationRecordId('sms:${sms.key}', 'txn');
+      for (final t in transactions) {
+        if (t.id == txnId) return t;
+      }
+      final raw = store.transactions.get(txnId);
+      if (raw is Map) {
+        return Txn.fromMap(Map<String, dynamic>.from(raw));
+      }
+      return null;
+    }
+    if (priorStatus == SmsHistoryEntry.rejectedStatus) return null;
+
     final cust = scope == TxnScope.business
         ? (customer ?? matchCustomerForSms(sms))
         : null;
     final suggestedKind = sms.direction == SmsDirection.deposit
-        ? (scope == TxnScope.business &&
-                  cust != null &&
-                  balanceOf(cust) > 0.5
+        ? (scope == TxnScope.business && cust != null && balanceOf(cust) > 0.5
               ? TxnKind.receive
               : TxnKind.income)
-        : (scope == TxnScope.business &&
-                  cust != null &&
-                  balanceOf(cust) < -0.5
+        : (scope == TxnScope.business && cust != null && balanceOf(cust) < -0.5
               ? TxnKind.payablePayment
               : TxnKind.expense);
     var k = kind ?? suggestedKind;
@@ -1581,24 +1935,38 @@ class AppRepository extends ChangeNotifier {
 
     final cur = sms.currency;
     final finalAmount = amount ?? sms.amount;
+    if (!finalAmount.isFinite || finalAmount <= 0) return null;
     final customNote = note?.trim() ?? '';
     final resolvedNote = customNote.isNotEmpty ? customNote : _smsNote(sms);
 
     // If this is a business income for a customer and a subscription renewal
     // or new plan creation was selected, record the subscription + payment.
+    //
+    // The sale price is the plan's / previous subscription's price, and
+    // the SMS amount is only what was *received*. Recording the price as
+    // the amount paid — the old behaviour — silently wrote off the rest
+    // of a partial payment: pay half of a 300,000 renewal and the other
+    // half vanished instead of staying as customer debt. An overpayment
+    // likewise stays as customer credit. Price and payment keep their
+    // own currencies, so a toman payment against a USDT plan converts
+    // through the recorded rates instead of repricing the plan.
     if (scope == TxnScope.business &&
         cust != null &&
         k == TxnKind.income &&
         (renewSubscriptionTarget != null || newPlanTarget != null)) {
       Subscription sub;
       if (renewSubscriptionTarget != null) {
+        // The previous subscription's own price: a later plan price change
+        // must not invent a debt for a customer who paid in full.
         sub = await renewSubscription(
           renewSubscriptionTarget,
-          price: finalAmount,
+          price: renewSubscriptionTarget.amount,
           received: finalAmount,
-          currencyCode: cur,
+          currencyCode: renewSubscriptionTarget.currency,
+          receiveCurrency: cur,
           categoryId: cat,
           note: customNote,
+          operationId: 'sms:${sms.key}',
         );
       } else {
         final plan = newPlanTarget!;
@@ -1608,14 +1976,15 @@ class AppRepository extends ChangeNotifier {
           customer: cust,
           plan: plan,
           title: plan.name,
-          price: finalAmount,
-          currencyCode: cur,
+          price: plan.price,
+          currencyCode: plan.currency,
           start: startDate,
           end: endDate,
           received: finalAmount,
           receiveCurrency: cur,
           note: resolvedNote,
           categoryId: cat,
+          operationId: 'sms:${sms.key}',
         );
       }
       var recordedTxn = transactions.firstWhere(
@@ -1643,26 +2012,34 @@ class AppRepository extends ChangeNotifier {
         ),
       );
       smsSuggestions = smsSuggestions.where((e) => e.key != sms.key).toList();
+      await _rejectQueuedTwinsOf(sms);
       smsHistory = store.loadSmsHistory();
       notifyListeners();
       return recordedTxn;
     }
 
-    final txn = Txn(
-      id: LocalStore.newId(),
-      kind: k,
-      amount: finalAmount,
-      currency: cur,
-      rateToBase: settings.currency(cur).rateToBase,
-      date: sms.message.date,
-      categoryId: categoryKind == null ? null : cat,
-      customerId: cust?.id,
-      credit: false,
-      scope: scope,
-      note: resolvedNote,
-      createdAt: DateTime.now(),
-    );
-    await store.putTxn(txn);
+    // Deterministic id: if a previous attempt wrote the transaction
+    // but died before marking the SMS approved, this retry reuses that
+    // row instead of adding a duplicate payment.
+    final txnId = _operationRecordId('sms:${sms.key}', 'txn');
+    final existingRaw = store.transactions.get(txnId);
+    final txn = existingRaw is Map
+        ? Txn.fromMap(Map<String, dynamic>.from(existingRaw))
+        : Txn(
+            id: txnId,
+            kind: k,
+            amount: finalAmount,
+            currency: cur,
+            rateToBase: settings.currency(cur).rateToBase,
+            date: sms.message.date,
+            categoryId: categoryKind == null ? null : cat,
+            customerId: cust?.id,
+            credit: false,
+            scope: scope,
+            note: resolvedNote,
+            createdAt: DateTime.now(),
+          );
+    if (existingRaw == null) await store.putTxn(txn);
     await store.setSmsState(
       sms.key,
       SmsHistoryEntry.approvedStatus,
@@ -1672,15 +2049,20 @@ class AppRepository extends ChangeNotifier {
         transactionId: txn.id,
       ),
     );
-    transactions = [...transactions, txn]
-      ..sort((a, b) => b.date.compareTo(a.date));
+    if (!transactions.any((t) => t.id == txn.id)) {
+      transactions = [...transactions, txn]
+        ..sort((a, b) => b.date.compareTo(a.date));
+    }
     smsSuggestions = smsSuggestions.where((e) => e.key != sms.key).toList();
+    await _rejectQueuedTwinsOf(sms);
     smsHistory = store.loadSmsHistory();
     notifyListeners();
     return txn;
   }
 
-  /// Reject a suggestion (it will no longer be displayed).
+  /// Reject a suggestion (it will no longer be displayed). Its queued
+  /// twins are the same event and are rejected with it, so the duplicate
+  /// confirmation does not linger as a separate card.
   Future<void> rejectSms(ParsedSms sms) async {
     await store.setSmsState(
       sms.key,
@@ -1688,6 +2070,7 @@ class AppRepository extends ChangeNotifier {
       history: _smsHistoryEntry(sms, SmsHistoryEntry.rejectedStatus),
     );
     smsSuggestions = smsSuggestions.where((e) => e.key != sms.key).toList();
+    await _rejectQueuedTwinsOf(sms);
     smsHistory = store.loadSmsHistory();
     notifyListeners();
   }
@@ -1708,6 +2091,11 @@ class AppRepository extends ChangeNotifier {
 
   /// Restore a previously rejected SMS back to the review queue.
   Future<void> restoreRejectedSms(SmsHistoryEntry entry) async {
+    // Only a rejected message may come back; resurrecting an approved
+    // one would invite recording the same payment twice.
+    if (store.loadSmsState()[entry.key] == SmsHistoryEntry.approvedStatus) {
+      return;
+    }
     await store.deleteSmsState(entry.key);
     final parsed = SmsParser.parse(
       entry.message,
@@ -1715,7 +2103,10 @@ class AppRepository extends ChangeNotifier {
       disabledRuleIds: settings.disabledSmsRuleIds.toSet(),
     );
     final queued = parsed.isTransaction ? parsed : parsed.asManual();
-    if (!smsSuggestions.any((s) => s.key == queued.key)) {
+    // Its twin may already be queued (restoring a collapsed duplicate);
+    // one card for the event is enough.
+    if (!smsSuggestions.any((s) => s.key == queued.key) &&
+        !smsSuggestions.any(isTwinSmsOf(queued))) {
       smsSuggestions = [queued, ...smsSuggestions]
         ..sort((a, b) => b.message.date.compareTo(a.message.date));
     }
@@ -1753,10 +2144,22 @@ class AppRepository extends ChangeNotifier {
     String address,
     SmsDirection direction,
     double amount,
-  ) => '${address.toUpperCase()}|${direction.name}|${amount.round()}';
+    String currency,
+  ) {
+    // Sender ids arrive in several spellings for one bank ("BLU-BANK",
+    // "Blu Bank", "+98..."): compare without case or separators. The
+    // amount is exact to the cent and the currency is part of the key —
+    // rounding to whole units made 10.40 USD and 10.60 USD "twins", and
+    // a same-number amount in another currency matched too.
+    final sender = address.toUpperCase().replaceAll(RegExp(r'[\s\-+()]'), '');
+    return '$sender|${direction.name}|$currency|${(amount * 100).round()}';
+  }
 
   static String _twinKey(ParsedSms s) =>
-      _twinKeyOf(s.message.address, s.direction, s.amount);
+      _twinKeyOf(s.message.address, s.direction, s.amount, s.currency);
+
+  static String _historyTwinKey(SmsHistoryEntry e) =>
+      _twinKeyOf(e.message.address, e.direction, e.amount, e.currency);
 
   /// Whether two suggestions describe the same real-world event (same
   /// sender, direction and amount within [twinWindow]) while being distinct
@@ -1766,7 +2169,19 @@ class AppRepository extends ChangeNotifier {
       _twinKey(a) == _twinKey(b) &&
       a.message.date.difference(b.message.date).abs() <= twinWindow;
 
-  /// Keeps the newest of each twin pair; callers mark the collapsed
+  /// Whether [s] is the twin of an already-reviewed message. Checking only
+  /// the live queue — the old behaviour — left a hole: once the first
+  /// message was approved and left the queue, its confirmation twin
+  /// arriving in a later sync matched nothing and was queued (and could
+  /// be recorded) as a second payment.
+  bool _isTwinOfHistory(ParsedSms s) => smsHistory.any(
+    (e) =>
+        e.key != s.key &&
+        _historyTwinKey(e) == _twinKey(s) &&
+        e.message.date.difference(s.message.date).abs() <= twinWindow,
+  );
+
+  /// Keeps the first of each twin pair; callers mark the collapsed
   /// duplicates rejected so later syncs never resurrect them.
   static List<ParsedSms> collapseTwins(List<ParsedSms> list) {
     final kept = <ParsedSms>[];
@@ -1780,6 +2195,34 @@ class AppRepository extends ChangeNotifier {
   static bool Function(ParsedSms) isTwinSmsOf(ParsedSms s) =>
       (other) => isTwinSms(s, other);
 
+  /// Persist [twins] as rejected duplicates and drop them from the queue.
+  /// Without the persisted mark, the next inbox sync would resurrect a
+  /// twin whose original has already been reviewed.
+  Future<void> _rejectTwins(Iterable<ParsedSms> twins) async {
+    final list = twins.toList();
+    if (list.isEmpty) return;
+    for (final twin in list) {
+      if (store.loadSmsState()[twin.key] == SmsHistoryEntry.approvedStatus) {
+        continue;
+      }
+      await store.setSmsState(
+        twin.key,
+        SmsHistoryEntry.rejectedStatus,
+        history: _smsHistoryEntry(twin, SmsHistoryEntry.rejectedStatus),
+      );
+    }
+    final keys = {for (final t in list) t.key};
+    smsSuggestions = smsSuggestions
+        .where((e) => !keys.contains(e.key))
+        .toList();
+    smsHistory = store.loadSmsHistory();
+  }
+
+  /// After [sms] is reviewed, its queued twins describe the same event:
+  /// reject them so they cannot be recorded as a second payment.
+  Future<void> _rejectQueuedTwinsOf(ParsedSms sms) =>
+      _rejectTwins(smsSuggestions.where(isTwinSmsOf(sms)));
+
   /// Clear the review history so the queue starts empty.
   Future<void> resetSmsState() async {
     await store.clearSmsState();
@@ -1791,14 +2234,14 @@ class AppRepository extends ChangeNotifier {
   Future<void> addSmsRule(BankRule rule) async {
     await store.putSmsRule(rule);
     await reload();
-    _refreshPendingSms();
+    await _refreshPendingSms();
   }
 
   /// Reset a customized built-in bank rule back to its factory defaults.
   Future<void> resetBuiltinSmsRule(String id) async {
     await store.deleteSmsRule(id);
     await reload();
-    _refreshPendingSms();
+    await _refreshPendingSms();
   }
 
   Future<void> deleteSmsRule(String id) async {
@@ -1812,7 +2255,7 @@ class AppRepository extends ChangeNotifier {
       );
     }
     await reload();
-    _refreshPendingSms();
+    await _refreshPendingSms();
   }
 
   static String _smsNote(ParsedSms sms) {
@@ -1835,6 +2278,12 @@ class AppRepository extends ChangeNotifier {
 
   Future<void> importData(Map<String, dynamic> data) async {
     await store.importAll(data);
+    // The queued suggestions were parsed against the pre-restore
+    // customers/rules and may already be recorded in the restored
+    // ledger; drop the stale queue. The persisted review state
+    // (anti-duplicate) is preserved by the store, so a fresh inbox
+    // sync will not resurrect reviewed messages either.
+    smsSuggestions = [];
     await reload();
   }
 

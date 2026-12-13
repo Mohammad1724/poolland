@@ -10,6 +10,7 @@ import 'package:poolland/data/models.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/customer_detail_page.dart';
+import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/customers_page.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/forms/contact_edit_page.dart';
@@ -20,7 +21,6 @@ import 'package:poolland/ui/home_shell.dart';
 import 'package:poolland/ui/motion_kit.dart';
 import 'package:poolland/ui/onboarding.dart';
 import 'package:poolland/ui/permissions_intro_page.dart';
-import 'package:poolland/ui/personal_page.dart';
 import 'package:poolland/ui/reports_page.dart';
 import 'package:poolland/ui/settings_page.dart';
 import 'package:poolland/ui/sms_page.dart';
@@ -29,7 +29,6 @@ import 'package:poolland/ui/forms/sms_review_sheet.dart';
 import 'package:poolland/ui/subscriptions_page.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/transactions_page.dart';
-import 'package:poolland/ui/widgets/quick_buttons.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 import 'package:poolland/ui/widgets/ledger_nav_bar.dart';
 
@@ -119,10 +118,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('This month'), findsOneWidget);
-    expect(find.text('Total expense'), findsOneWidget);
-    expect(find.text('Total income'), findsOneWidget);
+    expect(find.text('Recorded expenses'), findsOneWidget);
+    expect(find.text('Income by category'), findsOneWidget);
     expect(find.text('Business receivables'), findsOneWidget);
-    expect(find.text('Business cash balance'), findsOneWidget);
+    expect(find.text('Business cash balance (today)'), findsOneWidget);
   });
 
   testWidgets('Personal-only dashboard hides business-only balances', (
@@ -133,9 +132,9 @@ void main() {
 
     expect(find.text('Business receivables'), findsNothing);
     expect(find.text('Business payables'), findsNothing);
-    expect(find.text('Business cash balance'), findsNothing);
-    expect(find.text('Total expense'), findsOneWidget);
-    expect(find.text('Total income'), findsOneWidget);
+    expect(find.text('Business cash balance (today)'), findsNothing);
+    expect(find.text('Recorded expenses'), findsOneWidget);
+    expect(find.text('Income by category'), findsOneWidget);
     expect(find.text('Personal'), findsWidgets);
   });
 
@@ -302,7 +301,6 @@ void main() {
     tester,
   ) async {
     for (final page in [
-      const PersonalPage(),
       const SubscriptionsPage(),
       const TransactionsPage(),
       const ReportsPage(),
@@ -327,7 +325,7 @@ void main() {
 
     final reportScopeChips = find.descendant(
       of: find.byType(ReportsPage),
-      matching: find.byType(ChoiceChip),
+      matching: find.byType(AppChoiceChip),
     );
     expect(reportScopeChips, findsWidgets);
     await tester.tap(reportScopeChips.first);
@@ -351,17 +349,17 @@ void main() {
       expect(find.text('Income and expense chart'), findsOneWidget);
 
       // Switch between Daily, Weekly, and All ranges.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Daily'));
+      await tester.tap(find.widgetWithText(AppChoiceChip, 'Daily'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Weekly'));
+      await tester.tap(find.widgetWithText(AppChoiceChip, 'Weekly'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.widgetWithText(ChoiceChip, 'All').last);
+      await tester.tap(find.widgetWithText(AppChoiceChip, 'All').last);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
@@ -489,54 +487,6 @@ void main() {
     expect(expected.kind, TxnKind.expense);
     expect(expected.scope, TxnScope.business);
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Quick amount sheet returns the picked day with the amount', (
-    tester,
-  ) async {
-    QuickAmountResult? result;
-    await tester.pumpWidget(
-      wrap(
-        Builder(
-          builder: (c) => FilledButton(
-            onPressed: () async => result =
-                await showLedgerSheet<QuickAmountResult>(
-                  c,
-                  builder: (_) => const QuickAmountSheet(
-                    quick: QuickExpense(id: 'q1', label: 'Snack'),
-                  ),
-                ),
-            child: const Text('go'),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.widgetWithText(TextField, 'Amount'),
-      '2500',
-    );
-    await tester.pump();
-    // Record only lives once there is an amount to record; an empty sheet used
-    // to sit there ignoring the tap with no explanation.
-    expect(
-      tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Record'),
-      ).onPressed,
-      isNotNull,
-    );
-    await tester.tap(find.text('Record'));
-    await tester.pumpAndSettle();
-
-    expect(result, isNotNull);
-    expect(result!.amount, 2500);
-    // The sheet offers a date picker; the chosen day must travel back with
-    // the amount so recordQuickExpense can post entries that are not today.
-    final now = DateTime.now();
-    expect(result!.date.year, now.year);
-    expect(result!.date.month, now.month);
-    expect(result!.date.day, now.day);
   });
 
   testWidgets('Permissions intro renders', (tester) async {
@@ -837,6 +787,12 @@ void main() {
     expect(find.text('Paid in full', skipOffstage: false), findsOneWidget);
 
     // Tapping Credit (debt) switches Received now to 0 and shows customer debt.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('sale_pay_credit_chip')),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sale_pay_credit_chip')));
     await tester.pumpAndSettle();
     expect(

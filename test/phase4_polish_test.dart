@@ -9,7 +9,7 @@ import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/customers_page.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
-import 'package:poolland/ui/personal_page.dart';
+import 'package:poolland/ui/forms/budget_recurring_sheets.dart';
 import 'package:poolland/ui/subscriptions_page.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/transactions_page.dart';
@@ -237,13 +237,13 @@ void main() {
   });
 
   group('compact mobile layouts', () {
-    testWidgets('personal ledger fits a narrow screen and larger text', (
+    testWidgets('budget sheet fits a narrow screen and larger text', (
       tester,
     ) async {
       await expectCompactLayout(
         tester,
-        const PersonalPage(),
-        scenario: 'PersonalPage',
+        const BudgetEditSheet(),
+        scenario: 'BudgetEditSheet',
       );
     });
 

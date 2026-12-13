@@ -128,13 +128,7 @@ class Fmt {
   static String _two(int v) => v.toString().padLeft(2, '0');
 
   /// Format a Jalali date, e.g. 1405/07/12.
-  static String date(
-    int y,
-    int m,
-    int d, {
-    bool? persian,
-    String sep = '/',
-  }) {
+  static String date(int y, int m, int d, {bool? persian, String sep = '/'}) {
     final s = '$y$sep${_two(m)}$sep${_two(d)}';
     return (persian ?? persianDigits) ? toFaDigits(s) : s;
   }
@@ -242,6 +236,27 @@ class Fmt {
     return '${_localize(_percent.format(ratio * 100), fa)}${fa ? '٪' : '%'}';
   }
 
+  /// Short axis tick for charts: `1.5M` / `340K` in English, the compact
+  /// Persian words (`۱٫۵ میلیون`) in Persian — a Latin `M` suffix inside a
+  /// Persian chart reads as a stray letter, not a unit. Digits follow the
+  /// Persian-digits preference either way.
+  static String axisShort(double v) {
+    if (AppLocalization.languageCode == 'fa') {
+      return compactMoney(v, symbol: '').trim();
+    }
+    final String s;
+    if (v >= 1000000000) {
+      s = '${(v / 1000000000).toStringAsFixed(1)}B';
+    } else if (v >= 1000000) {
+      s = '${(v / 1000000).toStringAsFixed(1)}M';
+    } else if (v >= 1000) {
+      s = '${(v / 1000).toStringAsFixed(0)}K';
+    } else {
+      s = v.toStringAsFixed(0);
+    }
+    return persianDigits ? toFaDigits(s).replaceAll('.', '٫') : s;
+  }
+
   /// Format a clock time, e.g. 14:30.
   static String clock(DateTime dt, {bool? persian}) {
     final s = '${_two(dt.hour)}:${_two(dt.minute)}';
@@ -249,24 +264,97 @@ class Fmt {
   }
 }
 
-/// Parse Latin, Arabic, or Persian digits and separators into a number.
-double parseAmount(String input) {
-  if (input.trim().isEmpty) return 0;
-  var s = input;
+/// Parse Latin, Arabic, or Persian digits and separators into a number,
+/// or return null when the input is not a well-formed amount.
+///
+/// Strict on purpose: the old parser stripped every separator, so `1,5`
+/// silently became 15 and `12a34` became 1234 — a tenfold error typed into
+/// a price field with no sign anything was wrong. The grammar:
+///
+/// * `,` groups thousands only in valid groups (`1,500`, `1,500,000`);
+///   a single comma that cannot be a thousands group is a decimal comma
+///   (`1,5` = 1.5, `12,34` = 12.34).
+/// * `.` and `٫` are decimal separators (`20.5`, `۲۰٫۵`); when both `.`
+///   and `,` appear, the last one is the decimal separator and the other
+///   must form valid thousands groups (`1,500.25`, `1.500,25`).
+/// * `٬` and spaces are thousands separators only and must form valid
+///   groups (`۱٬۵۰۰`, `1 500 000`); `۱٬۵` is invalid, not 15.
+/// * Anything else — letters, symbols, a second decimal separator, a
+///   sign anywhere but the front — is invalid.
+double? tryParseAmount(String input) {
+  var s = input.trim().replaceAll('\u200c', '');
+  if (s.isEmpty) return null;
   const fa = '۰۱۲۳۴۵۶۷۸۹';
   const ar = '٠١٢٣٤٥٦٧٨٩';
   for (var i = 0; i < 10; i++) {
     s = s.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
   }
-  s = s
-      .replaceAll('٬', '')
-      .replaceAll(',', '')
-      .replaceAll(' ', '')
-      .replaceAll('\u200c', '')
-      .replaceAll('٫', '.');
-  s = s.replaceAll(RegExp(r'[^0-9.\-]'), '');
-  return double.tryParse(s) ?? 0;
+  // ٬ is unambiguously a thousands separator and ٫ unambiguously decimal;
+  // keep them distinct from the ambiguous Latin comma.
+  s = s.replaceAll('٬', '_').replaceAll('٫', '.');
+  if (!RegExp(r'^[+-]?[0-9][0-9,. _]*$|^[+-]?\.[0-9]+$').hasMatch(s)) {
+    return null;
+  }
+  var sign = 1.0;
+  if (s.startsWith('-') || s.startsWith('+')) {
+    sign = s.startsWith('-') ? -1.0 : 1.0;
+    s = s.substring(1);
+  }
+
+  bool validGroups(String intPart, String sep) {
+    final groups = intPart.split(sep);
+    if (groups.length == 1) return groups.single.isNotEmpty;
+    if (groups.first.isEmpty || groups.first.length > 3) return false;
+    return groups.skip(1).every((g) => g.length == 3);
+  }
+
+  // Spaces and ٬ (_) may only group thousands in the integer part.
+  for (final sep in [' ', '_']) {
+    if (!s.contains(sep)) continue;
+    final decimalAt = s.lastIndexOf(RegExp(r'[.,]'));
+    final intPart = decimalAt < 0 ? s : s.substring(0, decimalAt);
+    if (!validGroups(intPart, sep)) return null;
+    s = s.replaceAll(sep, '');
+  }
+
+  final commas = ','.allMatches(s).length;
+  final dots = '.'.allMatches(s).length;
+  String normalized;
+  if (commas > 0 && dots > 0) {
+    // The last separator is decimal; the other must group thousands.
+    final decimalSep = s.lastIndexOf(',') > s.lastIndexOf('.') ? ',' : '.';
+    final groupSep = decimalSep == ',' ? '.' : ',';
+    final at = s.lastIndexOf(decimalSep);
+    final intPart = s.substring(0, at);
+    final fracPart = s.substring(at + 1);
+    if (fracPart.isEmpty || intPart.contains(decimalSep)) return null;
+    if (!validGroups(intPart, groupSep)) return null;
+    normalized = '${intPart.replaceAll(groupSep, '')}.$fracPart';
+  } else if (commas > 1) {
+    if (!validGroups(s, ',')) return null;
+    normalized = s.replaceAll(',', '');
+  } else if (commas == 1) {
+    final at = s.indexOf(',');
+    final intPart = s.substring(0, at);
+    final fracPart = s.substring(at + 1);
+    if (fracPart.isEmpty) return null;
+    // A valid thousands group (1,500) wins; anything else is decimal.
+    normalized = (fracPart.length == 3 && intPart.length <= 3)
+        ? '$intPart$fracPart'
+        : '$intPart.$fracPart';
+  } else if (dots > 1) {
+    return null;
+  } else {
+    normalized = s;
+  }
+  final value = double.tryParse(normalized);
+  return value == null ? null : sign * value;
 }
+
+/// Parse an amount, treating invalid input as 0. Prefer
+/// [tryParseAmount] where the caller can tell the user the input is wrong
+/// instead of silently recording a different amount.
+double parseAmount(String input) => tryParseAmount(input) ?? 0;
 
 /// Group a number using Persian digits when needed.
 String faNumber(num value, {int decimals = 0}) =>

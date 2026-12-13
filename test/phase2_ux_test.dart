@@ -7,6 +7,7 @@ import 'package:poolland/core/localization.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/customers_page.dart';
+import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
 import 'package:poolland/ui/subscriptions_page.dart';
@@ -118,16 +119,16 @@ void main() {
 
       // Collapsed: search field plus the filter button, no chips.
       expect(find.byType(FilterToggleButton), findsOneWidget);
-      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byType(AppChoiceChip), findsNothing);
 
       await tester.tap(find.byType(FilterToggleButton));
       await tester.pumpAndSettle();
-      expect(find.byType(ChoiceChip), findsNWidgets(3));
+      expect(find.byType(AppChoiceChip), findsNWidgets(3));
 
       // Picking a filter shows a removable pill.
       final debtorsChip = find.ancestor(
         of: find.textContaining('Debtors'),
-        matching: find.byType(ChoiceChip),
+        matching: find.byType(AppChoiceChip),
       );
       await tester.tap(debtorsChip);
       await tester.pumpAndSettle();
@@ -163,17 +164,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(FilterToggleButton), findsOneWidget);
-      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.byType(AppChoiceChip), findsNothing);
 
       await tester.tap(find.byType(FilterToggleButton));
       await tester.pumpAndSettle();
-      expect(find.byType(ChoiceChip), findsNWidgets(4));
+      expect(find.byType(AppChoiceChip), findsNWidgets(4));
 
       // Chips carry their counts ("Expired (2)"), so match on the chip that
       // contains the word rather than on an exact label.
       final expiredChip = find.ancestor(
         of: find.textContaining('Expired'),
-        matching: find.byType(ChoiceChip),
+        matching: find.byType(AppChoiceChip),
       );
       await tester.tap(expiredChip);
       await tester.pumpAndSettle();

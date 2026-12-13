@@ -3,6 +3,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import '../design.dart';
+
 /// One destination of [LedgerNavBar].
 class LedgerNavDestination {
   const LedgerNavDestination({
@@ -16,14 +18,12 @@ class LedgerNavDestination {
   final String label;
 }
 
-/// The bottom navigation bar with the app's "elastic pill" motion.
-///
-/// Geometry and colors mirror the themed Material [NavigationBar] (equal
-/// cells, 80dp tall, same indicator color) so layouts and tests that measure
-/// the bar keep working. The difference is the indicator: when the selection
-/// moves, the leading edge arrives first and the trailing edge catches up, so
-/// the pill stretches like elastic between destinations and snaps back to
-/// size. The newly selected icon also gets a small bounce.
+/// Floating pill bottom navigation (the MRM-PG pattern): a solid card pill
+/// hovering above the bottom edge, the selected destination filled with the
+/// solid accent and its label/icon in the on-accent pair. The indicator
+/// stretches elastically between destinations; RTL mirrors the travel so
+/// the pill always lands on the tapped cell. It never hides on scroll —
+/// five destinations, always one tap away.
 class LedgerNavBar extends StatefulWidget {
   const LedgerNavBar({
     super.key,
@@ -70,7 +70,13 @@ class _LedgerNavBarState extends State<LedgerNavBar>
     super.didUpdateWidget(old);
     if (old.index != widget.index) {
       _from = old.index;
-      _pill.forward(from: 0);
+      // Reduced motion (and tests): the pill is simply on the new cell —
+      // no elastic travel, no icon bounce.
+      if (Motion.on(context)) {
+        _pill.forward(from: 0);
+      } else {
+        _pill.value = 1;
+      }
     }
   }
 
@@ -85,86 +91,91 @@ class _LedgerNavBarState extends State<LedgerNavBar>
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final navTheme = NavigationBarTheme.of(context);
-    final background = navTheme.backgroundColor ?? scheme.surfaceContainer;
-    final indicator =
-        navTheme.indicatorColor ?? scheme.primary.withValues(alpha: 0.12);
-    final height = navTheme.height ?? 80;
+    final semantic = SemanticColors.of(context);
     final n = widget.destinations.length;
 
-    return Material(
-      color: background,
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: height,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final cellW = constraints.maxWidth / n;
-              // The Row lays cells out in the ambient text direction, but
-              // `Positioned.left` is always physical: mirror the centers in
-              // RTL or the pill lands on the wrong tab.
-              final rtl = Directionality.of(context) == TextDirection.rtl;
-              double centerOf(int i) {
-                final c = (i + 0.5) * cellW;
-                return rtl ? constraints.maxWidth - c : c;
-              }
-              return Stack(
-                children: [
-                  // The elastic pill. Two curves on one controller: the
-                  // leading edge (fast) reaches the destination first, the
-                  // trailing edge (slow) catches up — the span between them
-                  // is the stretch.
-                  AnimatedBuilder(
-                    animation: _pill,
-                    builder: (context, _) {
-                      final a = lerpDouble(
-                        centerOf(_from),
-                        centerOf(widget.index),
-                        _fast.value,
-                      )!;
-                      final b = lerpDouble(
-                        centerOf(_from),
-                        centerOf(widget.index),
-                        _slow.value,
-                      )!;
-                      final left = math.min(a, b) - 32;
-                      final width = (math.max(a, b) - math.min(a, b)) + 64;
-                      return Positioned(
-                        left: left,
-                        top: 12,
-                        width: width,
-                        height: 34,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: indicator,
-                            borderRadius: BorderRadius.circular(17),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: Material(
+          color: semantic.card,
+          elevation: 6,
+          shadowColor: Colors.black.withValues(alpha: 0.18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(32),
+            side: BorderSide(color: semantic.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            height: 64,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final cellW = constraints.maxWidth / n;
+                // The Row lays cells out in the ambient text direction, but
+                // `Positioned.left` is always physical: mirror the centers
+                // in RTL or the pill lands on the wrong tab.
+                final rtl = Directionality.of(context) == TextDirection.rtl;
+                double centerOf(int i) {
+                  final c = (i + 0.5) * cellW;
+                  return rtl ? constraints.maxWidth - c : c;
+                }
+
+                return Stack(
+                  children: [
+                    // Solid accent pill; leading edge arrives first, the
+                    // trailing edge catches up (elastic stretch).
+                    AnimatedBuilder(
+                      animation: _pill,
+                      builder: (context, _) {
+                        final a = lerpDouble(
+                          centerOf(_from),
+                          centerOf(widget.index),
+                          _fast.value,
+                        )!;
+                        final b = lerpDouble(
+                          centerOf(_from),
+                          centerOf(widget.index),
+                          _slow.value,
+                        )!;
+                        final left = math.min(a, b) - cellW / 2 + 4;
+                        final width =
+                            (math.max(a, b) - math.min(a, b)) + cellW - 8;
+                        return Positioned(
+                          left: left,
+                          top: 4,
+                          width: width,
+                          height: 56,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: scheme.primary,
+                              borderRadius: BorderRadius.circular(28),
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                  Row(
-                    children: [
-                      for (var i = 0; i < n; i++)
-                        Expanded(child: _cell(context, i, cellW)),
-                    ],
-                  ),
-                ],
-              );
-            },
+                        );
+                      },
+                    ),
+                    Row(
+                      children: [
+                        for (var i = 0; i < n; i++)
+                          Expanded(child: _cell(context, i)),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _cell(BuildContext context, int i, double cellW) {
+  Widget _cell(BuildContext context, int i) {
     final scheme = Theme.of(context).colorScheme;
     final dest = widget.destinations[i];
     final selected = i == widget.index;
-    final labelColor = selected ? scheme.primary : scheme.onSurfaceVariant;
-    final labelSize = cellW < 68 ? 10.0 : 12.0;
+    final labelColor = selected ? scheme.onPrimary : scheme.onSurfaceVariant;
 
     return Semantics(
       button: true,
@@ -175,9 +186,9 @@ class _LedgerNavBarState extends State<LedgerNavBar>
       // long-press recognizer competing in the gesture arena on every cell of
       // the bar — and a bubble repeating the text the user is looking at.
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        splashColor: scheme.primary.withValues(alpha: 0.10),
-        highlightColor: scheme.primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(28),
+        splashColor: scheme.onPrimary.withValues(alpha: 0.12),
+        highlightColor: scheme.onPrimary.withValues(alpha: 0.08),
         onTap: () => widget.onDestinationSelected(i),
         child: SizedBox.expand(
           // The selected icon bounces once while the pill travels. Scaling the
@@ -198,7 +209,7 @@ class _LedgerNavBarState extends State<LedgerNavBar>
                 Icon(
                   selected ? dest.selectedIcon : dest.icon,
                   size: 23,
-                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                  color: labelColor,
                 ),
                 const SizedBox(height: 4),
                 Padding(
@@ -209,7 +220,7 @@ class _LedgerNavBarState extends State<LedgerNavBar>
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: 'Vazirmatn',
-                      fontSize: labelSize,
+                      fontSize: FontSizes.caption,
                       height: 1.1,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                       color: labelColor,

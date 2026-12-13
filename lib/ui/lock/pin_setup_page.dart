@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../core/app_lock.dart';
@@ -109,7 +112,22 @@ class _PinSetupPageState extends State<PinSetupPage> {
   }
 
   Future<void> _checkCurrent(AppRepository repo, String entry) async {
-    if (!repo.verifyPin(entry)) {
+    // Same throttled path as the lock screen: guessing the current PIN
+    // here must count exactly like guessing it there, or this page is
+    // an unthrottled oracle around the lockout.
+    final result = await repo.attemptPin(entry);
+    if (!mounted) return;
+    if (result == PinAttemptResult.lockedOut) {
+      final seconds = (repo.pinLockRemaining.inMilliseconds / 1000).ceil();
+      setState(() {
+        _entry = '';
+        _error = 'Too many wrong PINs. Try again in {seconds} seconds.'.trArgs({
+          'seconds': seconds,
+        });
+      });
+      return;
+    }
+    if (result != PinAttemptResult.success) {
       _fail('Wrong PIN. Try again.');
       return;
     }
@@ -186,7 +204,7 @@ class _PinSetupPageState extends State<PinSetupPage> {
                   _prompt.tr,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -197,7 +215,7 @@ class _PinSetupPageState extends State<PinSetupPage> {
                         .tr,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: FontSizes.caption,
                       color: scheme.onSurface.withValues(alpha: 0.65),
                     ),
                   ),
@@ -216,7 +234,10 @@ class _PinSetupPageState extends State<PinSetupPage> {
                       : Text(
                           _error!.tr,
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12, color: scheme.error),
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            color: scheme.error,
+                          ),
                         ),
                 ),
                 const SizedBox(height: 6),

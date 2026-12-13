@@ -281,7 +281,7 @@ void main() {
       await tester.pumpWidget(wrapShell());
       await settleShell(tester);
 
-      final top = find.text('Hello 👋');
+      final top = find.text('Hello');
       expect(top, findsOneWidget);
 
       await tester.drag(find.byType(ListView).first, const Offset(0, -500));
@@ -299,7 +299,7 @@ void main() {
   });
 
   group('touch targets', () {
-    testWidgets('the scope selector in the entry form is at least 44dp tall', (
+    testWidgets('the scope selector in the entry form is at least 48dp tall', (
       tester,
     ) async {
       await tester.pumpWidget(wrap(const TransactionEditPage()));
@@ -307,11 +307,11 @@ void main() {
       final size = tester.getSize(
         find.byKey(const ValueKey('txn_scope_switcher'), skipOffstage: false),
       );
-      expect(size.height, greaterThanOrEqualTo(44));
+      expect(size.height, greaterThanOrEqualTo(48));
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the duration stepper on the sale form is 44dp square', (
+    testWidgets('the duration stepper on the sale form is 48dp square', (
       tester,
     ) async {
       await tester.pumpWidget(wrap(const SellSubscriptionPage()));
@@ -334,8 +334,8 @@ void main() {
             )
             .first,
       );
-      expect(minus.height, greaterThanOrEqualTo(44));
-      expect(minus.width, greaterThanOrEqualTo(44));
+      expect(minus.height, greaterThanOrEqualTo(48));
+      expect(minus.width, greaterThanOrEqualTo(48));
       expect(tester.takeException(), isNull);
     });
   });

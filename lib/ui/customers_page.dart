@@ -1,3 +1,5 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -81,17 +83,17 @@ class _CustomersPageState extends State<CustomersPage> {
               SheetHandle(),
               const SizedBox(height: 8),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.call_received_rounded,
-                  color: Color(0xFF0F766E),
+                  color: SemanticColors.of(context).receivable,
                 ),
                 title: Text('Receive from customer'.tr),
                 onTap: () => Navigator.pop(ctx, 'r'),
               ),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.call_made_rounded,
-                  color: Color(0xFFE11D48),
+                  color: SemanticColors.of(context).expense,
                 ),
                 title: Text('Pay customer'.tr),
                 onTap: () => Navigator.pop(ctx, 'p'),
@@ -149,9 +151,8 @@ class _CustomersPageState extends State<CustomersPage> {
         : repo.activeCustomers.where((c) {
             final matchesName = c.name.toLowerCase().contains(query);
             if (matchesName) return true;
-            final normalizedPhone = Fmt.normalizeDigits(
-              c.phone,
-            ).replaceAll(_nonDigitRe, '');
+            final normalizedPhone = Fmt.normalizeDigits(c.phone)
+                .replaceAll(_nonDigitRe, '');
             return Fmt.normalizeDigits(c.phone.toLowerCase()).contains(query) ||
                 (isPhoneQuery &&
                     queryDigits.isNotEmpty &&
@@ -238,7 +239,7 @@ class _CustomersPageState extends State<CustomersPage> {
                         label: 'Debtors'.tr,
                         count: debtorCustomers.length,
                         amount: totalDebt,
-                        color: const Color(0xFFE11D48),
+                        color: SemanticColors.of(context).expense,
                         selected: _filter == _Filter.debtors,
                         onTap: () => setState(() {
                           _filter = _filter == _Filter.debtors
@@ -253,7 +254,7 @@ class _CustomersPageState extends State<CustomersPage> {
                         label: 'Creditors'.tr,
                         count: creditorCustomers.length,
                         amount: totalCredit,
-                        color: const Color(0xFF2563EB),
+                        color: SemanticColors.of(context).info,
                         selected: _filter == _Filter.creditors,
                         onTap: () => setState(() {
                           _filter = _filter == _Filter.creditors
@@ -316,7 +317,7 @@ class _CustomersPageState extends State<CustomersPage> {
                                 Text(
                                   '${'Sort by'.tr}:',
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: FontSizes.caption,
                                     fontWeight: FontWeight.w600,
                                     color: onSurface.withValues(alpha: 0.6),
                                   ),
@@ -343,6 +344,7 @@ class _CustomersPageState extends State<CustomersPage> {
         Expanded(
           child: list.isEmpty
               ? EmptyState(
+                  onRefresh: () => repo.refreshAll(),
                   icon: Icons.people_outline_rounded,
                   title: emptyTitle,
                   text: emptyText,
@@ -362,212 +364,261 @@ class _CustomersPageState extends State<CustomersPage> {
                   onRefresh: () => repo.refreshAll(),
                   color: Theme.of(context).colorScheme.primary,
                   child: ListView.separated(
-                  controller: widget.controller,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
-                  // ignore: deprecated_member_use
-                  cacheExtent: 600,
-                  itemCount: list.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, i) {
-                    final c = list[i];
-                    final balance = balances[c.id] ?? 0;
-                    final subs = repo.subsOfCustomer(c.id);
-                    final active = subs.where(
-                      (s) =>
-                          Ledger.subStatus(
-                            s,
-                            reminderDays: repo.settings.reminderDays,
-                          ) !=
-                          SubStatus.expired,
-                    );
-                    final latest = subs.isEmpty ? null : subs.first;
-                    // Swiping a row is a shortcut, never a delete: the row
-                    // snaps back and the payment sheet opens instead.
-                    return RepaintBoundary(
-                      child: Dismissible(
-                        key: ValueKey('customer-swipe-${c.id}'),
-                        direction: DismissDirection.horizontal,
-                        // A shortcut, not a full dismiss: a short swipe is
-                        // enough, because the row is not going anywhere.
-                        dismissThresholds: const {
-                          // The keys are the resolved directions, not
-                          // [DismissDirection.horizontal].
-                          DismissDirection.startToEnd: 0.25,
-                          DismissDirection.endToStart: 0.25,
-                        },
-                        background: SwipeHint(
-                          icon: Icons.south_west_rounded,
-                          label: 'Receive',
-                          color: const Color(0xFF16A34A),
-                          alignment: AlignmentDirectional.centerStart,
-                          borderRadius: BorderRadius.circular(Radii.card),
-                        ),
-                        secondaryBackground: SwipeHint(
-                          icon: Icons.north_east_rounded,
-                          label: 'Payment',
-                          color: const Color(0xFFE11D48),
-                          alignment: AlignmentDirectional.centerEnd,
-                          borderRadius: BorderRadius.circular(Radii.card),
-                        ),
-                        confirmDismiss: (direction) {
-                          Haptics.tap();
-                          final isReceive =
-                              direction == DismissDirection.startToEnd;
-                          // Snap the row home first: awaiting the sheet here
-                          // would leave the row slid off-screen behind the
-                          // sheet's translucent barrier the whole time it is
-                          // open.
-                          afterSwipeSnapBack(
-                            context,
-                            () => showPaymentSheet(
-                              context,
-                              customer: c,
-                              isReceive: isReceive,
+                    controller: widget.controller,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                    // ignore: deprecated_member_use
+                    cacheExtent: 600,
+                    itemCount: list.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, i) {
+                      final c = list[i];
+                      final balance = balances[c.id] ?? 0;
+                      final subs = repo.subsOfCustomer(c.id);
+                      final active = subs.where(
+                        (s) =>
+                            Ledger.subStatus(
+                              s,
+                              reminderDays: repo.settings.reminderDays,
+                            ) !=
+                            SubStatus.expired,
+                      );
+                      final latest = subs.isEmpty ? null : subs.first;
+                      // Swiping a row is a shortcut, never a delete: the row
+                      // snaps back and the payment sheet opens instead.
+                      return EnterMotion(
+                        index: i,
+                        child: RepaintBoundary(
+                          child: Dismissible(
+                            key: ValueKey('customer-swipe-${c.id}'),
+                            direction: DismissDirection.horizontal,
+                            // A shortcut, not a full dismiss: a short swipe is
+                            // enough, because the row is not going anywhere.
+                            dismissThresholds: const {
+                              // The keys are the resolved directions, not
+                              // [DismissDirection.horizontal].
+                              DismissDirection.startToEnd: 0.25,
+                              DismissDirection.endToStart: 0.25,
+                            },
+                            background: SwipeHint(
+                              icon: Icons.south_west_rounded,
+                              label: 'Receive',
+                              color: SemanticColors.of(context).revenue,
+                              alignment: AlignmentDirectional.centerStart,
+                              borderRadius: BorderRadius.circular(Radii.card),
                             ),
-                          );
-                          return Future.value(false);
-                        },
-                        child: CardBox(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => CustomerDetailPage(customer: c),
+                            secondaryBackground: SwipeHint(
+                              icon: Icons.north_east_rounded,
+                              label: 'Payment',
+                              color: SemanticColors.of(context).expense,
+                              alignment: AlignmentDirectional.centerEnd,
+                              borderRadius: BorderRadius.circular(Radii.card),
                             ),
-                          ),
-                          // Long-press: the money shortcuts without opening the
-                          // detail page first.
-                          onLongPress: () => _customerActions(context, c),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 20,
-                                backgroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .primary
-                                    .withValues(alpha: 0.13),
-                                child: Text(
-                                  c.initial,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
+                            confirmDismiss: (direction) {
+                              Haptics.tap();
+                              final isReceive =
+                                  direction == DismissDirection.startToEnd;
+                              // Snap the row home first: awaiting the sheet here
+                              // would leave the row slid off-screen behind the
+                              // sheet's translucent barrier the whole time it is
+                              // open.
+                              afterSwipeSnapBack(
+                                context,
+                                () => showPaymentSheet(
+                                  context,
+                                  customer: c,
+                                  isReceive: isReceive,
+                                ),
+                              );
+                              return Future.value(false);
+                            },
+                            // Screen-reader path to the swipe shortcuts:
+                            // custom actions on the row, no gesture needed.
+                            child: Semantics(
+                              customSemanticsActions: {
+                                CustomSemanticsAction(
+                                  label: 'Receive'.tr,
+                                ): () => showPaymentSheet(
+                                  context,
+                                  customer: c,
+                                  isReceive: true,
+                                ),
+                                CustomSemanticsAction(
+                                  label: 'Payment'.tr,
+                                ): () => showPaymentSheet(
+                                  context,
+                                  customer: c,
+                                  isReceive: false,
+                                ),
+                              },
+                              child: CardBox(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        CustomerDetailPage(customer: c),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                // Long-press: the money shortcuts without opening the
+                                // detail page first.
+                                onLongPress: () => _customerActions(context, c),
+                                child: Row(
                                   children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            c.name,
+                                    CircleAvatar(
+                                      radius: 20,
+                                      backgroundColor: Theme.of(context)
+                                          .colorScheme
+                                          .primary
+                                          .withValues(alpha: 0.13),
+                                      child: Text(
+                                        c.initial,
+                                        style: TextStyle(
+                                          fontSize: FontSizes.title,
+                                          fontWeight: FontWeight.w700,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  c.name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: FontSizes.body,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: onSurface,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (active.isNotEmpty) ...[
+                                                const SizedBox(
+                                                  width: Insets.sm,
+                                                ),
+                                                // A dot says the same thing as the old
+                                                // chip without shouting. The label stays
+                                                // for screen readers and long-press.
+                                                StatusDot(
+                                                  color: SemanticColors.of(
+                                                    context,
+                                                  ).revenue,
+                                                  label: 'Active',
+                                                ),
+                                              ] else if (latest != null) ...[
+                                                const SizedBox(
+                                                  width: Insets.sm,
+                                                ),
+                                                StatusDot(
+                                                  color: SemanticColors.of(
+                                                    context,
+                                                  ).expense,
+                                                  label: 'Expired',
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            latest == null
+                                                ? (c.phone.isEmpty
+                                                      ? 'No subscription'.tr
+                                                      : formatPhone(c.phone))
+                                                : '{plan} • until {date}'
+                                                      .trArgs({
+                                                        'plan':
+                                                            latest.planName.tr,
+                                                        'date': J.d(
+                                                          latest.endDate,
+                                                        ),
+                                                      }),
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w700,
-                                              color: onSurface,
+                                              fontSize: FontSizes.caption,
+                                              color: onSurface.withValues(
+                                                alpha: 0.6,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      if (active.isNotEmpty) ...[
-                                        const SizedBox(width: Insets.sm),
-                                        // A dot says the same thing as the old
-                                        // chip without shouting. The label stays
-                                        // for screen readers and long-press.
-                                        const StatusDot(
-                                          color: Color(0xFF16A34A),
-                                          label: 'Active',
-                                        ),
-                                      ] else if (latest != null) ...[
-                                        const SizedBox(width: Insets.sm),
-                                        const StatusDot(
-                                          color: Color(0xFFE11D48),
-                                          label: 'Expired',
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    latest == null
-                                        ? (c.phone.isEmpty
-                                              ? 'No subscription'.tr
-                                              : formatPhone(c.phone))
-                                        : '{plan} • until {date}'.trArgs({
-                                            'plan': latest.planName.tr,
-                                            'date': J.d(latest.endDate),
-                                          }),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: onSurface.withValues(alpha: 0.6),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 8),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: [
+                                        balance.abs() < 1
+                                            ? Text(
+                                                'Settled'.tr,
+                                                style: TextStyle(
+                                                  fontSize: FontSizes.body,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: onSurface.withValues(
+                                                    alpha: 0.45,
+                                                  ),
+                                                ),
+                                              )
+                                            : CopyMoney(
+                                                value: balance,
+                                                child: Text(
+                                                  Money.text(
+                                                    balance.abs(),
+                                                    withSymbol: false,
+                                                  ),
+                                                  style: TextStyle(
+                                                    fontSize: FontSizes.body,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: balance > 0
+                                                        ? SemanticColors.of(
+                                                            context,
+                                                          ).expense
+                                                        : SemanticColors.of(
+                                                            context,
+                                                          ).info,
+                                                  ),
+                                                ),
+                                              ),
+                                        if (balance.abs() >= 1)
+                                          Text(
+                                            balance > 0
+                                                ? 'Debtor'.tr
+                                                : 'Creditor'.tr,
+                                            style: TextStyle(
+                                              fontSize: FontSizes.caption,
+                                              fontWeight: FontWeight.w700,
+                                              color: balance > 0
+                                                  ? SemanticColors.of(context)
+                                                        .expense
+                                                  : SemanticColors.of(context)
+                                                        .info,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                balance.abs() < 1
-                                    ? Text(
-                                        'Settled'.tr,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: onSurface.withValues(
-                                            alpha: 0.45,
-                                          ),
-                                        ),
-                                      )
-                                    : CopyMoney(
-                                        value: balance,
-                                        child: Text(
-                                          Money.text(
-                                            balance.abs(),
-                                            withSymbol: false,
-                                          ),
-                                          style: TextStyle(
-                                            fontSize: 13.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: balance > 0
-                                                ? const Color(0xFFE11D48)
-                                                : const Color(0xFF2563EB),
-                                          ),
-                                        ),
-                                      ),
-                                if (balance.abs() >= 1)
-                                  Text(
-                                    balance > 0 ? 'Debtor'.tr : 'Creditor'.tr,
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: balance > 0
-                                          ? const Color(0xFFE11D48)
-                                          : const Color(0xFF2563EB),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-            );
-                  },
-                ),
+                      );
+                    },
+                  ),
                 ),
         ),
       ],
@@ -576,10 +627,12 @@ class _CustomersPageState extends State<CustomersPage> {
 
   Widget _chip(String label, _Filter value, int? count) {
     final selected = _filter == value;
-    return ChoiceChip(
+    return AppChoiceChip(
       selected: selected,
       onSelected: (_) => setState(() => _filter = value),
-      label: Text(count == null ? label.tr : '${label.tr} ($count)'),
+      label: Text(
+        count == null ? label.tr : '${label.tr} (${Fmt.number(count)})',
+      ),
       showCheckmark: false,
     );
   }
@@ -587,30 +640,34 @@ class _CustomersPageState extends State<CustomersPage> {
   Widget _sortPill(String label, _CustomerSort value) {
     final selected = _sort == value;
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: () => setState(() => _sort = value),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primary.withValues(alpha: 0.14)
-              : scheme.onSurface.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => setState(() => _sort = value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
             color: selected
-                ? scheme.primary.withValues(alpha: 0.35)
-                : scheme.onSurface.withValues(alpha: 0.12),
+                ? scheme.primary.withValues(alpha: 0.14)
+                : scheme.onSurface.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? scheme.primary.withValues(alpha: 0.35)
+                  : scheme.onSurface.withValues(alpha: 0.12),
+            ),
           ),
-        ),
-        child: Text(
-          label.tr,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected
-                ? scheme.primary
-                : scheme.onSurface.withValues(alpha: 0.75),
+          child: Text(
+            label.tr,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected
+                  ? scheme.primary
+                  : scheme.onSurface.withValues(alpha: 0.75),
+            ),
           ),
         ),
       ),
@@ -638,57 +695,61 @@ class _SummaryBalancePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? color.withValues(alpha: 0.13)
-              : color.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
             color: selected
-                ? color.withValues(alpha: 0.45)
-                : color.withValues(alpha: 0.18),
-            width: selected ? 1.2 : 1.0,
+                ? color.withValues(alpha: 0.13)
+                : color.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? color.withValues(alpha: 0.45)
+                  : color.withValues(alpha: 0.18),
+              width: selected ? 1.2 : 1.0,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                '$label ($count)',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: onSurface.withValues(alpha: 0.78),
+          child: Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '$label (${Fmt.number(count)})',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    fontWeight: FontWeight.w600,
+                    color: onSurface.withValues(alpha: 0.78),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                Money.text(amount, withSymbol: false),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: color,
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  Money.text(amount, withSymbol: false),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Resources referenced from Dart by string name ('@drawable/ic_sms_notification',
+  '@mipmap/ic_launcher' in lib/core/notifications/notify_io.dart) look unused
+  to the resource shrinker. Keep them explicitly so release shrinking cannot
+  strip the notification icon.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_sms_notification,@mipmap/ic_launcher*" />

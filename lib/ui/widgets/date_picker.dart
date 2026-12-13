@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../design.dart';
+
 import '../../core/format_utils.dart';
 import '../../core/jalali_utils.dart';
 
@@ -111,9 +113,11 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
                 Expanded(
                   child: Center(
                     child: Text(
-                      '${Fmt.monthName(month)} $year',
+                      // Ordinal, not Fmt.number: a year must never gain a
+                      // thousands separator (۱۴۰۵, not ۱٬۴۰۵).
+                      '${Fmt.monthName(month)} ${Fmt.ordinal(year)}',
                       style: const TextStyle(
-                        fontSize: 15,
+                        fontSize: FontSizes.title,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -143,15 +147,17 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
             // Weekday names
             Row(
               children: [
-                for (final w in Fmt.weekDays)
+                // Localized weekday names (Saturday first): the English
+                // list leaked S/S/M initials into the Persian calendar.
+                for (var i = 1; i <= 7; i++)
                   Expanded(
                     child: Center(
                       child: Text(
-                        w.substring(0, w.contains('\u200c') ? 1 : 1),
+                        Fmt.weekDayName(i).substring(0, 1),
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w700,
-                          color: onSurface.withValues(alpha: 0.55),
+                          color: onSurface.withValues(alpha: 0.65),
                         ),
                       ),
                     ),
@@ -161,16 +167,17 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
             const SizedBox(height: 6),
             // Days
             SizedBox(
-              height: 240,
+              height: 288, // 6 rows x 48dp day targets
               child: GridView.count(
                 crossAxisCount: 7,
-                childAspectRatio: 1.15,
+                childAspectRatio: 1.0,
                 physics: const NeverScrollableScrollPhysics(),
                 children: [
                   for (var i = 0; i < blanks; i++) const SizedBox(),
                   for (var d = 1; d <= length; d++)
                     _DayCell(
                       day: d,
+                      semanticLabel: J.dFull(J.toDate(year, month, d)),
                       enabled: _allowed(year, month, d),
                       isSelected:
                           selectedJ.year == year &&
@@ -208,6 +215,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
 class _DayCell extends StatelessWidget {
   const _DayCell({
     required this.day,
+    required this.semanticLabel,
     required this.enabled,
     required this.isSelected,
     required this.isToday,
@@ -215,6 +223,10 @@ class _DayCell extends StatelessWidget {
   });
 
   final int day;
+
+  /// Full date ("شنبه ۱۲ مهر ۱۴۰۵") for screen readers: a bare day number
+  /// does not say which month it belongs to.
+  final String semanticLabel;
   final bool enabled;
   final bool isSelected;
   final bool isToday;
@@ -227,27 +239,33 @@ class _DayCell extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.all(2),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: enabled ? onTap : null,
-        child: Container(
-          decoration: BoxDecoration(
-            color: isSelected ? primary : colorsOf(isToday, primary),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: Text(
-              '$day',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: isSelected || isToday
-                    ? FontWeight.w700
-                    : FontWeight.w500,
-                color: isSelected
-                    ? Colors.white
-                    : enabled
-                    ? onSurface
-                    : onSurface.withValues(alpha: 0.3),
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        enabled: enabled,
+        label: isToday ? '$semanticLabel — ${'Today'.tr}' : semanticLabel,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: enabled ? onTap : null,
+          child: Container(
+            decoration: BoxDecoration(
+              color: isSelected ? primary : colorsOf(isToday, primary),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Center(
+              child: Text(
+                Fmt.ordinal(day),
+                style: TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: isSelected || isToday
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                  color: isSelected
+                      ? Colors.white
+                      : enabled
+                      ? onSurface
+                      : onSurface.withValues(alpha: 0.3),
+                ),
               ),
             ),
           ),

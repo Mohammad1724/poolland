@@ -45,6 +45,16 @@ class _MonthlyBarChartState extends State<MonthlyBarChart>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Reduced motion: bars/sections at full height immediately.
+    if (Motion.reduced(context)) {
+      _grow.stop();
+      _grow.value = 1;
+    }
+  }
+
+  @override
   void dispose() {
     _grow.dispose();
     super.dispose();
@@ -73,129 +83,131 @@ class _MonthlyBarChartState extends State<MonthlyBarChart>
       animation: _grow,
       builder: (context, _) {
         final chart = BarChart(
-      BarChartData(
-        maxY: maxY,
-        alignment: BarChartAlignment.spaceAround,
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            getTooltipColor: (group) =>
-                Theme.of(context).brightness == Brightness.dark
-                ? const Color(0xFF23304A)
-                : const Color(0xFF1F2937),
-            getTooltipItem: (group, groupIndex, rod, rodIndex) =>
-                BarTooltipItem(
-                  Money.text(rod.toY, compact: true, withSymbol: false),
-                  const TextStyle(
-                    fontFamily: 'Vazirmatn',
-                    color: Colors.white,
-                    fontSize: 11,
-                  ),
-                ),
-          ),
-        ),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          rightTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 46,
-              getTitlesWidget: (value, meta) {
-                if (value == 0) return const SizedBox.shrink();
-                return Text(
-                  _short(value),
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    color: onSurface.withValues(alpha: 0.55),
-                  ),
-                  textAlign: TextAlign.left,
-                );
-              },
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 26,
-              getTitlesWidget: (value, meta) {
-                final i = value.toInt();
-                if (i < 0 || i >= points.length) return const SizedBox.shrink();
-                final j = J.of(points[i].monthStart);
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    Fmt.monthName(j.month),
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: onSurface.withValues(alpha: 0.7),
+          BarChartData(
+            maxY: maxY,
+            alignment: BarChartAlignment.spaceAround,
+            barTouchData: BarTouchData(
+              touchTooltipData: BarTouchTooltipData(
+                getTooltipColor: (group) =>
+                    Theme.of(context).snackBarTheme.backgroundColor!,
+                getTooltipItem: (group, groupIndex, rod, rodIndex) =>
+                    BarTooltipItem(
+                      Money.text(rod.toY, compact: true, withSymbol: false),
+                      const TextStyle(
+                        fontFamily: 'Vazirmatn',
+                        color: Colors.white,
+                        fontSize: FontSizes.caption,
+                      ),
                     ),
-                  ),
-                );
-              },
+              ),
             ),
+            titlesData: FlTitlesData(
+              topTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+              rightTitles: const AxisTitles(
+                sideTitles: SideTitles(showTitles: false),
+              ),
+              leftTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: AppLocalization.languageCode == 'fa' ? 62 : 46,
+                  getTitlesWidget: (value, meta) {
+                    if (value == 0) return const SizedBox.shrink();
+                    return Text(
+                      Fmt.axisShort(value),
+                      style: TextStyle(
+                        fontSize:
+                            FontSizes.chartAxis, // documented axis exception,
+                        color: onSurface.withValues(alpha: 0.65),
+                      ),
+                      textAlign: TextAlign.left,
+                    );
+                  },
+                ),
+              ),
+              bottomTitles: AxisTitles(
+                sideTitles: SideTitles(
+                  showTitles: true,
+                  reservedSize: 26,
+                  getTitlesWidget: (value, meta) {
+                    final i = value.toInt();
+                    if (i < 0 || i >= points.length) {
+                      return const SizedBox.shrink();
+                    }
+                    final j = J.of(points[i].monthStart);
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        Fmt.monthName(j.month),
+                        style: TextStyle(
+                          fontSize:
+                              FontSizes.chartAxis, // documented axis exception,
+                          color: onSurface.withValues(alpha: 0.7),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            gridData: FlGridData(
+              show: true,
+              drawVerticalLine: false,
+              getDrawingHorizontalLine: (value) => FlLine(
+                color: onSurface.withValues(alpha: 0.08),
+                strokeWidth: 1,
+              ),
+            ),
+            borderData: FlBorderData(show: false),
+            barGroups: [
+              for (var i = 0; i < points.length; i++)
+                BarChartGroupData(
+                  x: i,
+                  barsSpace: 4,
+                  barRods: [
+                    BarChartRodData(
+                      toY: points[i].income * _f(i),
+                      color: SemanticColors.of(context).revenue,
+                      width: 11,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(4),
+                      ),
+                    ),
+                    BarChartRodData(
+                      toY: points[i].expense * _f(i),
+                      color: SemanticColors.of(context).expense,
+                      width: 11,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(4),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ),
-        ),
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          getDrawingHorizontalLine: (value) =>
-              FlLine(color: onSurface.withValues(alpha: 0.08), strokeWidth: 1),
-        ),
-        borderData: FlBorderData(show: false),
-        barGroups: [
-          for (var i = 0; i < points.length; i++)
-            BarChartGroupData(
-              x: i,
-              barsSpace: 4,
-              barRods: [
-                BarChartRodData(
-                  toY: points[i].income * _f(i),
-                  color: const Color(0xFF16A34A),
-                  width: 11,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(4),
-                  ),
+        );
+        // The chart is a picture to a screen reader: it carries a spoken
+        // summary of its totals, and the axis tick labels stay out of the
+        // semantics tree.
+        return Semantics(
+          image: true,
+          label: 'Income and expense chart. Total income {income}, total expense {expense} over {count} periods.'
+              .trArgs({
+                'income': Money.text(
+                  points.fold<double>(0, (a, p) => a + p.income),
                 ),
-                BarChartRodData(
-                  toY: points[i].expense * _f(i),
-                  color: const Color(0xFFE11D48),
-                  width: 11,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(4),
-                  ),
+                'expense': Money.text(
+                  points.fold<double>(0, (a, p) => a + p.expense),
                 ),
-              ],
-            ),
-        ],
-      ),
-    );
-        // Own layer so page scrolling does not repaint the chart, plus the
-        // slow ambient shimmer.
-        return ShimmerSweep(child: RepaintBoundary(child: chart));
+                'count': points.length,
+              }),
+          child: ExcludeSemantics(
+            child: ShimmerSweep(child: RepaintBoundary(child: chart)),
+          ),
+        );
       },
     );
-  }
-
-  String _short(double v) {
-    final String s;
-    if (v >= 1000000000) {
-      s = '${(v / 1000000000).toStringAsFixed(1)}B';
-    } else if (v >= 1000000) {
-      s = '${(v / 1000000).toStringAsFixed(1)}M';
-    } else if (v >= 1000) {
-      s = '${(v / 1000).toStringAsFixed(0)}K';
-    } else {
-      s = v.toStringAsFixed(0);
-    }
-    // Axis labels follow the Persian-digits preference like every other
-    // number the app shows.
-    return Fmt.persianDigits
-        ? Fmt.toFaDigits(s).replaceAll('.', '٫')
-        : s;
   }
 }
 
@@ -230,21 +242,22 @@ class _CategoryPieChartState extends State<CategoryPieChart>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Reduced motion: bars/sections at full height immediately.
+    if (Motion.reduced(context)) {
+      _grow.stop();
+      _grow.value = 1;
+    }
+  }
+
+  @override
   void dispose() {
     _grow.dispose();
     super.dispose();
   }
 
-  static const _palette = [
-    Color(0xFF0EA5A4),
-    Color(0xFF6366F1),
-    Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF8B5CF6),
-    Color(0xFF22C55E),
-    Color(0xFF38BDF8),
-    Color(0xFFF97316),
-  ];
+  List<Color> get _palette => SemanticColors.of(context).chartPalette;
 
   @override
   Widget build(BuildContext context) {
@@ -264,94 +277,113 @@ class _CategoryPieChartState extends State<CategoryPieChart>
             : 1.0;
         final sectionRadius = size * 0.26 * (0.55 + 0.45 * t);
         final chart = Row(
-      children: [
-        SizedBox(
-          height: size,
-          width: size,
-          child: PieChart(
-            PieChartData(
-              startDegreeOffset: -90,
-              sectionsSpace: 2,
-              centerSpaceRadius: size * 0.21,
-              sections: [
-                for (var i = 0; i < entries.length; i++)
-                  PieChartSectionData(
-                    value: entries[i].value * (t == 0 ? 0.0001 : t),
-                    color: _palette[i % _palette.length],
-                    radius: sectionRadius,
-                    showTitle: false,
-                    badgePositionPercentageOffset: 0.5,
-                    badgeWidget: entries[i].value / total >= 0.10
-                        ? SizedBox(
-                            width: (sectionRadius - 6).clamp(16.0, size),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                Fmt.percent(entries[i].value / total),
-                                textDirection: TextDirection.ltr,
-                                style: const TextStyle(
-                                  fontFamily: 'Vazirmatn',
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  height: 1.0,
-                                ),
-                              ),
-                            ),
-                          )
-                        : null,
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var i = 0; i < entries.length && i < 6; i++)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 9,
-                        height: 9,
-                        decoration: BoxDecoration(
-                          color: _palette[i % _palette.length],
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Text(
-                          entries[i].key.tr,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                      ),
-                      Text(
-                        Money.text(
-                          entries[i].value,
-                          compact: true,
-                          withSymbol: false,
-                        ),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: onSurface.withValues(alpha: 0.75),
-                        ),
-                      ),
-                    ],
+          children: [
+            // Spoken summary for the ring; the legend beside it stays
+            // readable text for screen readers.
+            Semantics(
+              image: true,
+              label: 'Category chart. Total {total}. Largest category {category} with {share}.'
+                  .trArgs({
+                    'total': Money.text(total),
+                    'category': entries.first.key.tr,
+                    'share': Fmt.percent(entries.first.value / total),
+                  }),
+              child: ExcludeSemantics(
+                child: SizedBox(
+                  height: size,
+                  width: size,
+                  child: PieChart(
+                    PieChartData(
+                      startDegreeOffset: -90,
+                      sectionsSpace: 2,
+                      centerSpaceRadius: size * 0.21,
+                      sections: [
+                        for (var i = 0; i < entries.length; i++)
+                          PieChartSectionData(
+                            value: entries[i].value * (t == 0 ? 0.0001 : t),
+                            color: _palette[i % _palette.length],
+                            radius: sectionRadius,
+                            showTitle: false,
+                            badgePositionPercentageOffset: 0.5,
+                            badgeWidget: entries[i].value / total >= 0.10
+                                ? SizedBox(
+                                    width: (sectionRadius - 6).clamp(
+                                      16.0,
+                                      size,
+                                    ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        Fmt.percent(entries[i].value / total),
+                                        textDirection: TextDirection.ltr,
+                                        style: TextStyle(
+                                          fontFamily: 'Vazirmatn',
+                                          fontSize: FontSizes.caption,
+                                          fontWeight: FontWeight.w800,
+                                          color: SemanticColors.of(context)
+                                              .onChartPalette,
+                                          height: 1.0,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-            ],
-          ),
-        ),
-      ],
-    );
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < entries.length && i < 6; i++)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              color: _palette[i % _palette.length],
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              entries[i].key.tr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: FontSizes.caption,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            Money.text(
+                              entries[i].value,
+                              compact: true,
+                              withSymbol: false,
+                            ),
+                            style: TextStyle(
+                              fontSize: FontSizes.caption,
+                              fontWeight: FontWeight.w600,
+                              color: onSurface.withValues(alpha: 0.75),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
         // Own layer so page scrolling does not redraw the pie, plus the
         // slow ambient shimmer like the bar charts.
         return ShimmerSweep(child: RepaintBoundary(child: chart));

@@ -9,7 +9,9 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Bundle
 import android.provider.MediaStore
+import android.view.WindowManager
 import java.io.File
 import java.util.Locale
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -38,6 +40,9 @@ class MainActivity : FlutterFragmentActivity() {
         private const val PERMISSION_REQUEST_RECEIVE_SMS = 1021
         private const val SOUND_CHANNEL_NAME = "poolland/notification_sound"
         private const val SMS_CHANNEL_NAME = "poolland/sms"
+        private const val WINDOW_SECURITY_CHANNEL_NAME = "poolland/window_security"
+        private const val WINDOW_SECURITY_PREFS = "poolland_window_security"
+        private const val WINDOW_SECURITY_KEY = "flag_secure"
     }
 
     private var pendingSystemSoundResult: MethodChannel.Result? = null
@@ -45,6 +50,32 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingSmsPermissionResult: MethodChannel.Result? = null
     private var pendingReceiveSmsPermissionResult: MethodChannel.Result? = null
     private var smsMethodChannel: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // FLAG_SECURE follows the app PIN lock (see WindowSecurity in
+        // Dart): secure while the lock is on, so screenshots, recordings,
+        // and the recents thumbnail cannot expose the ledger; cleared
+        // while it is off, so the owner can screenshot their own app.
+        // The last value Dart reported is persisted and applied here,
+        // before Dart runs. A fresh install defaults to secure until the
+        // first sync reports the real lock state — fail closed, never a
+        // capturable flash of a lock-enabled ledger at startup.
+        val secure = getSharedPreferences(WINDOW_SECURITY_PREFS, MODE_PRIVATE)
+            .getBoolean(WINDOW_SECURITY_KEY, true)
+        applyWindowSecurity(secure)
+    }
+
+    private fun applyWindowSecurity(secure: Boolean) {
+        if (secure) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE,
+            )
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 
     private data class PendingSoundImport(
         val name: String,
@@ -55,6 +86,25 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            WINDOW_SECURITY_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "setSecure" -> {
+                    // Missing/garbled argument fails closed.
+                    val secure = call.argument<Boolean>("enabled") ?: true
+                    getSharedPreferences(WINDOW_SECURITY_PREFS, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(WINDOW_SECURITY_KEY, secure)
+                        .apply()
+                    applyWindowSecurity(secure)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

@@ -9,6 +9,7 @@ import '../../core/localization.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../data/store.dart';
 import '../design.dart';
 import '../motion_kit.dart';
 import '../widgets/date_picker.dart';
@@ -73,6 +74,11 @@ class _TransactionEditPageState extends State<TransactionEditPage>
   Category? _category;
   bool _credit = false;
   bool _subActionManuallyCleared = false;
+  bool _saving = false;
+
+  /// One operation id per form instance, forwarded to sale/renewal so
+  /// a double-tap records one subscription, not two.
+  final String _operationId = LocalStore.newId();
 
   bool _autofocusDone = false;
 
@@ -105,6 +111,11 @@ class _TransactionEditPageState extends State<TransactionEditPage>
 
   bool get _needsCategory =>
       _kind == TxnKind.income || _kind == TxnKind.expense;
+
+  /// Cash-vs-credit choice: income/expense as before, plus refund, where
+  /// credit means cancelling the customer's debt instead of handing cash
+  /// back (the unpaid part of a cancelled credit sale).
+  bool get _showsPayMode => _needsCategory || _kind == TxnKind.refund;
 
   TxnKind? get _categoryKind => switch (_kind) {
     TxnKind.income || TxnKind.receive => TxnKind.income,
@@ -414,10 +425,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         });
   }
 
-  void _handleHorizontalDragEnd(
-    AppRepository repo,
-    DragEndDetails details,
-  ) {
+  void _handleHorizontalDragEnd(AppRepository repo, DragEndDetails details) {
     if (_gestureConsumed || _magnetTriggered) {
       _isDragging = false;
       return;
@@ -516,6 +524,16 @@ class _TransactionEditPageState extends State<TransactionEditPage>
   }
 
   Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await _saveOnce();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveOnce() async {
     final repo = context.read<AppRepository>();
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -548,7 +566,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           clearCustomer: _customer == null,
           subscriptionId: _subscription?.id,
           clearSubscription: _subscription == null,
-          credit: _credit,
+          credit: _showsPayMode && _customer != null ? _credit : false,
           note: _note.text.trim(),
           scope: _scope,
         ),
@@ -567,6 +585,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           currencyCode: _currency,
           categoryId: _category?.id,
           note: _note.text.trim(),
+          operationId: _operationId,
         );
       } else {
         final plan = _newPlan!;
@@ -584,6 +603,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           receiveCurrency: _settleCurrency,
           note: _note.text.trim(),
           categoryId: _category?.id,
+          operationId: _operationId,
         );
       }
     } else {
@@ -595,7 +615,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         categoryId: _categoryKind != null ? _category?.id : null,
         customerId: _customer?.id,
         subscriptionId: _subscription?.id,
-        credit: _needsCategory && _customer != null ? _credit : false,
+        credit: _showsPayMode && _customer != null ? _credit : false,
         note: _note.text.trim(),
         scope: _scope,
       );
@@ -610,7 +630,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
             amount: settled,
             currency: _settleCurrency,
             date: _date,
-            categoryId: _kind == TxnKind.income ? _category?.id : null,
+            categoryId: _category?.id,
             customerId: _customer!.id,
             subscriptionId: _subscription?.id,
             note: _kind == TxnKind.income ? 'Cash received' : 'Cash paid',
@@ -703,8 +723,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
                 : 'Record'.tr,
             hint: amt > 0
                 ? null
-                : (isEdit ? 'Enter an amount' : 'Enter an amount to record')
-                      .tr,
+                : (isEdit ? 'Enter an amount' : 'Enter an amount to record').tr,
             onPressed: amt > 0 ? _save : null,
           );
         },
@@ -716,8 +735,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
             onHorizontalDragStart: _handleHorizontalDragStart,
-            onHorizontalDragUpdate: (d) =>
-                _handleHorizontalDragUpdate(repo, d),
+            onHorizontalDragUpdate: (d) => _handleHorizontalDragUpdate(repo, d),
             onHorizontalDragCancel: _handleHorizontalDragCancel,
             onHorizontalDragEnd: (d) => _handleHorizontalDragEnd(repo, d),
             child: ListView(
@@ -787,7 +805,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
                           ),
                         }),
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: FontSizes.caption,
                           color: onSurface.withValues(alpha: 0.6),
                         ),
                       ),
@@ -878,8 +896,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
 
   Widget _buildLinkedSmsCard(BuildContext context, dynamic smsEntry) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final String bankName =
-        (smsEntry.bankName as String?)?.isNotEmpty == true
+    final String bankName = (smsEntry.bankName as String?)?.isNotEmpty == true
         ? (smsEntry.bankName as String).tr
         : (smsEntry.message.address as String).isNotEmpty
         ? (smsEntry.message.address as String)
@@ -891,23 +908,22 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.sms_outlined,
                 size: 17,
-                color: Color(0xFF0F766E),
+                color: SemanticColors.of(context).receivable,
               ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   '${'Linked bank SMS'.tr} · $bankName',
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: FontSizes.caption,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
               IconButton(
-                visualDensity: VisualDensity.compact,
                 tooltip: 'Copy'.tr,
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 onPressed: () {
@@ -921,7 +937,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           Text(
             body,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: FontSizes.caption,
               height: 1.55,
               color: onSurface.withValues(alpha: 0.72),
             ),
@@ -990,10 +1006,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
                     offset: Offset(fromDx, 0),
                     child: fromChild,
                   ),
-                  Transform.translate(
-                    offset: Offset(toDx, 0),
-                    child: toChild,
-                  ),
+                  Transform.translate(offset: Offset(toDx, 0), child: toChild),
                 ],
               );
             },
@@ -1042,137 +1055,133 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         : repo.shortcutCategories(categoryKind, scope: pageScope);
 
     return <Widget>[
-        // -------- «به حساب» / «از حساب» + Inline Search + Shortcuts --------
-        if (categoryKind != null) ...[
-          const SizedBox(height: 12),
-          AccountSelectorSection(
+      // -------- «به حساب» / «از حساب» + Inline Search + Shortcuts --------
+      if (categoryKind != null) ...[
+        const SizedBox(height: 12),
+        AccountSelectorSection(
+          repo: repo,
+          categoryKind: categoryKind,
+          scope: pageScope,
+          selectedCategoryId: selectedCatId,
+          shortcuts: shortcuts,
+          onSelectCategory: (cat) => setState(() {
+            _category = cat;
+            _subActionManuallyCleared = false;
+            _syncSubscriptionSelection(repo);
+          }),
+        ),
+      ],
+
+      // -------- Business Contact & Cash/Credit --------
+      if (pageScope == TxnScope.business) ...[
+        const SizedBox(height: 10),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _amount,
+          builder: (context, _, _) => ContactSelectorSection(
             repo: repo,
-            categoryKind: categoryKind,
-            scope: pageScope,
-            selectedCategoryId: selectedCatId,
-            shortcuts: shortcuts,
-            onSelectCategory: (cat) => setState(() {
-              _category = cat;
-              _subActionManuallyCleared = false;
-              _syncSubscriptionSelection(repo);
+            selectedCustomer: _customer,
+            referenceAmount: parseAmount(_amount.text),
+            isDeposit: _kind == TxnKind.income || _kind == TxnKind.receive,
+            onSelectCustomer: (c) {
+              final selecting = c != null;
+              setState(() {
+                _customer = c;
+                _subActionManuallyCleared = false;
+                _syncSubscriptionSelection(repo);
+              });
+              if (selecting) _revealPayModeSection();
+            },
+          ),
+        ),
+        if (!isEdit && _customer != null && _kind == TxnKind.income) ...[
+          const SizedBox(height: 8),
+          SubscriptionActionSelector(
+            repo: repo,
+            customer: _customer!,
+            renewSub: _renewSub,
+            newPlan: _newPlan,
+            onSelect: (res) => setState(() {
+              _renewSub = res.renewSub;
+              _newPlan = res.newPlan;
+              _subActionManuallyCleared =
+                  res.renewSub == null && res.newPlan == null;
             }),
           ),
         ],
-
-        // -------- Business Contact & Cash/Credit --------
-        if (pageScope == TxnScope.business) ...[
-          const SizedBox(height: 10),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: _amount,
-            builder: (context, _, _) => ContactSelectorSection(
-              repo: repo,
-              selectedCustomer: _customer,
-              referenceAmount: parseAmount(_amount.text),
-              isDeposit: _kind == TxnKind.income || _kind == TxnKind.receive,
-              onSelectCustomer: (c) {
-                final selecting = c != null;
-                setState(() {
-                  _customer = c;
-                  _subActionManuallyCleared = false;
-                  _syncSubscriptionSelection(repo);
-                });
-                if (selecting) _revealPayModeSection();
-              },
-            ),
-          ),
-          if (!isEdit && _customer != null && _kind == TxnKind.income) ...[
-            const SizedBox(height: 8),
-            SubscriptionActionSelector(
-              repo: repo,
-              customer: _customer!,
-              renewSub: _renewSub,
-              newPlan: _newPlan,
-              onSelect: (res) => setState(() {
-                _renewSub = res.renewSub;
-                _newPlan = res.newPlan;
-                _subActionManuallyCleared =
-                    res.renewSub == null && res.newPlan == null;
-              }),
-            ),
-          ],
-          if (_needsCategory && _customer != null) ...[
-            SizedBox(key: _payModeAnchor, height: 14),
-            SegmentedButton<bool>(
-              segments: [
-                ButtonSegment(
-                  value: false,
-                  icon: const Icon(
-                    Icons.account_balance_wallet_outlined,
-                    size: 18,
-                  ),
-                  label: Text('Cash'.tr),
+        if (_showsPayMode && _customer != null) ...[
+          SizedBox(key: _payModeAnchor, height: 14),
+          AppSegmented<bool>(
+            segments: [
+              ButtonSegment(
+                value: false,
+                icon: const Icon(
+                  Icons.account_balance_wallet_outlined,
+                  size: 18,
                 ),
-                ButtonSegment(
-                  value: true,
-                  icon: const Icon(
-                    Icons.receipt_long_outlined,
-                    size: 18,
-                  ),
-                  label: Text('Credit'.tr),
-                ),
-              ],
-              selected: {_credit},
-              onSelectionChanged: (s) {
-                Haptics.selection();
-                setState(() => _credit = s.first);
-                _revealPayModeSection();
-              },
-              style: SegmentedButton.styleFrom(
-                minimumSize: const Size(0, Taps.minHeight),
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-            ),
-            const SizedBox(height: 6),
-            ListenableBuilder(
-              listenable: Listenable.merge([_amount, _settled]),
-              builder: (context, _) => Text(
-                _payModeHint,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: onSurface.withValues(alpha: 0.65),
+                label: Text(
+                  (_kind == TxnKind.refund ? 'Cash refund' : 'Cash').tr,
                 ),
               ),
-            ),
-            if (showSettle) ...[
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: AmountField(
-                      controller: _settled,
-                      label: _kind == TxnKind.income
-                          ? 'Cash received now'
-                          : 'Cash paid now',
-                      currency: _settleCurrency,
-                      textInputAction: TextInputAction.next,
-                      validator: (_) => null,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 96,
-                    child: SelectField<String>(
-                      label: 'Currency'.tr,
-                      value: _settleCurrency,
-                      items: currencies.map((c) => c.code).toList(),
-                      labelOf: (c) => Money.symbol(c),
-                      onChanged: (c) => setState(
-                        () => _settleCurrency = c ?? _settleCurrency,
-                      ),
-                    ),
-                  ),
-                ],
+              ButtonSegment(
+                value: true,
+                icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                label: Text(
+                  (_kind == TxnKind.refund ? 'Debt cancellation' : 'Credit').tr,
+                ),
               ),
             ],
+            selected: {_credit},
+            onSelectionChanged: (s) {
+              Haptics.selection();
+              setState(() => _credit = s.first);
+              _revealPayModeSection();
+            },
+          ),
+          const SizedBox(height: 6),
+          ListenableBuilder(
+            listenable: Listenable.merge([_amount, _settled]),
+            builder: (context, _) => Text(
+              _payModeHint,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                color: onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+          ),
+          if (showSettle) ...[
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: AmountField(
+                    controller: _settled,
+                    label: _kind == TxnKind.income
+                        ? 'Cash received now'
+                        : 'Cash paid now',
+                    currency: _settleCurrency,
+                    textInputAction: TextInputAction.next,
+                    validator: (_) => null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 96,
+                  child: SelectField<String>(
+                    label: 'Currency'.tr,
+                    value: _settleCurrency,
+                    items: currencies.map((c) => c.code).toList(),
+                    labelOf: (c) => Money.symbol(c),
+                    onChanged: (c) =>
+                        setState(() => _settleCurrency = c ?? _settleCurrency),
+                  ),
+                ),
+              ],
+            ),
           ],
         ],
-      ];
+      ],
+    ];
   }
 
   Widget _datePill(BuildContext context) {
@@ -1194,7 +1203,10 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           ),
           child: Text(
             isToday ? 'Today'.tr : J.d(_date),
-            style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              fontSize: FontSizes.body,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
@@ -1203,10 +1215,15 @@ class _TransactionEditPageState extends State<TransactionEditPage>
 
   String get _payModeHint {
     final amount = parseAmount(_amount.text);
+    if (_kind == TxnKind.refund) {
+      return (_credit
+              ? 'No cash moves; this amount is deducted from the customer\'s debt.'
+              : 'Cash is handed back to the customer.')
+          .tr;
+    }
     final isIncome = _kind == TxnKind.income;
     if (!_credit) {
-      return (isIncome ? 'Cash goes into the box.' : 'Cash leaves the box.')
-          .tr;
+      return (isIncome ? 'Cash goes into the box.' : 'Cash leaves the box.').tr;
     }
     if (amount <= 0) {
       return (isIncome

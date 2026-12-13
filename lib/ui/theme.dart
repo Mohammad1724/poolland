@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'design.dart';
 import 'motion_kit.dart';
 
 /// Light and dark app themes using the Vazirmatn font
@@ -7,29 +8,15 @@ class AppTheme {
   AppTheme._();
 
   static const seed = Color(0xFF087F78); // Calm, high-contrast teal
-  static const primary = seed;
-  static const revenue = Color(0xFF16A34A);
-  static const expense = Color(0xFFE11D48);
-  static const warning = Color(0xFFF59E0B);
-  static const info = Color(0xFF2563EB);
-
-  /// The fill of a destructive button (delete, remove, reset).
-  ///
-  /// A shade darker than [expense]: white text on the brand red sits at
-  /// roughly 4:1, just under the 4.5:1 that normal-size text needs, while on
-  /// this one it clears 6:1. Destructive actions are exactly the ones that
-  /// must not be misread, so they get the accessible shade.
-  static const danger = Color(0xFFBE123C);
-  static const receivable = Color(0xFF0F766E); // Receivable
-  static const payable = Color(0xFF2563EB); // Payable
-  static const cash = Color(0xFF7C3AED);
+  // Semantic role colors live in [SemanticColors] (light/dark AA pairs);
+  // the seed is only the Material color-scheme generator + filled primary.
 
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(
       seedColor: seed,
       brightness: Brightness.light,
     );
-    return _base(scheme, const Color(0xFFF7F8FA), Colors.white);
+    return _base(scheme, SemanticColors.light);
   }
 
   static ThemeData dark() {
@@ -37,21 +24,37 @@ class AppTheme {
       seedColor: seed,
       brightness: Brightness.dark,
     );
-    return _base(scheme, const Color(0xFF0B1220), const Color(0xFF141D31));
+    return _base(scheme, SemanticColors.dark);
   }
 
-  static ThemeData _base(ColorScheme scheme, Color bg, Color card) {
-    final isDark = scheme.brightness == Brightness.dark;
+  static ThemeData _base(ColorScheme scheme, SemanticColors semantic) {
+    final bg = semantic.background;
+    final card = semantic.card;
     return ThemeData(
       useMaterial3: true,
       fontFamily: 'Vazirmatn',
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       colorScheme: scheme,
+      extensions: [semantic],
       textTheme: const TextTheme(
-        bodyMedium: TextStyle(fontSize: 14.5, height: 1.5),
-        bodySmall: TextStyle(fontSize: 13, height: 1.5),
-        titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        displaySmall: TextStyle(fontSize: FontSizes.hero, height: 1.2),
+        headlineSmall: TextStyle(fontSize: FontSizes.display, height: 1.25),
+        titleLarge: TextStyle(
+          fontSize: FontSizes.headline,
+          fontWeight: FontWeight.w700,
+        ),
+        titleMedium: TextStyle(
+          fontSize: FontSizes.title,
+          fontWeight: FontWeight.w600,
+        ),
+        bodyMedium: TextStyle(fontSize: FontSizes.body, height: 1.5),
+        bodySmall: TextStyle(fontSize: FontSizes.caption, height: 1.5),
+        labelLarge: TextStyle(
+          fontSize: FontSizes.body,
+          fontWeight: FontWeight.w600,
+        ),
+        labelSmall: TextStyle(fontSize: FontSizes.caption),
       ),
       scaffoldBackgroundColor: bg,
       // Every pushed route turns like a page of the paper ledger this app
@@ -74,9 +77,7 @@ class AppTheme {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: isDark ? const Color(0xFF243149) : const Color(0xFFE6EAF2),
-          ),
+          side: BorderSide(color: semantic.border),
         ),
       ),
       appBarTheme: AppBarTheme(
@@ -86,7 +87,7 @@ class AppTheme {
         centerTitle: false,
         titleTextStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 17,
+          fontSize: FontSizes.title,
           fontWeight: FontWeight.w700,
           color: scheme.onSurface,
         ),
@@ -98,11 +99,11 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.all(
           const TextStyle(
             fontFamily: 'Vazirmatn',
-            fontSize: 12,
+            fontSize: FontSizes.caption,
             fontWeight: FontWeight.w600,
           ),
         ),
-        height: 80,
+        height: 64,
       ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
@@ -113,65 +114,61 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: isDark ? const Color(0xFF1B2540) : const Color(0xFFF8FAFB),
+        fillColor: semantic.inputFill,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 15,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(
-            color: isDark ? const Color(0xFF2A3A5A) : const Color(0xFFE1E6F0),
-          ),
+          borderSide: BorderSide(color: semantic.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(
-            color: isDark ? const Color(0xFF2A3A5A) : const Color(0xFFE1E6F0),
-          ),
+          borderSide: BorderSide(color: semantic.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: const BorderSide(color: seed, width: 1.8),
         ),
-        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14),
+        labelStyle: const TextStyle(
+          fontFamily: 'Vazirmatn',
+          fontSize: FontSizes.body,
+        ),
         hintStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 14,
+          fontSize: FontSizes.body,
           color: scheme.onSurfaceVariant,
         ),
       ),
       chipTheme: ChipThemeData(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         backgroundColor: card,
         selectedColor: scheme.primaryContainer,
         secondarySelectedColor: scheme.primaryContainer,
         labelStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 13,
+          fontSize: FontSizes.caption,
           color: scheme.onSurface,
         ),
         secondaryLabelStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 13,
+          fontSize: FontSizes.caption,
           color: scheme.onPrimaryContainer,
         ),
         checkmarkColor: scheme.onPrimaryContainer,
         iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        side: BorderSide(
-          color: isDark ? const Color(0xFF2A3A5A) : const Color(0xFFE1E6F0),
-        ),
+        side: BorderSide(color: semantic.border),
       ),
       dividerTheme: DividerThemeData(
-        color: isDark ? const Color(0xFF243149) : const Color(0xFFE9EDF5),
+        color: semantic.border,
         thickness: 1,
         space: 1,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark
-            ? const Color(0xFF23304A)
-            : const Color(0xFF1F2937),
+        backgroundColor: semantic.snackBackground,
         // The bar is dark in both themes, so the text is light in both. It is
         // spelled out instead of inherited: the snack bar wraps its content in
         // a `DefaultTextStyle` that *replaces* the ambient one, so a style
@@ -179,7 +176,7 @@ class AppTheme {
         // to — readable by luck, not by design.
         contentTextStyle: const TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 14,
+          fontSize: FontSizes.body,
           fontWeight: FontWeight.w600,
           color: Colors.white,
         ),
@@ -194,7 +191,7 @@ class AppTheme {
           ),
           textStyle: const TextStyle(
             fontFamily: 'Vazirmatn',
-            fontSize: 14,
+            fontSize: FontSizes.body,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -205,21 +202,21 @@ class AppTheme {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
-          side: BorderSide(
-            color: isDark ? const Color(0xFF2A3A5A) : const Color(0xFFDCE2EE),
-          ),
+          side: BorderSide(color: semantic.border),
           textStyle: const TextStyle(
             fontFamily: 'Vazirmatn',
-            fontSize: 13,
+            fontSize: FontSizes.caption,
             fontWeight: FontWeight.w600,
           ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
+          minimumSize: const Size(0, Taps.minHeight),
+          tapTargetSize: MaterialTapTargetSize.padded,
           textStyle: const TextStyle(
             fontFamily: 'Vazirmatn',
-            fontSize: 13,
+            fontSize: FontSizes.caption,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -227,13 +224,13 @@ class AppTheme {
       listTileTheme: ListTileThemeData(
         titleTextStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 14,
+          fontSize: FontSizes.body,
           fontWeight: FontWeight.w600,
           color: scheme.onSurface,
         ),
         subtitleTextStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 13,
+          fontSize: FontSizes.caption,
           color: scheme.onSurfaceVariant,
         ),
       ),
@@ -241,13 +238,13 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         titleTextStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 16,
+          fontSize: FontSizes.title,
           fontWeight: FontWeight.w700,
           color: scheme.onSurface,
         ),
         contentTextStyle: TextStyle(
           fontFamily: 'Vazirmatn',
-          fontSize: 14,
+          fontSize: FontSizes.body,
           color: scheme.onSurface,
         ),
       ),
@@ -261,6 +258,9 @@ class AppTheme {
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(0, Taps.minHeight)),
+          tapTargetSize: MaterialTapTargetSize.padded,
+          visualDensity: VisualDensity.standard,
           foregroundColor: WidgetStateProperty.resolveWith(
             (states) => states.contains(WidgetState.selected)
                 ? scheme.onPrimaryContainer
@@ -269,7 +269,7 @@ class AppTheme {
           textStyle: WidgetStateProperty.all(
             const TextStyle(
               fontFamily: 'Vazirmatn',
-              fontSize: 13,
+              fontSize: FontSizes.caption,
               fontWeight: FontWeight.w600,
             ),
           ),

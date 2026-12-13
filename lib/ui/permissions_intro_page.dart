@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../core/localization.dart';
@@ -86,7 +89,7 @@ class _PermissionsIntroPageState extends State<PermissionsIntroPage> {
                   'Permissions'.tr,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 20,
+                    fontSize: FontSizes.headline,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -96,7 +99,7 @@ class _PermissionsIntroPageState extends State<PermissionsIntroPage> {
                       .tr,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: FontSizes.body,
                     height: 1.7,
                     color: Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.7),
@@ -173,8 +176,8 @@ class _PermissionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (state) {
-      true => const Color(0xFF16A34A),
-      false => const Color(0xFFE11D48),
+      true => SemanticColors.of(context).revenue,
+      false => SemanticColors.of(context).expense,
       null => Theme.of(context).colorScheme.primary,
     };
     return CardBox(
@@ -192,7 +195,7 @@ class _PermissionRow extends StatelessWidget {
                   Text(
                     title,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -200,7 +203,7 @@ class _PermissionRow extends StatelessWidget {
                   Text(
                     reason,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: FontSizes.caption,
                       height: 1.6,
                       color: Theme.of(context).colorScheme.onSurface
                           .withValues(alpha: 0.65),

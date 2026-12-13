@@ -660,7 +660,8 @@ enum TxnKind {
   income, // Sale or income.
   expense, // Expense.
   receive, // Payment received from a customer (settlement).
-  refund, // Cash refunded to a customer; reduces revenue and cash, not the balance.
+  refund, // Refund to a customer: cash (credit=false) reduces revenue and
+  // cash; debt cancellation (credit=true) reduces the receivable only.
   payablePayment, // Cash paid to settle a supplier/contact payable.
 }
 
@@ -689,24 +690,8 @@ extension TxnKindX on TxnKind {
     TxnKind.payablePayment => Icons.payments_outlined,
   };
 
-  /// Accent color of the kind, shared by list rows, filter chips and the
-  /// entry-form kind tiles so a kind always looks the same everywhere.
-  Color get color => switch (this) {
-    TxnKind.income => const Color(0xFF16A34A),
-    TxnKind.expense => const Color(0xFFE11D48),
-    TxnKind.receive => const Color(0xFF0F766E),
-    TxnKind.refund => const Color(0xFFD97706),
-    TxnKind.payablePayment => const Color(0xFF7C3AED),
-  };
 
   bool get isProfitKind => this == TxnKind.income || this == TxnKind.expense;
-
-  /// Cash direction: +1 inflow, −1 outflow, 0 no effect.
-  int get cashDirection => switch (this) {
-    TxnKind.receive => 1,
-    TxnKind.refund || TxnKind.payablePayment => -1,
-    _ => 0,
-  };
 }
 
 /// ----- Transaction -----
@@ -743,7 +728,20 @@ class Txn {
     required this.createdAt,
   });
 
-  bool get isCash => !credit;
+  /// Cash direction: +1 inflow, −1 outflow, 0 when no cash moves.
+  ///
+  /// This lives on the transaction, not the kind, because the same kind
+  /// can be either: a cash sale is an inflow and a credit sale is not; a
+  /// cash refund is an outflow and a debt-cancelling credit refund is not.
+  int get cashDirection => switch (kind) {
+    TxnKind.income => credit ? 0 : 1,
+    TxnKind.receive => 1,
+    TxnKind.expense => credit ? 0 : -1,
+    TxnKind.refund => credit ? 0 : -1,
+    TxnKind.payablePayment => -1,
+  };
+
+  bool get isCash => cashDirection != 0;
 
   Txn copyWith({
     TxnKind? kind,
@@ -830,11 +828,6 @@ extension SubStatusX on SubStatus {
     SubStatus.expired => 'Expired',
   }.tr;
 
-  Color get color => switch (this) {
-    SubStatus.active => const Color(0xFF16A34A),
-    SubStatus.expiringSoon => const Color(0xFFF59E0B),
-    SubStatus.expired => const Color(0xFFDC2626),
-  };
 }
 
 /// ============================================================

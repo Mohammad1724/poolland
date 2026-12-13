@@ -96,6 +96,40 @@ void main() {
     );
   });
 
+  test('counters and calendar numbers are not interpolated raw', () {
+    // A raw `$count` / `$day` in a Text leaks Latin digits into the Persian
+    // UI and ignores the Persian-digits setting. Counters go through
+    // Fmt.number, calendar days/years through Fmt.ordinal, and numeric
+    // trArgs values are localized by AppLocalization.format — so the raw
+    // forms must not come back.
+    final patterns = <RegExp>[
+      RegExp(r'\(\$(count|n|activeCount)\)'),
+      RegExp(r"Text\('\$(count|activeCount|day|d)'\)"),
+      RegExp(r"Text\('\$\{[^}]*\.(length|txnCount)\}'\)"),
+      RegExp(r"'\$seconds'"),
+      RegExp(r'monthName\(month\) \$year'),
+      RegExp(r"Text\('\$\{[^}]*Count\}'\)"),
+    ];
+    final violations = <String>[];
+    for (final file in _dartFiles(Directory('lib/ui'))) {
+      final source = file.readAsStringSync();
+      for (final pattern in patterns) {
+        for (final m in pattern.allMatches(source)) {
+          final line =
+              '\n'.allMatches(source.substring(0, m.start)).length + 1;
+          violations.add('${file.path}:$line  ${m.group(0)}');
+        }
+      }
+    }
+    expect(
+      violations,
+      isEmpty,
+      reason:
+          'Raw counter/calendar interpolation bypasses Persian digits:\n'
+          '${violations.join('\n')}',
+    );
+  });
+
   test('the guard itself sees the map and the known keys', () {
     final source = File('lib/core/localization.dart').readAsStringSync();
     final keys = faKeys(source);

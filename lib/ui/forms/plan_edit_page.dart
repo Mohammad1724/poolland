@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../core/format_utils.dart';
@@ -74,7 +77,7 @@ class PlansPage extends StatelessWidget {
                                       child: Text(
                                         p.name.tr,
                                         style: const TextStyle(
-                                          fontSize: 14,
+                                          fontSize: FontSizes.body,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -93,7 +96,7 @@ class PlansPage extends StatelessWidget {
                                 Text(
                                   '${Money.text(p.price, currency: p.currency)} • ${p.durationLabel}',
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: FontSizes.caption,
                                     color: Theme.of(context)
                                         .colorScheme
                                         .onSurface
@@ -287,7 +290,10 @@ class _PlanEditPageState extends State<PlanEditPage> {
               const SizedBox(height: 18),
               Text(
                 'Duration'.tr,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 8),
               Row(
@@ -303,7 +309,7 @@ class _PlanEditPageState extends State<PlanEditPage> {
                       child: Text(
                         '$_duration',
                         style: const TextStyle(
-                          fontSize: 16,
+                          fontSize: FontSizes.title,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -312,10 +318,9 @@ class _PlanEditPageState extends State<PlanEditPage> {
                   IconButton.outlined(
                     // A plan longer than five years is almost certainly a
                     // mistake — a slip of the finger on the plus button.
-                    onPressed: (_unit == PlanDurationUnit.month &&
-                                _duration >= 60) ||
-                            (_unit == PlanDurationUnit.day &&
-                                _duration >= 1825)
+                    onPressed:
+                        (_unit == PlanDurationUnit.month && _duration >= 60) ||
+                            (_unit == PlanDurationUnit.day && _duration >= 1825)
                         ? null
                         : () => setState(() => _duration++),
                     icon: const Icon(Icons.add_rounded, size: 18),
@@ -323,7 +328,7 @@ class _PlanEditPageState extends State<PlanEditPage> {
                 ],
               ),
               const SizedBox(height: 8),
-              SegmentedButton<PlanDurationUnit>(
+              AppSegmented<PlanDurationUnit>(
                 segments: [
                   ButtonSegment(
                     value: PlanDurationUnit.month,
@@ -351,7 +356,7 @@ class _PlanEditPageState extends State<PlanEditPage> {
                   onChanged: (v) => setState(() => _archived = v),
                   title: Text(
                     'Archived (inactive)'.tr,
-                    style: const TextStyle(fontSize: 13.5),
+                    style: const TextStyle(fontSize: FontSizes.body),
                   ),
                 ),
               ],

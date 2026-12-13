@@ -20,6 +20,7 @@ import 'widgets/widgets.dart';
 
 class SubscriptionsPage extends StatefulWidget {
   const SubscriptionsPage({super.key, this.controller});
+
   /// Owned by the shell, so tapping the already-open tab can scroll this page
   /// back to the top. Tests and other callers can leave it null.
   final ScrollController? controller;
@@ -91,7 +92,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
         ? '${'Expired'.tr} ${Fmt.expiryLabel(days)}'
         : Fmt.expiryLabel(days);
     final lines = <String>[
-      'Hello {name} 👋\nSubscription: {plan}\nExpiry date: {date} ({status})\nRenewal amount: {amount}'
+      'Hello {name}\nSubscription: {plan}\nExpiry date: {date} ({status})\nRenewal amount: {amount}'
           .trArgs({
             'name': c?.name ?? 'Customer'.tr,
             'plan': s.planName.tr,
@@ -100,9 +101,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
             'amount': Money.text(s.amount, currency: s.currency),
           }),
       if (balance > 0.5)
-        'Previous balance due: {debt}'.trArgs({
-          'debt': Money.text(balance),
-        }),
+        'Previous balance due: {debt}'.trArgs({'debt': Money.text(balance)}),
     ];
     Clipboard.setData(ClipboardData(text: lines.join('\n')));
     showSnack(context, 'Reminder message copied');
@@ -133,46 +132,46 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
               const SheetHandle(),
               const SizedBox(height: 8),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.copy_rounded,
-                  color: Color(0xFF0F766E),
+                  color: SemanticColors.of(context).receivable,
                 ),
                 title: Text('Copy renewal reminder'.tr),
                 onTap: () => Navigator.pop(ctx, 'copy'),
               ),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.autorenew_rounded,
-                  color: Color(0xFF2563EB),
+                  color: SemanticColors.of(context).info,
                 ),
                 title: Text('Renew'.tr),
                 onTap: () => Navigator.pop(ctx, 'renew'),
               ),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.edit_outlined,
-                  color: Color(0xFF4F46E5),
+                  color: SemanticColors.of(context).payable,
                 ),
                 title: Text('Edit subscription'.tr),
                 onTap: () => Navigator.pop(ctx, 'edit'),
               ),
               if (c != null)
                 ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.call_received_rounded,
-                    color: Color(0xFF16A34A),
+                    color: SemanticColors.of(context).revenue,
                   ),
                   title: Text('Receive from customer'.tr),
                   onTap: () => Navigator.pop(ctx, 'receive'),
                 ),
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.delete_outline_rounded,
-                  color: Color(0xFFE11D48),
+                  color: SemanticColors.of(context).expense,
                 ),
                 title: Text(
                   'Delete subscription'.tr,
-                  style: const TextStyle(color: Color(0xFFE11D48)),
+                  style: TextStyle(color: SemanticColors.of(context).expense),
                 ),
                 onTap: () => Navigator.pop(ctx, 'delete'),
               ),
@@ -200,9 +199,8 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
       final ok = await confirmDialog(
         context,
         title: 'Delete subscription'.tr,
-        message:
-            'Delete this subscription? Recorded transactions will stay in the ledger.'
-                .tr,
+        message: 'Delete this subscription? Recorded transactions will stay in the ledger.'
+            .tr,
         okLabel: 'Delete'.tr,
         danger: true,
       );
@@ -237,12 +235,10 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                     Fmt.normalizeDigits(
                       repo.customerName(s.customerId).toLowerCase(),
                     ).contains(query) ||
-                    Fmt.normalizeDigits(
-                      s.planName.toLowerCase(),
-                    ).contains(query) ||
-                    Fmt.normalizeDigits(
-                      s.planName.tr.toLowerCase(),
-                    ).contains(query),
+                    Fmt.normalizeDigits(s.planName.toLowerCase())
+                        .contains(query) ||
+                    Fmt.normalizeDigits(s.planName.tr.toLowerCase())
+                        .contains(query),
               )
               .toList();
 
@@ -332,7 +328,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                       child: _SubSummaryPill(
                         label: 'Active'.tr,
                         count: activeCount,
-                        color: const Color(0xFF16A34A),
+                        color: SemanticColors.of(context).revenue,
                         selected: _filter == _SubFilter.active,
                         onTap: () => setState(() {
                           _filter = _filter == _SubFilter.active
@@ -346,7 +342,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                       child: _SubSummaryPill(
                         label: 'Expiring soon'.tr,
                         count: soonCount,
-                        color: const Color(0xFFF59E0B),
+                        color: SemanticColors.of(context).warning,
                         selected: _filter == _SubFilter.soon,
                         onTap: () => setState(() {
                           _filter = _filter == _SubFilter.soon
@@ -360,7 +356,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                       child: _SubSummaryPill(
                         label: 'Expired'.tr,
                         count: expiredCount,
-                        color: const Color(0xFFE11D48),
+                        color: SemanticColors.of(context).expense,
                         selected: _filter == _SubFilter.expired,
                         onTap: () => setState(() {
                           _filter = _filter == _SubFilter.expired
@@ -428,7 +424,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                                 Text(
                                   '${'Sort by'.tr}:',
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: FontSizes.caption,
                                     fontWeight: FontWeight.w600,
                                     color: onSurface.withValues(alpha: 0.6),
                                   ),
@@ -457,6 +453,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
         Expanded(
           child: list.isEmpty
               ? EmptyState(
+                  onRefresh: () => repo.refreshAll(),
                   icon: Icons.vpn_key_outlined,
                   title: isFirstRun
                       ? 'No subscriptions found'
@@ -496,213 +493,231 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                             Ledger.subStatus(s, reminderDays: reminder);
                         final days = Ledger.daysLeft(s);
                         final progress = _progress(s);
-                        return RepaintBoundary(
-                          child: CardBox(
-                            onTap: c == null
-                                ? null
-                                : () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          CustomerDetailPage(customer: c),
+                        return EnterMotion(
+                          index: i,
+                          child: RepaintBoundary(
+                            child: CardBox(
+                              onTap: c == null
+                                  ? null
+                                  : () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) =>
+                                            CustomerDetailPage(customer: c),
+                                      ),
                                     ),
-                                  ),
-                            onLongPress: () => _subscriptionActions(
-                              context,
-                              s,
-                              c,
-                              balance,
-                              reminder,
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  c?.name ?? 'No customer'.tr,
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (balance > 0.5) ...[
-                                                const SizedBox(width: 6),
-                                                Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 6,
-                                                        vertical: 2,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: const Color(
-                                                      0xFFE11D48,
-                                                    ).withValues(alpha: 0.12),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          999,
-                                                        ),
-                                                  ),
+                              onLongPress: () => _subscriptionActions(
+                                context,
+                                s,
+                                c,
+                                balance,
+                                reminder,
+                              ),
+                              child: Column(
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Flexible(
                                                   child: Text(
-                                                    'Debtor'.tr,
+                                                    c?.name ?? 'No customer'.tr,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                     style: const TextStyle(
-                                                      fontSize: 10,
+                                                      fontSize: FontSizes.body,
                                                       fontWeight:
                                                           FontWeight.w700,
-                                                      color: Color(0xFFE11D48),
                                                     ),
                                                   ),
                                                 ),
+                                                if (balance > 0.5) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                        0xFFE11D48,
+                                                      ).withValues(alpha: 0.12),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            999,
+                                                          ),
+                                                    ),
+                                                    child: Text(
+                                                      'Debtor'.tr,
+                                                      style: TextStyle(
+                                                        fontSize:
+                                                            FontSizes.caption,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color:
+                                                            SemanticColors.of(
+                                                              context,
+                                                            ).expense,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
                                               ],
-                                            ],
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            s.planName.tr,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: onSurface.withValues(
-                                                alpha: 0.65,
-                                              ),
                                             ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    ConstrainedBox(
-                                      constraints: compact
-                                          ? const BoxConstraints(maxWidth: 132)
-                                          : const BoxConstraints(),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          CopyMoney(
-                                            value: s.amount,
-                                            child: MoneyText(
-                                              s.amount,
-                                              currency: s.currency,
-                                              compact: compact,
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              s.planName.tr,
                                               maxLines: 1,
-                                              softWrap: false,
                                               overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w700,
+                                              style: TextStyle(
+                                                fontSize: FontSizes.caption,
+                                                color: onSurface.withValues(
+                                                  alpha: 0.65,
+                                                ),
                                               ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          TagChip(
-                                            status == SubStatus.expired
-                                                ? '${'Expired'.tr} ${Fmt.expiryLabel(days)}'
-                                                : Fmt.expiryLabel(days),
-                                            color: status.color,
-                                            dense: true,
-                                            maxWidth: compact ? 132 : null,
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(4),
-                                  child: LinearProgressIndicator(
-                                    value: progress,
-                                    minHeight: 5,
-                                    backgroundColor: Theme.of(context)
-                                        .colorScheme
-                                        .primary
-                                        .withValues(alpha: 0.1),
-                                    valueColor: AlwaysStoppedAnimation(
-                                      status.color,
+                                      ConstrainedBox(
+                                        constraints: compact
+                                            ? const BoxConstraints(
+                                                maxWidth: 132,
+                                              )
+                                            : const BoxConstraints(),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            CopyMoney(
+                                              value: s.amount,
+                                              child: MoneyText(
+                                                s.amount,
+                                                currency: s.currency,
+                                                compact: compact,
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: FontSizes.body,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 4),
+                                            TagChip(
+                                              status == SubStatus.expired
+                                                  ? '${'Expired'.tr} ${Fmt.expiryLabel(days)}'
+                                                  : Fmt.expiryLabel(days),
+                                              color: status.colorIn(
+                                                SemanticColors.of(context),
+                                              ),
+                                              dense: true,
+                                              maxWidth: compact ? 132 : null,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: progress,
+                                      minHeight: 5,
+                                      backgroundColor: Theme.of(context)
+                                          .colorScheme
+                                          .primary
+                                          .withValues(alpha: 0.1),
+                                      valueColor: AlwaysStoppedAnimation(
+                                        status.colorIn(
+                                          SemanticColors.of(context),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.date_range_rounded,
-                                      size: 14,
-                                      color: onSurface.withValues(alpha: 0.5),
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Expanded(
-                                      child: Text(
-                                        '{from} to {to}'.trArgs({
-                                          'from': J.d(s.startDate),
-                                          'to': J.d(s.endDate),
-                                        }),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: onSurface.withValues(
-                                            alpha: 0.6,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    TextButton.icon(
-                                      onPressed: () => Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (_) => SellSubscriptionPage(
-                                            renewFrom: s,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.autorenew_rounded,
-                                        size: 16,
-                                      ),
-                                      label: Text(
-                                        'Renew'.tr,
-                                        style: const TextStyle(fontSize: 12),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 28,
-                                        minHeight: 28,
-                                      ),
-                                      icon: Icon(
-                                        Icons.more_vert_rounded,
-                                        size: 18,
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.date_range_rounded,
+                                        size: 14,
                                         color: onSurface.withValues(
-                                          alpha: 0.55,
+                                          alpha: 0.65,
                                         ),
                                       ),
-                                      onPressed: () => _subscriptionActions(
-                                        context,
-                                        s,
-                                        c,
-                                        balance,
-                                        reminder,
+                                      const SizedBox(width: 5),
+                                      Expanded(
+                                        child: Text(
+                                          '{from} to {to}'.trArgs({
+                                            'from': J.d(s.startDate),
+                                            'to': J.d(s.endDate),
+                                          }),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: FontSizes.caption,
+                                            color: onSurface.withValues(
+                                              alpha: 0.6,
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                      const SizedBox(width: 4),
+                                      TextButton.icon(
+                                        onPressed: () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                SellSubscriptionPage(
+                                                  renewFrom: s,
+                                                ),
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.autorenew_rounded,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          'Renew'.tr,
+                                          style: const TextStyle(
+                                            fontSize: FontSizes.caption,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 28,
+                                          minHeight: 28,
+                                        ),
+                                        icon: Icon(
+                                          Icons.more_vert_rounded,
+                                          size: 18,
+                                          color: onSurface.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                        ),
+                                        onPressed: () => _subscriptionActions(
+                                          context,
+                                          s,
+                                          c,
+                                          balance,
+                                          reminder,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         );
@@ -726,40 +741,44 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
     return (passed / total).clamp(0.0, 1.0);
   }
 
-  Widget _chip(String label, _SubFilter value, int n) => ChoiceChip(
+  Widget _chip(String label, _SubFilter value, int n) => AppChoiceChip(
     selected: _filter == value,
     showCheckmark: false,
     onSelected: (_) => setState(() => _filter = value),
-    label: Text('${label.tr} ($n)'),
+    label: Text('${label.tr} (${Fmt.number(n)})'),
   );
 
   Widget _sortPill(String label, _SubSort value) {
     final selected = _sort == value;
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: () => setState(() => _sort = value),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected
-              ? scheme.primary.withValues(alpha: 0.14)
-              : scheme.onSurface.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => setState(() => _sort = value),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
             color: selected
-                ? scheme.primary.withValues(alpha: 0.35)
-                : scheme.onSurface.withValues(alpha: 0.12),
+                ? scheme.primary.withValues(alpha: 0.14)
+                : scheme.onSurface.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? scheme.primary.withValues(alpha: 0.35)
+                  : scheme.onSurface.withValues(alpha: 0.12),
+            ),
           ),
-        ),
-        child: Text(
-          label.tr,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected
-                ? scheme.primary
-                : scheme.onSurface.withValues(alpha: 0.75),
+          child: Text(
+            label.tr,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected
+                  ? scheme.primary
+                  : scheme.onSurface.withValues(alpha: 0.75),
+            ),
           ),
         ),
       ),
@@ -768,30 +787,34 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
 
   Widget _historyPill(String label) {
     final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      borderRadius: BorderRadius.circular(999),
-      onTap: () => setState(() => _showHistory = !_showHistory),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: _showHistory
-              ? scheme.primary.withValues(alpha: 0.14)
-              : scheme.onSurface.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
+    return Semantics(
+      button: true,
+      toggled: _showHistory,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => setState(() => _showHistory = !_showHistory),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
             color: _showHistory
-                ? scheme.primary.withValues(alpha: 0.35)
-                : scheme.onSurface.withValues(alpha: 0.12),
+                ? scheme.primary.withValues(alpha: 0.14)
+                : scheme.onSurface.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: _showHistory
+                  ? scheme.primary.withValues(alpha: 0.35)
+                  : scheme.onSurface.withValues(alpha: 0.12),
+            ),
           ),
-        ),
-        child: Text(
-          label.tr,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: _showHistory ? FontWeight.w700 : FontWeight.w500,
-            color: _showHistory
-                ? scheme.primary
-                : scheme.onSurface.withValues(alpha: 0.75),
+          child: Text(
+            label.tr,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              fontWeight: _showHistory ? FontWeight.w700 : FontWeight.w500,
+              color: _showHistory
+                  ? scheme.primary
+                  : scheme.onSurface.withValues(alpha: 0.75),
+            ),
           ),
         ),
       ),
@@ -849,7 +872,7 @@ class _SubSummaryPill extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: FontSizes.caption,
                   fontWeight: FontWeight.w600,
                   color: onSurface.withValues(alpha: 0.78),
                 ),
@@ -857,10 +880,10 @@ class _SubSummaryPill extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             Text(
-              '$count',
+              Fmt.number(count),
               maxLines: 1,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w800,
                 color: color,
               ),

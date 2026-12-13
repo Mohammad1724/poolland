@@ -94,7 +94,34 @@ void main() {
       expect(parseAmount('1,500,000'), 1500000);
       expect(parseAmount('۱٬۵۰۰٬۰۰۰'), 1500000);
       expect(parseAmount('20.5'), 20.5);
+      expect(parseAmount('۲۰٫۵'), 20.5);
+      expect(parseAmount('1 500 000'), 1500000);
+      expect(parseAmount('1,500.25'), 1500.25);
       expect(parseAmount(''), 0);
+    });
+
+    test('a decimal comma is not silently multiplied by ten', () {
+      expect(parseAmount('1,5'), 1.5);
+      expect(parseAmount('12,34'), 12.34);
+      expect(parseAmount('1,500'), 1500); // valid thousands group
+    });
+
+    test('malformed input is invalid, not stripped into a number', () {
+      for (final bad in [
+        '12a34',
+        '1.2.3',
+        '1,50,000',
+        '۱٬۵',
+        '1 5',
+        '--5',
+        '5-3',
+        'abc',
+        ',5',
+        '1,',
+      ]) {
+        expect(tryParseAmount(bad), isNull, reason: bad);
+        expect(parseAmount(bad), 0, reason: bad);
+      }
     });
   });
 

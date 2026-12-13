@@ -2,9 +2,13 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+
+import 'design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../core/backup.dart';
+import '../core/csv_export.dart';
 import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
 import '../core/localization.dart';
@@ -17,7 +21,6 @@ import '../data/repository.dart';
 import 'customer_detail_page.dart';
 import 'forms/transaction_edit_page.dart';
 import 'motion_kit.dart';
-import 'theme.dart';
 import 'widgets/common_charts.dart';
 import 'widgets/date_picker.dart';
 import 'widgets/period_chart.dart';
@@ -197,7 +200,7 @@ class _ReportsPageState extends State<ReportsPage> {
     )) {
       final include = kind == TxnKind.income
           ? Ledger.isRecognizedIncome(t)
-          : Ledger.isChartedExpense(t);
+          : Ledger.isRecordedExpense(t);
       if (!include) continue;
 
       final rawCat = t.categoryId == null ? null : byId[t.categoryId!];
@@ -217,8 +220,7 @@ class _ReportsPageState extends State<ReportsPage> {
       if (parentCat != null && rawCat != null) {
         final map = subcats[rootKey] ??= <String, double>{};
         map[rawCat.name] = (map[rawCat.name] ?? 0) + v;
-      } else if (rootCat != null &&
-          parentsWithChildren.contains(rootCat.id)) {
+      } else if (rootCat != null && parentsWithChildren.contains(rootCat.id)) {
         final map = subcats[rootKey] ??= <String, double>{};
         final generalLabel = 'General ({name})'.trArgs({
           'name': rootCat.name.tr,
@@ -243,7 +245,9 @@ class _ReportsPageState extends State<ReportsPage> {
     return list;
   }
 
-  static final RegExp _cardMaskRe = RegExp(r'(\d{4}[*•xX\-]+\d{4}|\d{4}\s*\d{4})');
+  static final RegExp _cardMaskRe = RegExp(
+    r'(\d{4}[*•xX\-]+\d{4}|\d{4}\s*\d{4})',
+  );
 
   List<_SourceStat> _computeSourceStats(
     AppRepository repo, {
@@ -269,7 +273,12 @@ class _ReportsPageState extends State<ReportsPage> {
       final sms = smsByTxnId[t.id];
       if (sms?.bankName != null && sms!.bankName!.trim().isNotEmpty) {
         final b = sms.bankName!.trim();
-        return ('bank:$b', b.tr, Icons.account_balance_rounded, const Color(0xFF0EA5A4));
+        return (
+          'bank:$b',
+          b.tr,
+          Icons.account_balance_rounded,
+          SemanticColors.of(context).receivable,
+        );
       }
       final noteLower = t.note.toLowerCase();
       if (noteLower.contains('بلوبانک') ||
@@ -279,7 +288,7 @@ class _ReportsPageState extends State<ReportsPage> {
           'bank:Blu Bank',
           'Blu Bank'.tr,
           Icons.account_balance_rounded,
-          const Color(0xFF2563EB),
+          SemanticColors.of(context).info,
         );
       }
       for (final rule in repo.activeSmsRules) {
@@ -292,7 +301,7 @@ class _ReportsPageState extends State<ReportsPage> {
             'bank:${rule.id}',
             rule.bankName.tr,
             Icons.account_balance_rounded,
-            const Color(0xFF0F766E),
+            SemanticColors.of(context).receivable,
           );
         }
       }
@@ -301,14 +310,14 @@ class _ReportsPageState extends State<ReportsPage> {
           'source:credit',
           'Customer credit accounts'.tr,
           Icons.switch_account_rounded,
-          const Color(0xFF6366F1),
+          SemanticColors.of(context).payable,
         );
       }
       return (
         'source:cash',
         'Cash and wallet'.tr,
         Icons.account_balance_wallet_rounded,
-        const Color(0xFF087F78),
+        SemanticColors.of(context).primary,
       );
     }
 
@@ -318,11 +327,11 @@ class _ReportsPageState extends State<ReportsPage> {
       to: to,
       scope: scope,
     )) {
-      final isIn = Ledger.isRecognizedIncome(t) ||
-          (t.kind == TxnKind.income && t.credit);
-      final isOut = t.kind == TxnKind.expense ||
-          t.kind == TxnKind.refund ||
-          t.kind == TxnKind.payablePayment;
+      // Cash movements only: counting a credit sale and its later
+      // collection (or a credit expense and its settlement) double-counts
+      // one payment in the source totals.
+      final isIn = Ledger.isRecognizedIncome(t);
+      final isOut = Ledger.isChartedExpense(t);
       if (!isIn && !isOut) continue;
 
       final (key, title, icon, accent) = detectBank(t);
@@ -353,7 +362,7 @@ class _ReportsPageState extends State<ReportsPage> {
           title: titles[k] ?? k,
           cardMask: masks[k],
           icon: icons[k] ?? Icons.account_balance_rounded,
-          accent: accents[k] ?? AppTheme.seed,
+          accent: accents[k] ?? SemanticColors.of(context).primary,
           inflow: inflows[k] ?? 0,
           outflow: outflows[k] ?? 0,
           txnCount: txnsByKey[k]?.length ?? 0,
@@ -395,7 +404,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   Text(
                     'Select date range'.tr,
                     style: const TextStyle(
-                      fontSize: 16,
+                      fontSize: FontSizes.title,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -487,7 +496,7 @@ class _ReportsPageState extends State<ReportsPage> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: FontSizes.caption,
                 color: onSurface.withValues(alpha: 0.62),
               ),
             ),
@@ -506,7 +515,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 13,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -526,7 +535,9 @@ class _ReportsPageState extends State<ReportsPage> {
     final scope = _scope;
     final scopedTxns = repo.scopeTxns(scope);
     final s = repo.summary(from: from, to: to, scope: scope);
-    final prevRange = _tab == _ReportTab.stats ? _previousBounds(from, to) : null;
+    final prevRange = _tab == _ReportTab.stats
+        ? _previousBounds(from, to)
+        : null;
     final prevSummary = prevRange == null
         ? null
         : repo.summary(from: prevRange.$1, to: prevRange.$2, scope: scope);
@@ -609,255 +620,261 @@ class _ReportsPageState extends State<ReportsPage> {
         : const <MapEntry<Customer, double>>[];
     final margin = s.income > 0 ? s.profit / s.income : 0.0;
 
-    return ListView(
-      controller: widget.controller,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-      children: [
-        // 1. Three-Tab Report Switcher (Statistics | Categories | Sources & Balances)
-        _buildReportTabBar(context),
-        const SizedBox(height: 10),
+    return RefreshIndicator(
+      onRefresh: () => repo.refreshAll(),
+      color: Theme.of(context).colorScheme.primary,
+      child: ListView(
+        controller: widget.controller,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        children: [
+          // 1. Three-Tab Report Switcher (Statistics | Categories | Sources & Balances)
+          _buildReportTabBar(context),
+          const SizedBox(height: 10),
 
-        // 2. Unified Filter & Period Stepper Card
-        CardBox(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Scope & Range selector row
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final opt in <TxnScope?>[
-                      null,
-                      TxnScope.personal,
-                      TxnScope.business,
-                    ])
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 6),
-                        child: ChoiceChip(
-                          visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                          label: Text(
-                            opt == null ? 'All'.tr : opt.label,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
+          // 2. Unified Filter & Period Stepper Card
+          CardBox(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Scope & Range selector row
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final opt in <TxnScope?>[
+                        null,
+                        TxnScope.personal,
+                        TxnScope.business,
+                      ])
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(end: 6),
+                          child: AppChoiceChip(
+                            label: Text(
+                              opt == null ? 'All'.tr : opt.label,
+                              style: const TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
+                            showCheckmark: false,
+                            selected: _scope == opt,
+                            onSelected: (_) => setState(() => _scope = opt),
+                          ),
+                        ),
+                      Container(
+                        width: 1,
+                        height: 20,
+                        margin: const EdgeInsets.symmetric(horizontal: 6),
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.14),
+                      ),
+                      for (final r in _Range.values) ...[
+                        AppChoiceChip(
+                          label: Text(
+                            _rangeLabel(r).tr,
+                            style: const TextStyle(fontSize: FontSizes.caption),
                           ),
                           showCheckmark: false,
-                          selected: _scope == opt,
-                          onSelected: (_) => setState(() => _scope = opt),
+                          selected: _range == r,
+                          onSelected: (_) {
+                            if (r == _Range.custom) {
+                              _pickCustomDateRange(context, from, to);
+                            } else {
+                              setState(() {
+                                _range = r;
+                                _periodOffset = 0;
+                                _chartModeOverride = null;
+                              });
+                            }
+                          },
                         ),
-                      ),
-                    Container(
-                      width: 1,
-                      height: 20,
-                      margin: const EdgeInsets.symmetric(horizontal: 6),
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.14),
-                    ),
-                    for (final r in _Range.values) ...[
-                      ChoiceChip(
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        label: Text(
-                          _rangeLabel(r).tr,
-                          style: const TextStyle(fontSize: 11.5),
-                        ),
-                        showCheckmark: false,
-                        selected: _range == r,
-                        onSelected: (_) {
-                          if (r == _Range.custom) {
-                            _pickCustomDateRange(context, from, to);
-                          } else {
-                            setState(() {
-                              _range = r;
-                              _periodOffset = 0;
-                              _chartModeOverride = null;
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(width: 6),
+                        const SizedBox(width: 6),
+                      ],
                     ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                // Period / Month navigator bar
+                _buildPeriodNavigator(context, from, to),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          if (s.txnCount == 0 && _tab != _ReportTab.sources)
+            const Padding(
+              padding: EdgeInsets.only(top: 48),
+              child: EmptyState(
+                icon: Icons.bar_chart_rounded,
+                title: 'No data in this period',
+                text: 'No transactions in this period. Record one or choose another period.',
+              ),
+            )
+          // Tab 0: Statistics & Trend
+          else if (_tab == _ReportTab.stats) ...[
+            SectionTitle(
+              'Income and expense report',
+              icon: Icons.analytics_outlined,
+            ),
+            _buildIncomeExpenseSummaryCard(
+              context,
+              repo: repo,
+              summary: s,
+              prevSummary: prevSummary,
+              margin: margin,
+              scope: scope,
+            ),
+            SectionTitle(
+              'Income and expense chart',
+              icon: Icons.bar_chart_rounded,
+            ),
+            _buildTrendChartCard(
+              context,
+              dailyPoints: dailyPoints,
+              weeklyPoints: weeklyPoints,
+              monthlyPoints: monthlyPoints,
+            ),
+            SectionTitle(
+              'Specialist financial insights',
+              icon: Icons.auto_graph_rounded,
+            ),
+            _buildSpecialistInsightsSection(
+              context,
+              repo: repo,
+              from: from,
+              to: to,
+              scope: scope,
+              summary: s,
+              daysSpan: daysSpan,
+            ),
+            const SectionTitle('Export', icon: Icons.ios_share_rounded),
+            _buildExportCard(context, repo, from, to),
+          ]
+          // Tab 1: Categories & Subcategories Breakdown
+          else if (_tab == _ReportTab.categories) ...[
+            SectionTitle(
+              'Category income and expense report',
+              icon: Icons.donut_large_rounded,
+            ),
+            _buildDualCategoryDonutCard(
+              context,
+              expenseData: expenseCatsMap,
+              incomeData: incomeCatsMap,
+              totalExpense: s.expense,
+              totalIncome: s.income,
+            ),
+            const SizedBox(height: 10),
+            _buildCategoryBreakdownSection(
+              context,
+              repo: repo,
+              expenseStats: expenseStats,
+              incomeStats: incomeStats,
+              totalExpense: s.expense,
+              totalIncome: s.income,
+            ),
+          ]
+          // Tab 2: Sources (Banks) & Account Balances
+          else ...[
+            SectionTitle(
+              'Bank and payment sources',
+              icon: Icons.account_balance_rounded,
+            ),
+            _buildSourcesSection(
+              context,
+              repo: repo,
+              from: from,
+              to: to,
+              scope: scope,
+            ),
+            SectionTitle(
+              'Balances report',
+              icon: Icons.account_balance_wallet_outlined,
+            ),
+            _buildBalancesReportCard(
+              context,
+              repo: repo,
+              summary: s,
+              scope: scope,
+            ),
+            if (top.isNotEmpty) ...[
+              const SectionTitle(
+                'Top customers this period',
+                icon: Icons.emoji_events_outlined,
+              ),
+              CardBox(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < top.length; i++)
+                      InfoRow(
+                        '{rank}. {customer}'.trArgs({
+                          'rank': i + 1,
+                          'customer': top[i].key.name,
+                        }),
+                        MoneyText(top[i].value),
+                      ),
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
-
-              // Period / Month navigator bar
-              _buildPeriodNavigator(context, from, to),
             ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Tab 0: Statistics & Trend
-        if (_tab == _ReportTab.stats) ...[
-          SectionTitle(
-            'Income and expense report',
-            icon: Icons.analytics_outlined,
-          ),
-          _buildIncomeExpenseSummaryCard(
-            context,
-            repo: repo,
-            summary: s,
-            prevSummary: prevSummary,
-            margin: margin,
-            scope: scope,
-          ),
-          SectionTitle(
-            'Income and expense chart',
-            icon: Icons.bar_chart_rounded,
-          ),
-          _buildTrendChartCard(
-            context,
-            dailyPoints: dailyPoints,
-            weeklyPoints: weeklyPoints,
-            monthlyPoints: monthlyPoints,
-          ),
-          SectionTitle(
-            'Specialist financial insights',
-            icon: Icons.auto_graph_rounded,
-          ),
-          _buildSpecialistInsightsSection(
-            context,
-            repo: repo,
-            from: from,
-            to: to,
-            scope: scope,
-            summary: s,
-            daysSpan: daysSpan,
-          ),
-          const SectionTitle('Export', icon: Icons.ios_share_rounded),
-          _buildExportCard(context, repo, from, to),
-        ]
-        // Tab 1: Categories & Subcategories Breakdown
-        else if (_tab == _ReportTab.categories) ...[
-          SectionTitle(
-            'Category income and expense report',
-            icon: Icons.donut_large_rounded,
-          ),
-          _buildDualCategoryDonutCard(
-            context,
-            expenseData: expenseCatsMap,
-            incomeData: incomeCatsMap,
-            totalExpense: s.expense,
-            totalIncome: s.income,
-          ),
-          const SizedBox(height: 10),
-          _buildCategoryBreakdownSection(
-            context,
-            repo: repo,
-            expenseStats: expenseStats,
-            incomeStats: incomeStats,
-            totalExpense: s.expense,
-            totalIncome: s.income,
-          ),
-        ]
-        // Tab 2: Sources (Banks) & Account Balances
-        else ...[
-          SectionTitle(
-            'Bank and payment sources',
-            icon: Icons.account_balance_rounded,
-          ),
-          _buildSourcesSection(
-            context,
-            repo: repo,
-            from: from,
-            to: to,
-            scope: scope,
-          ),
-          SectionTitle(
-            'Balances report',
-            icon: Icons.account_balance_wallet_outlined,
-          ),
-          _buildBalancesReportCard(
-            context,
-            repo: repo,
-            summary: s,
-            scope: scope,
-          ),
-          if (top.isNotEmpty) ...[
-            const SectionTitle(
-              'Top customers this period',
-              icon: Icons.emoji_events_outlined,
-            ),
-            CardBox(
-              child: Column(
-                children: [
-                  for (var i = 0; i < top.length; i++)
-                    InfoRow(
-                      '{rank}. {customer}'.trArgs({
-                        'rank': i + 1,
-                        'customer': top[i].key.name,
-                      }),
-                      MoneyText(top[i].value),
-                    ),
-                ],
-              ),
-            ),
-          ],
-          if (scope != TxnScope.personal) ...[
-            const SectionTitle(
-              'Debtors',
-              icon: Icons.people_outline_rounded,
-            ),
-            if (debtors.isEmpty)
-              CardBox(
-                child: Text(
-                  'All accounts are settled ✅'.tr,
-                  style: const TextStyle(fontSize: 12.5),
-                ),
-              )
-            else
-              Column(
-                children: [
-                  for (final e in debtors)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: CardBox(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 11,
-                        ),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => CustomerDetailPage(customer: e.key),
+            if (scope != TxnScope.personal) ...[
+              const SectionTitle('Debtors', icon: Icons.people_outline_rounded),
+              if (debtors.isEmpty)
+                CardBox(
+                  child: Text(
+                    'All accounts are settled'.tr,
+                    style: const TextStyle(fontSize: FontSizes.caption),
+                  ),
+                )
+              else
+                Column(
+                  children: [
+                    for (final e in debtors)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: CardBox(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                e.key.name.tr,
-                                style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  CustomerDetailPage(customer: e.key),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  e.key.name.tr,
+                                  style: const TextStyle(
+                                    fontSize: FontSizes.body,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                            ),
-                            MoneyText(
-                              e.value,
-                              style: const TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0F766E),
+                              MoneyText(
+                                e.value,
+                                style: TextStyle(
+                                  fontSize: FontSizes.body,
+                                  fontWeight: FontWeight.w700,
+                                  color: SemanticColors.of(context).receivable,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
+                  ],
+                ),
+            ],
           ],
         ],
-      ],
+      ),
     );
   }
 
@@ -884,64 +901,77 @@ class _ReportsPageState extends State<ReportsPage> {
         children: [
           for (final (tab, label, icon) in items)
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              // A segment, not just a tap target: screen readers hear the
+              // label and whether this tab is the selected one.
+              child: Semantics(
+                button: true,
+                selected: _tab == tab,
+                label: label,
                 onTap: () => setState(() => _tab = tab),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _tab == tab
-                        ? Theme.of(context).cardColor
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(10.5),
-                    border: Border.all(
-                      color: _tab == tab
-                          ? scheme.primary.withValues(alpha: 0.42)
-                          : Colors.transparent,
-                    ),
-                    boxShadow: _tab == tab
-                        ? [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.05),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ]
-                        : const [],
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        icon,
-                        size: 15,
-                        color: _tab == tab
-                            ? scheme.primary
-                            : scheme.onSurface.withValues(alpha: 0.6),
+                child: ExcludeSemantics(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _tab = tab),
+                    child: AnimatedContainer(
+                      duration: Motion.adaptive(
+                        context,
+                        const Duration(milliseconds: 180),
                       ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: _tab == tab
-                                ? FontWeight.w800
-                                : FontWeight.w600,
+                      curve: Curves.easeOutCubic,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _tab == tab
+                            ? Theme.of(context).cardColor
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10.5),
+                        border: Border.all(
+                          color: _tab == tab
+                              ? scheme.primary.withValues(alpha: 0.42)
+                              : Colors.transparent,
+                        ),
+                        boxShadow: _tab == tab
+                            ? [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.05),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ]
+                            : const [],
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 15,
                             color: _tab == tab
                                 ? scheme.primary
-                                : scheme.onSurface.withValues(alpha: 0.68),
+                                : scheme.onSurface.withValues(alpha: 0.6),
                           ),
-                        ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: _tab == tab
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: _tab == tab
+                                    ? scheme.primary
+                                    : scheme.onSurface.withValues(alpha: 0.68),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -959,8 +989,7 @@ class _ReportsPageState extends State<ReportsPage> {
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final scheme = Theme.of(context).colorScheme;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final isMonthly =
-        _range == _Range.thisMonth || _range == _Range.lastMonth;
+    final isMonthly = _range == _Range.thisMonth || _range == _Range.lastMonth;
     final String primaryTitle;
     final String? secondarySub;
     if (isMonthly) {
@@ -988,8 +1017,6 @@ class _ReportsPageState extends State<ReportsPage> {
         children: [
           if (_canStepPeriod)
             IconButton(
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               padding: EdgeInsets.zero,
               tooltip: 'Previous period'.tr,
               icon: Icon(
@@ -1022,7 +1049,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: FontSizes.body,
                           fontWeight: FontWeight.w800,
                           color: onSurface.withValues(alpha: 0.90),
                         ),
@@ -1036,9 +1063,9 @@ class _ReportsPageState extends State<ReportsPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: FontSizes.caption,
                             fontWeight: FontWeight.w600,
-                            color: onSurface.withValues(alpha: 0.56),
+                            color: onSurface.withValues(alpha: 0.65),
                           ),
                         ),
                       ),
@@ -1066,7 +1093,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   child: Text(
                     'Today'.tr,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: FontSizes.caption,
                       fontWeight: FontWeight.w800,
                       color: scheme.primary,
                     ),
@@ -1076,8 +1103,6 @@ class _ReportsPageState extends State<ReportsPage> {
             ),
           if (_canStepPeriod)
             IconButton(
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               padding: EdgeInsets.zero,
               tooltip: 'Next period'.tr,
               icon: Icon(
@@ -1105,21 +1130,23 @@ class _ReportsPageState extends State<ReportsPage> {
     required TxnScope? scope,
   }) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final totalFlow = summary.income + summary.expense;
+    final totalFlow = summary.income + summary.expensePaid;
     final incomeShare = totalFlow > 0
         ? (summary.income / totalFlow).clamp(0.0, 1.0)
         : 0.5;
 
-    final (healthLabel, healthColor) =
-        summary.income <= 0 && summary.expense <= 0
-        ? ('Balanced', const Color(0xFF64748B))
+    final (
+      healthLabel,
+      healthColor,
+    ) = summary.income <= 0 && summary.expensePaid <= 0
+        ? ('Balanced', SemanticColors.of(context).muted)
         : summary.profit < 0
-        ? ('Deficit', AppTheme.expense)
+        ? ('Deficit', SemanticColors.of(context).expense)
         : margin >= 0.25
-        ? ('Healthy savings', AppTheme.revenue)
+        ? ('Healthy savings', SemanticColors.of(context).revenue)
         : margin >= 0.10
-        ? ('Balanced', const Color(0xFF0EA5A4))
-        : ('High spending', const Color(0xFFD97706));
+        ? ('Balanced', SemanticColors.of(context).receivable)
+        : ('High spending', SemanticColors.of(context).warning);
 
     return CardBox(
       child: Column(
@@ -1133,7 +1160,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   context,
                   label: 'Income received',
                   value: Money.text(summary.income),
-                  color: const Color(0xFF16A34A),
+                  color: SemanticColors.of(context).revenue,
                   current: summary.income,
                   previous: prevSummary?.income,
                   positiveIsGood: true,
@@ -1143,11 +1170,11 @@ class _ReportsPageState extends State<ReportsPage> {
               Expanded(
                 child: _kvWithDelta(
                   context,
-                  label: 'Expense',
-                  value: Money.text(summary.expense),
-                  color: const Color(0xFFE11D48),
-                  current: summary.expense,
-                  previous: prevSummary?.expense,
+                  label: 'Expenses paid',
+                  value: Money.text(summary.expensePaid),
+                  color: SemanticColors.of(context).expense,
+                  current: summary.expensePaid,
+                  previous: prevSummary?.expensePaid,
                   positiveIsGood: false,
                 ),
               ),
@@ -1162,12 +1189,12 @@ class _ReportsPageState extends State<ReportsPage> {
                 children: [
                   Expanded(
                     flex: math.max(1, (incomeShare * 100).round()),
-                    child: Container(color: const Color(0xFF16A34A)),
+                    child: Container(color: SemanticColors.of(context).revenue),
                   ),
                   const SizedBox(width: 2),
                   Expanded(
                     flex: math.max(1, ((1 - incomeShare) * 100).round()),
-                    child: Container(color: const Color(0xFFE11D48)),
+                    child: Container(color: SemanticColors.of(context).expense),
                   ),
                 ],
               ),
@@ -1179,11 +1206,11 @@ class _ReportsPageState extends State<ReportsPage> {
               Expanded(
                 child: _kvWithDelta(
                   context,
-                  label: 'Net profit',
+                  label: 'Net profit (cash)',
                   value: Money.text(summary.profit),
                   color: summary.profit >= 0
-                      ? const Color(0xFF16A34A)
-                      : const Color(0xFFE11D48),
+                      ? SemanticColors.of(context).revenue
+                      : SemanticColors.of(context).expense,
                   current: summary.profit,
                   previous: prevSummary?.profit,
                   positiveIsGood: true,
@@ -1196,7 +1223,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     Text(
                       'Profit margin'.tr,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: FontSizes.caption,
                         color: onSurface.withValues(alpha: 0.62),
                       ),
                     ),
@@ -1208,10 +1235,10 @@ class _ReportsPageState extends State<ReportsPage> {
                       children: [
                         Text(
                           Fmt.percent(margin),
-                          style: const TextStyle(
-                            fontSize: 14.5,
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w700,
-                            color: Color(0xFF7C3AED),
+                            color: SemanticColors.of(context).cash,
                           ),
                         ),
                         Container(
@@ -1226,7 +1253,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           child: Text(
                             healthLabel.tr,
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: FontSizes.caption,
                               fontWeight: FontWeight.w700,
                               color: healthColor,
                             ),
@@ -1239,27 +1266,48 @@ class _ReportsPageState extends State<ReportsPage> {
               ),
             ],
           ),
+          // Recorded (accrual) totals next to the cash-basis headline:
+          // receivables/payables are visible, never folded into profit.
+          // (Collections are already inside income received, and cash
+          // paid is expenses paid plus refunds, so those rows would only
+          // repeat numbers already on the card.)
           const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
                 child: _kv(
                   context,
-                  'Received from customers',
-                  Money.text(summary.received),
-                  const Color(0xFF0F766E),
+                  'Sales recorded (incl. credit)',
+                  Money.text(summary.sales),
+                  SemanticColors.of(context).receivable,
                 ),
               ),
               Expanded(
                 child: _kv(
                   context,
-                  'Cash paid',
-                  Money.text(summary.cashOut),
-                  const Color(0xFFB45309),
+                  'Expenses recorded (incl. credit)',
+                  Money.text(summary.expense),
+                  SemanticColors.of(context).warning,
                 ),
               ),
             ],
           ),
+          if (summary.refunds > 0.5) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _kv(
+                    context,
+                    'Cash refunds',
+                    Money.text(summary.refunds),
+                    SemanticColors.of(context).warning,
+                  ),
+                ),
+                const Expanded(child: SizedBox.shrink()),
+              ],
+            ),
+          ],
           if (scope != TxnScope.personal) ...[
             const SizedBox(height: 10),
             Divider(color: Theme.of(context).dividerColor),
@@ -1271,7 +1319,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     context,
                     'Business receivables',
                     Money.text(repo.totals.receivable),
-                    const Color(0xFF0F766E),
+                    SemanticColors.of(context).receivable,
                   ),
                 ),
                 Expanded(
@@ -1279,7 +1327,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     context,
                     'Business payables',
                     Money.text(repo.totals.payable),
-                    const Color(0xFF2563EB),
+                    SemanticColors.of(context).info,
                   ),
                 ),
               ],
@@ -1304,7 +1352,7 @@ class _ReportsPageState extends State<ReportsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SegmentedButton<int>(
+          AppSegmented<int>(
             segments: [
               ButtonSegment(value: 0, label: Text('Daily'.tr)),
               ButtonSegment(value: 1, label: Text('Weekly'.tr)),
@@ -1314,18 +1362,22 @@ class _ReportsPageState extends State<ReportsPage> {
             showSelectedIcon: false,
             onSelectionChanged: (s) =>
                 setState(() => _chartModeOverride = s.first),
-            style: SegmentedButton.styleFrom(
-              minimumSize: const Size(0, 36),
-              textStyle: const TextStyle(fontSize: 12),
-            ),
           ),
           const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _chartLegendDot(const Color(0xFF16A34A), 'Income'.tr, onSurface),
+              _chartLegendDot(
+                SemanticColors.of(context).revenue,
+                'Income'.tr,
+                onSurface,
+              ),
               const SizedBox(width: 16),
-              _chartLegendDot(const Color(0xFFE11D48), 'Expense'.tr, onSurface),
+              _chartLegendDot(
+                SemanticColors.of(context).expense,
+                'Expense'.tr,
+                onSurface,
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1367,7 +1419,7 @@ class _ReportsPageState extends State<ReportsPage> {
         Text(
           label,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: FontSizes.caption,
             fontWeight: FontWeight.w600,
             color: onSurface.withValues(alpha: 0.75),
           ),
@@ -1389,25 +1441,21 @@ class _ReportsPageState extends State<ReportsPage> {
         final expenseChart = _MiniCategoryDonutCard(
           title: 'Total expense'.tr,
           total: totalExpense,
-          accentColor: AppTheme.expense,
+          accentColor: SemanticColors.of(context).expense,
           data: expenseData,
           palette: _expensePalette,
         );
         final incomeChart = _MiniCategoryDonutCard(
           title: 'Total income'.tr,
           total: totalIncome,
-          accentColor: AppTheme.revenue,
+          accentColor: SemanticColors.of(context).revenue,
           data: incomeData,
           palette: _incomePalette,
         );
 
         if (isNarrow) {
           return Column(
-            children: [
-              expenseChart,
-              const SizedBox(height: 10),
-              incomeChart,
-            ],
+            children: [expenseChart, const SizedBox(height: 10), incomeChart],
           );
         }
         return Row(
@@ -1438,7 +1486,7 @@ class _ReportsPageState extends State<ReportsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SegmentedButton<_CategoryFilter>(
+        AppSegmented<_CategoryFilter>(
           segments: [
             ButtonSegment(
               value: _CategoryFilter.all,
@@ -1455,19 +1503,14 @@ class _ReportsPageState extends State<ReportsPage> {
           ],
           selected: {_categoryFilter},
           showSelectedIcon: false,
-          onSelectionChanged: (s) =>
-              setState(() => _categoryFilter = s.first),
-          style: SegmentedButton.styleFrom(
-            minimumSize: const Size(0, 36),
-            textStyle: const TextStyle(fontSize: 11.5),
-          ),
+          onSelectionChanged: (s) => setState(() => _categoryFilter = s.first),
         ),
         const SizedBox(height: 6),
         Text(
           'Tap any category to inspect its subcategories and transactions'.tr,
           style: TextStyle(
-            fontSize: 11,
-            color: onSurface.withValues(alpha: 0.58),
+            fontSize: FontSizes.caption,
+            color: onSurface.withValues(alpha: 0.65),
           ),
         ),
         const SizedBox(height: 8),
@@ -1480,7 +1523,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 child: Text(
                   'No expense categories in this period'.tr,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: FontSizes.caption,
                     color: onSurface.withValues(alpha: 0.65),
                   ),
                 ),
@@ -1493,7 +1536,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 child: Text(
                   'Expenses by category'.tr,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1518,7 +1561,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 child: Text(
                   'No income categories in this period'.tr,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: FontSizes.caption,
                     color: onSurface.withValues(alpha: 0.65),
                   ),
                 ),
@@ -1531,7 +1574,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 child: Text(
                   'Income sources'.tr,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1551,23 +1594,12 @@ class _ReportsPageState extends State<ReportsPage> {
     );
   }
 
-  static const _expensePalette = [
-    Color(0xFFE11D48),
-    Color(0xFFF97316),
-    Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF8B5CF6),
-    Color(0xFF6366F1),
-  ];
+  List<Color> get _expensePalette => SemanticColors.of(context).chartPalette;
 
-  static const _incomePalette = [
-    Color(0xFF16A34A),
-    Color(0xFF0EA5A4),
-    Color(0xFF38BDF8),
-    Color(0xFF22C55E),
-    Color(0xFF84CC16),
-    Color(0xFF14B8A6),
-  ];
+  List<Color> get _incomePalette {
+    final p = SemanticColors.of(context).chartPalette;
+    return [...p.sublist(5), ...p.sublist(0, 5)];
+  }
 
   Widget _buildCategoryStatCard(
     BuildContext context, {
@@ -1633,7 +1665,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 13.5,
+                          fontSize: FontSizes.body,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -1643,9 +1675,9 @@ class _ReportsPageState extends State<ReportsPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w600,
-                          color: onSurface.withValues(alpha: 0.58),
+                          color: onSurface.withValues(alpha: 0.65),
                         ),
                       ),
                     ],
@@ -1658,7 +1690,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     Text(
                       Money.text(stat.amount),
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w800,
                         color: color,
                       ),
@@ -1668,7 +1700,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       Text(
                         Fmt.percent(share),
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w700,
                           color: color.withValues(alpha: 0.85),
                         ),
@@ -1680,7 +1712,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
-                  color: onSurface.withValues(alpha: 0.45),
+                  color: onSurface.withValues(alpha: 0.65),
                 ),
               ],
             ),
@@ -1702,10 +1734,10 @@ class _ReportsPageState extends State<ReportsPage> {
                   'limit': Money.text(budget.limit, compact: true),
                 }),
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: FontSizes.caption,
                   fontWeight: FontWeight.w600,
                   color: stat.amount > budget.limit
-                      ? AppTheme.expense
+                      ? SemanticColors.of(context).expense
                       : onSurface.withValues(alpha: 0.65),
                 ),
               ),
@@ -1724,19 +1756,14 @@ class _ReportsPageState extends State<ReportsPage> {
     required TxnScope? scope,
   }) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final sources = _computeSourceStats(
-      repo,
-      from: from,
-      to: to,
-      scope: scope,
-    );
+    final sources = _computeSourceStats(repo, from: from, to: to, scope: scope);
 
     if (sources.isEmpty) {
       return CardBox(
         child: Text(
           'No transactions recorded in this period'.tr,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: FontSizes.caption,
             color: onSurface.withValues(alpha: 0.65),
           ),
         ),
@@ -1781,7 +1808,7 @@ class _ReportsPageState extends State<ReportsPage> {
                             Text(
                               src.title,
                               style: const TextStyle(
-                                fontSize: 14,
+                                fontSize: FontSizes.body,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -1791,9 +1818,9 @@ class _ReportsPageState extends State<ReportsPage> {
                                 src.cardMask!,
                                 textDirection: TextDirection.ltr,
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: FontSizes.caption,
                                   fontWeight: FontWeight.w600,
-                                  color: onSurface.withValues(alpha: 0.58),
+                                  color: onSurface.withValues(alpha: 0.65),
                                 ),
                               ),
                             ],
@@ -1814,7 +1841,7 @@ class _ReportsPageState extends State<ReportsPage> {
                             'count': Fmt.number(src.txnCount),
                           }),
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: FontSizes.caption,
                             fontWeight: FontWeight.w600,
                             color: onSurface.withValues(alpha: 0.65),
                           ),
@@ -1824,7 +1851,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       Icon(
                         Icons.chevron_right_rounded,
                         size: 18,
-                        color: onSurface.withValues(alpha: 0.45),
+                        color: onSurface.withValues(alpha: 0.65),
                       ),
                     ],
                   ),
@@ -1836,7 +1863,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           context,
                           label: 'Paid out'.tr,
                           amount: src.outflow,
-                          color: AppTheme.expense,
+                          color: SemanticColors.of(context).expense,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1845,7 +1872,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           context,
                           label: 'Received'.tr,
                           amount: src.inflow,
-                          color: AppTheme.revenue,
+                          color: SemanticColors.of(context).revenue,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1854,7 +1881,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           context,
                           label: 'Net balance'.tr,
                           amount: src.net,
-                          color: const Color(0xFF4F46E5),
+                          color: SemanticColors.of(context).payable,
                         ),
                       ),
                     ],
@@ -1888,7 +1915,7 @@ class _ReportsPageState extends State<ReportsPage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: FontSizes.caption,
               fontWeight: FontWeight.w600,
               color: onSurface.withValues(alpha: 0.68),
             ),
@@ -1899,7 +1926,7 @@ class _ReportsPageState extends State<ReportsPage> {
             child: Text(
               Money.text(amount, compact: true),
               style: TextStyle(
-                fontSize: 12,
+                fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w800,
                 color: color,
               ),
@@ -1918,35 +1945,47 @@ class _ReportsPageState extends State<ReportsPage> {
   }) {
     final rows = <(String, double, IconData, Color)>[
       (
-        'Expense'.tr,
-        summary.expense,
+        'Expenses paid'.tr,
+        summary.expensePaid,
         Icons.trending_down_rounded,
-        AppTheme.expense,
+        SemanticColors.of(context).expense,
       ),
       (
-        'Income'.tr,
+        'Income received'.tr,
         summary.income,
         Icons.trending_up_rounded,
-        AppTheme.revenue,
+        SemanticColors.of(context).revenue,
       ),
+      // Business shows the actual cash balance today; personal has no
+      // opening balance, so its number is the period's net cash flow and
+      // is labelled as a flow, not as money held.
       (
-        'Cash + bank'.tr,
+        scope == TxnScope.personal
+            ? 'Net cash (this period)'.tr
+            : 'Business cash balance (today)'.tr,
         scope == TxnScope.personal ? summary.netCash : repo.cashBalance,
         Icons.account_balance_rounded,
-        const Color(0xFF0EA5A4),
+        SemanticColors.of(context).receivable,
       ),
+      if (scope != TxnScope.personal && repo.futureNetCash.abs() > 0.5)
+        (
+          'Future-dated net cash (not included)'.tr,
+          repo.futureNetCash,
+          Icons.schedule_rounded,
+          SemanticColors.of(context).muted,
+        ),
       if (scope != TxnScope.personal) ...[
         (
           'Debtors'.tr,
           repo.totals.receivable,
           Icons.person_add_alt_1_rounded,
-          AppTheme.receivable,
+          SemanticColors.of(context).receivable,
         ),
         (
           'Creditors'.tr,
           repo.totals.payable,
           Icons.person_remove_alt_1_rounded,
-          AppTheme.payable,
+          SemanticColors.of(context).payable,
         ),
       ],
     ];
@@ -1974,7 +2013,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     child: Text(
                       title,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1982,7 +2021,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   MoneyText(
                     value,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w800,
                       color: color,
                     ),
@@ -2053,8 +2092,7 @@ class _ReportsPageState extends State<ReportsPage> {
           t.kind == TxnKind.refund ||
           t.kind == TxnKind.payablePayment,
     );
-    final showDirectionFilter =
-        subEntries.isEmpty && hasInflows && hasOutflows;
+    final showDirectionFilter = subEntries.isEmpty && hasInflows && hasOutflows;
 
     showLedgerSheet<void>(
       context,
@@ -2111,7 +2149,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       child: Text(
                         title,
                         style: const TextStyle(
-                          fontSize: 16,
+                          fontSize: FontSizes.title,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -2119,7 +2157,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     Text(
                       Money.text(total),
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w800,
                         color: color,
                       ),
@@ -2132,37 +2170,34 @@ class _ReportsPageState extends State<ReportsPage> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      ChoiceChip(
-                        visualDensity: VisualDensity.compact,
+                      AppChoiceChip(
                         showCheckmark: false,
                         selected: directionFilter == 0,
                         onSelected: (_) =>
                             setSheetState(() => directionFilter = 0),
                         label: Text(
                           'All'.tr,
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: FontSizes.caption),
                         ),
                       ),
-                      ChoiceChip(
-                        visualDensity: VisualDensity.compact,
+                      AppChoiceChip(
                         showCheckmark: false,
                         selected: directionFilter == 1,
                         onSelected: (_) =>
                             setSheetState(() => directionFilter = 1),
                         label: Text(
                           'Inflows'.tr,
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: FontSizes.caption),
                         ),
                       ),
-                      ChoiceChip(
-                        visualDensity: VisualDensity.compact,
+                      AppChoiceChip(
                         showCheckmark: false,
                         selected: directionFilter == 2,
                         onSelected: (_) =>
                             setSheetState(() => directionFilter = 2),
                         label: Text(
                           'Outflows'.tr,
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: FontSizes.caption),
                         ),
                       ),
                     ],
@@ -2176,7 +2211,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         child: Text(
                           'Subcategories'.tr,
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: FontSizes.caption,
                             fontWeight: FontWeight.w800,
                             color: onSurface.withValues(alpha: 0.72),
                           ),
@@ -2195,7 +2230,7 @@ class _ReportsPageState extends State<ReportsPage> {
                             child: Text(
                               'All subcategories'.tr,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: FontSizes.caption,
                                 fontWeight: FontWeight.w700,
                                 color: color,
                               ),
@@ -2246,7 +2281,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 12.5,
+                                            fontSize: FontSizes.caption,
                                             fontWeight: isSelected
                                                 ? FontWeight.w800
                                                 : FontWeight.w700,
@@ -2259,7 +2294,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                       Text(
                                         '${Money.text(sub.value)} (${Fmt.percent(subShare)})',
                                         style: TextStyle(
-                                          fontSize: 12,
+                                          fontSize: FontSizes.caption,
                                           fontWeight: FontWeight.w800,
                                           color: color,
                                         ),
@@ -2329,7 +2364,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 13,
+                                        fontSize: FontSizes.body,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
@@ -2349,7 +2384,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 11.5,
+                                                fontSize: FontSizes.caption,
                                                 fontWeight: FontWeight.w600,
                                                 color: onSurface.withValues(
                                                   alpha: 0.82,
@@ -2364,7 +2399,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                     Text(
                                       J.d(t.date),
                                       style: TextStyle(
-                                        fontSize: 11,
+                                        fontSize: FontSizes.caption,
                                         color: onSurface.withValues(
                                           alpha: 0.56,
                                         ),
@@ -2376,7 +2411,7 @@ class _ReportsPageState extends State<ReportsPage> {
                               MoneyText(
                                 Ledger.base(t),
                                 style: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: FontSizes.body,
                                   fontWeight: FontWeight.w700,
                                   color: color,
                                 ),
@@ -2451,14 +2486,14 @@ class _ReportsPageState extends State<ReportsPage> {
     }
 
     final avgExpenseTxn = expenseCount > 0
-        ? summary.expense / expenseCount
+        ? summary.cashOut / expenseCount
         : 0.0;
     final avgIncomeTxn = incomeCount > 0 ? summary.income / incomeCount : 0.0;
     final dailyAvgIncome = summary.income / daysSpan;
-    final dailyAvgExpense = summary.expense / daysSpan;
+    final dailyAvgExpense = summary.cashOut / daysSpan;
     final expenseRatio = summary.income > 0
-        ? (summary.expense / summary.income).clamp(0.0, 2.0)
-        : (summary.expense > 0 ? 1.0 : 0.0);
+        ? (summary.cashOut / summary.income).clamp(0.0, 2.0)
+        : (summary.cashOut > 0 ? 1.0 : 0.0);
 
     const weekdayNames = [
       'Saturday',
@@ -2495,7 +2530,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       context,
                       'Daily average income',
                       Money.text(dailyAvgIncome, compact: true),
-                      const Color(0xFF15803D),
+                      SemanticColors.of(context).revenue,
                     ),
                   ),
                   Expanded(
@@ -2503,7 +2538,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       context,
                       'Daily average expense',
                       Money.text(dailyAvgExpense, compact: true),
-                      const Color(0xFFBE123C),
+                      SemanticColors.of(context).expense,
                     ),
                   ),
                 ],
@@ -2517,8 +2552,8 @@ class _ReportsPageState extends State<ReportsPage> {
                       'Expense to income ratio',
                       Fmt.percent(expenseRatio),
                       expenseRatio <= 0.8
-                          ? const Color(0xFF0F766E)
-                          : const Color(0xFFE11D48),
+                          ? SemanticColors.of(context).receivable
+                          : SemanticColors.of(context).expense,
                     ),
                   ),
                   Expanded(
@@ -2544,7 +2579,7 @@ class _ReportsPageState extends State<ReportsPage> {
                               Ledger.base(largestExpenseTxn),
                               compact: true,
                             ),
-                      AppTheme.expense,
+                      SemanticColors.of(context).expense,
                     ),
                   ),
                   Expanded(
@@ -2554,7 +2589,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       peakDay == null
                           ? '—'
                           : '${J.d(peakDay)} (${Money.text(peakDayAmount, compact: true)})',
-                      const Color(0xFFD97706),
+                      SemanticColors.of(context).warning,
                     ),
                   ),
                 ],
@@ -2567,7 +2602,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       context,
                       'Average expense per transaction',
                       Money.text(avgExpenseTxn, compact: true),
-                      const Color(0xFFBE123C),
+                      SemanticColors.of(context).expense,
                     ),
                   ),
                   Expanded(
@@ -2575,7 +2610,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       context,
                       'Average income per transaction',
                       Money.text(avgIncomeTxn, compact: true),
-                      const Color(0xFF15803D),
+                      SemanticColors.of(context).revenue,
                     ),
                   ),
                 ],
@@ -2592,7 +2627,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 Text(
                   'Personal vs. Business share'.tr,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -2605,7 +2640,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         title: 'Personal'.tr,
                         income: personalSummary.income,
                         expense: personalSummary.expense,
-                        accent: const Color(0xFF0EA5A4),
+                        accent: SemanticColors.of(context).receivable,
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -2615,7 +2650,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         title: 'Business'.tr,
                         income: businessSummary.income,
                         expense: businessSummary.expense,
-                        accent: const Color(0xFF6366F1),
+                        accent: SemanticColors.of(context).payable,
                       ),
                     ),
                   ],
@@ -2633,7 +2668,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 Text(
                   'Weekday spending & income pattern'.tr,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -2648,7 +2683,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           child: Text(
                             weekdayNames[i].tr,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: FontSizes.caption,
                               color: onSurface.withValues(alpha: 0.75),
                             ),
                           ),
@@ -2663,17 +2698,15 @@ class _ReportsPageState extends State<ReportsPage> {
                                     value: (weekdayIncome[i] / maxWeekdayFlow)
                                         .clamp(0.0, 1.0),
                                     minHeight: 4,
-                                    backgroundColor: const Color(
-                                      0xFF16A34A,
-                                    ).withValues(alpha: 0.1),
-                                    valueColor:
-                                        const AlwaysStoppedAnimation<Color>(
-                                          Color(0xFF16A34A),
-                                        ),
+                                    backgroundColor: SemanticColors.of(context)
+                                        .revenue
+                                        .withValues(alpha: 0.1),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      SemanticColors.of(context).revenue,
+                                    ),
                                   ),
                                 ),
-                              if (weekdayIncome[i] > 0 &&
-                                  weekdayExpense[i] > 0)
+                              if (weekdayIncome[i] > 0 && weekdayExpense[i] > 0)
                                 const SizedBox(height: 3),
                               if (weekdayExpense[i] > 0)
                                 ClipRRect(
@@ -2682,13 +2715,12 @@ class _ReportsPageState extends State<ReportsPage> {
                                     value: (weekdayExpense[i] / maxWeekdayFlow)
                                         .clamp(0.0, 1.0),
                                     minHeight: 4,
-                                    backgroundColor: const Color(
-                                      0xFFE11D48,
-                                    ).withValues(alpha: 0.1),
-                                    valueColor:
-                                        const AlwaysStoppedAnimation<Color>(
-                                          Color(0xFFE11D48),
-                                        ),
+                                    backgroundColor: SemanticColors.of(context)
+                                        .expense
+                                        .withValues(alpha: 0.1),
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      SemanticColors.of(context).expense,
+                                    ),
                                   ),
                                 ),
                             ],
@@ -2708,11 +2740,11 @@ class _ReportsPageState extends State<ReportsPage> {
                                   withSymbol: false,
                                 ),
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: FontSizes.caption,
                             fontWeight: FontWeight.w600,
                             color: weekdayExpense[i] >= weekdayIncome[i]
-                                ? AppTheme.expense
-                                : AppTheme.revenue,
+                                ? SemanticColors.of(context).expense
+                                : SemanticColors.of(context).revenue,
                           ),
                         ),
                       ],
@@ -2747,7 +2779,7 @@ class _ReportsPageState extends State<ReportsPage> {
           Text(
             title,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: FontSizes.caption,
               fontWeight: FontWeight.w800,
               color: accent,
             ),
@@ -2756,7 +2788,7 @@ class _ReportsPageState extends State<ReportsPage> {
           Text(
             '${'Income'.tr}: ${Money.text(income, compact: true)}',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: FontSizes.caption,
               fontWeight: FontWeight.w600,
               color: onSurface.withValues(alpha: 0.8),
             ),
@@ -2765,7 +2797,7 @@ class _ReportsPageState extends State<ReportsPage> {
           Text(
             '${'Expense'.tr}: ${Money.text(expense, compact: true)}',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: FontSizes.caption,
               fontWeight: FontWeight.w600,
               color: onSurface.withValues(alpha: 0.8),
             ),
@@ -2801,7 +2833,7 @@ class _ReportsPageState extends State<ReportsPage> {
         Text(
           label.tr,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: FontSizes.caption,
             color: onSurface.withValues(alpha: 0.62),
           ),
         ),
@@ -2809,7 +2841,7 @@ class _ReportsPageState extends State<ReportsPage> {
         Text(
           value,
           style: TextStyle(
-            fontSize: 14.5,
+            fontSize: FontSizes.body,
             fontWeight: FontWeight.w700,
             color: color,
           ),
@@ -2839,7 +2871,7 @@ class _ReportsPageState extends State<ReportsPage> {
         Text(
           label.tr,
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: FontSizes.caption,
             color: onSurface.withValues(alpha: 0.62),
           ),
         ),
@@ -2847,7 +2879,7 @@ class _ReportsPageState extends State<ReportsPage> {
         Text(
           value,
           style: TextStyle(
-            fontSize: 14.5,
+            fontSize: FontSizes.body,
             fontWeight: FontWeight.w700,
             color: color,
           ),
@@ -2859,13 +2891,13 @@ class _ReportsPageState extends State<ReportsPage> {
               final isUp = deltaRatio! >= 0;
               final isGood = isUp == positiveIsGood;
               final badgeColor = isGood
-                  ? const Color(0xFF16A34A)
-                  : const Color(0xFFE11D48);
+                  ? SemanticColors.of(context).revenue
+                  : SemanticColors.of(context).expense;
               final sign = isUp ? '+' : '';
               return Text(
                 '$sign${Fmt.percent(deltaRatio)} ${'vs previous period'.tr}',
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: FontSizes.caption,
                   fontWeight: FontWeight.w600,
                   color: badgeColor,
                 ),
@@ -2893,9 +2925,15 @@ class _ReportsPageState extends State<ReportsPage> {
       ),
       title: Text(
         title.tr,
-        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          fontSize: FontSizes.body,
+          fontWeight: FontWeight.w600,
+        ),
       ),
-      subtitle: Text(subtitle.tr, style: const TextStyle(fontSize: 11.5)),
+      subtitle: Text(
+        subtitle.tr,
+        style: const TextStyle(fontSize: FontSizes.caption),
+      ),
       trailing: const Icon(Icons.chevron_right_rounded, size: 18),
     );
   }
@@ -2932,7 +2970,11 @@ class _ReportsPageState extends State<ReportsPage> {
         scope: _scope,
       );
       await Backup.shareBytes(
-        fileName: 'report-${J.d(from, persian: false)}.pdf',
+        fileName: CsvExport.reportFileName(
+          from: from,
+          to: to,
+          scope: _scope?.name ?? 'all',
+        ),
         bytes: bytes,
         mimeType: 'application/pdf',
       );
@@ -2945,16 +2987,19 @@ class _ReportsPageState extends State<ReportsPage> {
     DateTime to,
   ) async {
     await _run(() async {
+      final base = repo.settings.base;
       final rows = <List<String>>[
         [
           'Date',
           'Type',
           'Amount',
           'Currency',
-          'Equivalent in Toman',
+          'Rate to base',
+          'Equivalent in ${base.code}',
           'Customer',
           'Category',
           'Payment status',
+          'Scope',
           'Description',
         ],
         for (final t in (Ledger.filter(
@@ -2965,24 +3010,45 @@ class _ReportsPageState extends State<ReportsPage> {
         ).toList()..sort((a, b) => a.date.compareTo(b.date))))
           [
             J.d(t.date, persian: false),
-            t.kind.shortLabel,
-            Fmt.number(
+            // Fixed English labels: the headers are English, so the type
+            // column must not change with the UI language.
+            switch (t.kind) {
+              TxnKind.income => 'Income',
+              TxnKind.expense => 'Expense',
+              TxnKind.receive => 'Receive',
+              TxnKind.refund => 'Refund',
+              TxnKind.payablePayment => 'Paid out',
+            },
+            // Plain numbers, not grouped text, so the spreadsheet can
+            // sum the column.
+            CsvExport.plainAmount(
               t.amount,
               decimals: Money.decimals(t.currency),
-              persian: false,
             ),
             t.currency,
-            Fmt.number(t.amount * t.rateToBase, persian: false),
+            CsvExport.plainRate(t.rateToBase),
+            CsvExport.plainAmount(
+              t.amount * t.rateToBase,
+              decimals: base.decimals,
+            ),
             t.customerId == null ? '' : repo.customerName(t.customerId),
             repo.categoryName(t.categoryId),
-            t.kind.isProfitKind ? (t.credit ? 'Credit' : 'Cash') : '',
+            switch (t.kind) {
+              TxnKind.income || TxnKind.expense => t.credit ? 'Credit' : 'Cash',
+              TxnKind.refund => t.credit ? 'Debt cancellation' : 'Cash refund',
+              TxnKind.receive || TxnKind.payablePayment => 'Cash',
+            },
+            t.scope.name,
             t.note,
           ],
       ];
-      final csv = FileServiceCsv.fromRows(rows);
       await Backup.shareFile(
-        fileName: 'transactions-${J.d(from, persian: false)}.csv',
-        content: csv,
+        fileName: CsvExport.transactionsFileName(
+          from: from,
+          to: to,
+          scope: _scope?.name ?? 'all',
+        ),
+        content: CsvExport.fromRows(rows),
         mimeType: 'text/csv',
       );
     }, 'CSV file created');
@@ -2991,25 +3057,35 @@ class _ReportsPageState extends State<ReportsPage> {
   Future<void> _exportCustomersCsv(AppRepository repo) async {
     await _run(() async {
       final balances = repo.balancesMap();
+      final base = repo.settings.base;
       final rows = <List<String>>[
-        ['Name', 'Phone', 'Telegram', 'Balance (Toman)', 'Status', 'Note'],
+        [
+          'Name',
+          'Phone',
+          'Telegram',
+          'Balance (${base.code})',
+          'Status',
+          'Archived',
+          'Note',
+        ],
         for (final c in repo.customers)
           [
             c.name,
             c.phone,
             c.telegram,
-            Fmt.number(balances[c.id] ?? 0, persian: false),
+            CsvExport.plainAmount(balances[c.id] ?? 0, decimals: base.decimals),
             (balances[c.id] ?? 0) > 0.5
                 ? 'Debtor'
                 : (balances[c.id] ?? 0) < -0.5
                 ? 'Creditor'
                 : 'Settled',
+            c.archived ? 'yes' : 'no',
             c.note,
           ],
       ];
       await Backup.shareFile(
-        fileName: 'customers.csv',
-        content: FileServiceCsv.fromRows(rows),
+        fileName: CsvExport.customersFileName(on: DateTime.now()),
+        content: CsvExport.fromRows(rows),
         mimeType: 'text/csv',
       );
     }, 'CSV file created');
@@ -3060,7 +3136,7 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: FontSizes.caption,
                     fontWeight: FontWeight.w700,
                     color: onSurface.withValues(alpha: 0.78),
                   ),
@@ -3069,55 +3145,68 @@ class _MiniCategoryDonutCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          SizedBox(
-            height: 112,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                PieChart(
-                  PieChartData(
-                    sectionsSpace: entries.length > 1 ? 2 : 0,
-                    centerSpaceRadius: 34,
-                    startDegreeOffset: -90,
-                    sections: entries.isEmpty
-                        ? [
-                            PieChartSectionData(
-                              value: 1,
-                              color: onSurface.withValues(alpha: 0.08),
-                              radius: 15,
-                              showTitle: false,
-                            ),
-                          ]
-                        : [
-                            for (var i = 0; i < entries.length; i++)
-                              PieChartSectionData(
-                                value: entries[i].value,
-                                color: palette[i % palette.length],
-                                radius: 16,
-                                showTitle: false,
-                              ),
-                          ],
-                  ),
-                ),
-                SizedBox(
-                  width: 58,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: MoneyText(
-                      total,
-                      compact: true,
-                      withSymbol: false,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: entries.isEmpty
-                            ? onSurface.withValues(alpha: 0.45)
-                            : accentColor,
+          Semantics(
+            image: true,
+            label: entries.isEmpty
+                ? '$title. ${'No data in this period'.tr}'
+                : 'Category chart. Total {total}. Largest category {category} with {share}.'
+                      .trArgs({
+                        'total': Money.text(sum),
+                        'category': entries.first.key.tr,
+                        'share': Fmt.percent(entries.first.value / sum),
+                      }),
+            child: ExcludeSemantics(
+              child: SizedBox(
+                height: 112,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    PieChart(
+                      PieChartData(
+                        sectionsSpace: entries.length > 1 ? 2 : 0,
+                        centerSpaceRadius: 34,
+                        startDegreeOffset: -90,
+                        sections: entries.isEmpty
+                            ? [
+                                PieChartSectionData(
+                                  value: 1,
+                                  color: onSurface.withValues(alpha: 0.08),
+                                  radius: 15,
+                                  showTitle: false,
+                                ),
+                              ]
+                            : [
+                                for (var i = 0; i < entries.length; i++)
+                                  PieChartSectionData(
+                                    value: entries[i].value,
+                                    color: palette[i % palette.length],
+                                    radius: 16,
+                                    showTitle: false,
+                                  ),
+                              ],
                       ),
                     ),
-                  ),
+                    SizedBox(
+                      width: 58,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: MoneyText(
+                          total,
+                          compact: true,
+                          withSymbol: false,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            fontWeight: FontWeight.w800,
+                            color: entries.isEmpty
+                                ? onSurface.withValues(alpha: 0.65)
+                                : accentColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -3126,8 +3215,8 @@ class _MiniCategoryDonutCard extends StatelessWidget {
               child: Text(
                 '—',
                 style: TextStyle(
-                  fontSize: 11,
-                  color: onSurface.withValues(alpha: 0.45),
+                  fontSize: FontSizes.caption,
+                  color: onSurface.withValues(alpha: 0.65),
                 ),
               ),
             )
@@ -3154,7 +3243,7 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: FontSizes.caption,
                               color: onSurface.withValues(alpha: 0.78),
                             ),
                           ),
@@ -3163,7 +3252,7 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                         Text(
                           sum > 0 ? Fmt.percent(entries[i].value / sum) : '',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: FontSizes.caption,
                             fontWeight: FontWeight.w700,
                             color: onSurface.withValues(alpha: 0.62),
                           ),
@@ -3176,27 +3265,5 @@ class _MiniCategoryDonutCard extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-/// Add a BOM so spreadsheet apps display Unicode text correctly.
-abstract final class FileServiceCsv {
-  static String fromRows(List<List<String>> rows) {
-    final sb = StringBuffer('\uFEFF');
-    for (final row in rows) {
-      sb.write(row.map(_escape).join(','));
-      sb.write('\r\n');
-    }
-    return sb.toString();
-  }
-
-  static String _escape(String v) {
-    final needsQuote =
-        v.contains(',') ||
-        v.contains('"') ||
-        v.contains('\n') ||
-        v.contains('\r');
-    final s = v.replaceAll('"', '""');
-    return needsQuote ? '"$s"' : s;
   }
 }

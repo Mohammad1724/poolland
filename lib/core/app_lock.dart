@@ -14,6 +14,19 @@ import 'package:crypto/crypto.dart';
 /// The PIN is never stored in clear text, and a per-install random salt means
 /// the handful of obvious PINs (0000, 1234, …) do not produce a recognisable
 /// digest in an exported backup.
+/// Outcome of one throttled PIN entry attempt.
+enum PinAttemptResult {
+  /// Correct PIN; the failure count was cleared.
+  success,
+
+  /// Wrong PIN, but entry is still allowed.
+  wrong,
+
+  /// Too many wrong PINs; entry is refused until the lockout expires.
+  /// Also returned for the attempt that trips the lockout.
+  lockedOut,
+}
+
 class AppLock {
   AppLock._();
 
@@ -52,6 +65,25 @@ class AppLock {
 
   static String _digest(String pin, String salt) =>
       sha256.convert(utf8.encode('poolland:$salt:$pin')).toString();
+
+  /// Wrong PINs tolerated before attempts start being throttled.
+  static const int maxFreeFailures = 5;
+
+  /// How long PIN entry stays locked after [failures] consecutive wrong
+  /// PINs: free for the first [maxFreeFailures] (a typo, a borrowed
+  /// phone handed back), then 30 s doubling per further failure, capped
+  /// at 15 minutes. A 4-digit PIN has only 10,000 values, so without
+  /// throttling the lock screen is a guessing game that finishes in an
+  /// afternoon; with it, exhausting the space takes years. The failure
+  /// count is persisted (see LocalStore) so restarting the app does not
+  /// reset the throttle.
+  static Duration lockoutFor(int failures) {
+    if (failures < maxFreeFailures) return Duration.zero;
+    final exponent = failures - maxFreeFailures;
+    // 30s, 1m, 2m, 4m, 8m, then the 15-minute cap.
+    final seconds = exponent >= 5 ? 900 : 30 << exponent;
+    return Duration(seconds: seconds);
+  }
 
   /// Compare without leaking, through timing, how many characters matched.
   static bool _constantTimeEquals(String a, String b) {

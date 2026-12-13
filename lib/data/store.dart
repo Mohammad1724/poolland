@@ -255,10 +255,7 @@ class LocalStore {
       ('Water bill', false),
       ('Gas bill', false),
     ],
-    'Housing and rent': [
-      ('Rent', false),
-      ('Building charge', false),
-    ],
+    'Housing and rent': [('Rent', false), ('Building charge', false)],
   };
 
   /// Add personal categories (and their default subcategories) to an
@@ -409,20 +406,76 @@ class LocalStore {
     'quickExpenses': loadQuickExpenses().map((e) => e.toMap()).toList(),
   };
 
-  /// Restore from a backup file. All records are parsed before existing data
-  /// is touched, so an invalid file cannot leave the local ledger half-erased.
+  /// Restore from a backup file, atomically as far as Hive allows.
+  ///
+  /// Three lines of defence, in order:
+  ///
+  /// 1. **Validate everything before touching disk.** Required top-level
+  ///    keys must be present (a truncated or foreign file that merely
+  ///    claims `app: vpn_ledger` must not wipe the ledger to empty),
+  ///    every record must carry its essential fields with sane types,
+  ///    amounts/rates must be finite and non-negative (rates positive),
+  ///    currencies must exist in the restored settings, dates must be
+  ///    plausible, enum names must be known, and every cross-reference
+  ///    (subscription→customer/plan, transaction→customer/category/
+  ///    subscription, budget/recurring/quick→category/customer,
+  ///    category→parent) must resolve inside the file.
+  /// 2. **Snapshot, then replace.** The current boxes are deep-copied in
+  ///    memory first; if any write fails halfway, the snapshot is put
+  ///    back so the ledger is never left half-erased. (Hive has no
+  ///    multi-box transaction, so this rollback is the atomicity
+  ///    boundary; a process kill mid-write can still interrupt it.)
+  /// 3. **Device-local state survives.** The app lock (PIN hash,
+  ///    biometrics, failed-attempt throttle) and the SMS review state
+  ///    belong to this phone, not the backup: restoring must neither
+  ///    unlock the phone nor resurrect already-reviewed bank SMS as
+  ///    fresh suggestions that could be recorded twice. The in-memory
+  ///    review *queue* is cleared by the repository instead, since its
+  ///    entries were parsed against the pre-restore rules/customers.
+  ///
+  /// Compatibility: backups from before budgets/recurring/quick-expenses/
+  /// SMS-rules existed lack those keys and still restore (treated as
+  /// empty), and a missing `schema` means schema 1. Everything the
+  /// current exporter writes is required, so a current backup that lost
+  /// a section in transit is rejected rather than silently emptied.
   Future<void> importAll(Map<String, dynamic> data) async {
     if (data['app'] != 'vpn_ledger') {
       throw const FormatException('This file is not a Poolland backup.');
     }
-    final schema = (data['schema'] as num?)?.toInt() ?? 1;
+    final schemaRaw = data['schema'];
+    if (schemaRaw != null && schemaRaw is! num) {
+      throw const FormatException('Invalid backup schema.');
+    }
+    final schema = (schemaRaw as num?)?.toInt() ?? 1;
     if (schema != 1) {
       throw FormatException('Unsupported backup schema: $schema.');
     }
 
-    List<Map<String, dynamic>> parseRecords(String key) {
+    const requiredKeys = [
+      'settings',
+      'customers',
+      'subscriptions',
+      'transactions',
+      'categories',
+      'plans',
+    ];
+    for (final key in requiredKeys) {
+      if (!data.containsKey(key) || data[key] == null) {
+        throw FormatException('Backup is missing "$key" data.');
+      }
+    }
+
+    List<Map<String, dynamic>> parseRecords(
+      String key, {
+      bool required = true,
+    }) {
       final rawList = data[key];
-      if (rawList == null) return <Map<String, dynamic>>[];
+      if (rawList == null) {
+        if (required) {
+          throw FormatException('Backup is missing "$key" data.');
+        }
+        return <Map<String, dynamic>>[];
+      }
       if (rawList is! List) throw FormatException('Invalid "$key" data.');
       final records = <Map<String, dynamic>>[];
       final ids = <String>{};
@@ -432,8 +485,8 @@ class LocalStore {
           throw FormatException('Invalid "$key" record at index $i.');
         }
         final record = Map<String, dynamic>.from(raw);
-        final id = '${record['id'] ?? ''}'.trim();
-        if (id.isEmpty || !ids.add(id)) {
+        final id = record['id'];
+        if (id is! String || id.trim().isEmpty || !ids.add(id)) {
           throw FormatException(
             'Missing or duplicate ID in "$key" at index $i.',
           );
@@ -443,11 +496,19 @@ class LocalStore {
       return records;
     }
 
-    List<T> decode<T>(String key, T Function(Map<String, dynamic>) fromMap) {
+    List<T> decode<T>(
+      String key,
+      T Function(Map<String, dynamic>) fromMap, {
+      bool required = true,
+      void Function(Map<String, dynamic> record)? validateRaw,
+    }) {
       final out = <T>[];
-      for (final record in parseRecords(key)) {
+      for (final record in parseRecords(key, required: required)) {
         try {
+          validateRaw?.call(record);
           out.add(fromMap(record));
+        } on FormatException {
+          rethrow;
         } catch (error) {
           throw FormatException('Invalid "$key" record: $error');
         }
@@ -455,98 +516,566 @@ class LocalStore {
       return out;
     }
 
-    // The app lock stays with the phone, like the SMS review status below.
-    // Otherwise an old backup would quietly switch the lock off, and a
-    // backup from a phone whose PIN was forgotten would lock the user out.
+    // ---- Raw field validators (the fromMap factories default silently,
+    // which is right for on-disk legacy data and wrong for a file that
+    // is about to replace the whole ledger). ----
+    void requireKeys(
+      Map<String, dynamic> record,
+      String key,
+      List<String> fields,
+    ) {
+      for (final field in fields) {
+        if (!record.containsKey(field)) {
+          throw FormatException('A "$key" record is missing "$field".');
+        }
+      }
+    }
+
+    void checkAmount(Object? value, String what, {bool positive = false}) {
+      if (value == null) return;
+      if (value is! num || !value.isFinite) {
+        throw FormatException('Invalid $what in backup.');
+      }
+      if (positive ? value <= 0 : value < 0) {
+        throw FormatException('Invalid $what in backup.');
+      }
+    }
+
+    void checkDate(Object? value, String what, {bool required = false}) {
+      if (value == null) {
+        if (required) throw FormatException('Missing $what in backup.');
+        return;
+      }
+      // Epoch millis between 1970 and 2100. Anything else is corruption
+      // (or seconds/microseconds in a millis field), not a real date.
+      if (value is! num ||
+          !value.isFinite ||
+          value < 0 ||
+          value > 4102444800000) {
+        throw FormatException('Invalid $what in backup.');
+      }
+    }
+
+    void checkEnum(Object? value, String what, List<String> allowed) {
+      if (value == null) return;
+      if (value is! String || !allowed.contains(value)) {
+        throw FormatException('Invalid $what in backup.');
+      }
+    }
+
+    void checkRef(Object? value, String what) {
+      if (value == null) return;
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('Invalid $what reference in backup.');
+      }
+    }
+
+    // The app lock stays with the phone. Otherwise an old backup would
+    // quietly switch the lock off, and a backup from a phone whose PIN
+    // was forgotten would lock the user out.
     final localSettings = loadSettings();
     final localPinHash = localSettings.pinHash;
     final localBiometricUnlock = localSettings.biometricUnlock;
+    final localPinAttempts = pinAttemptState();
+    final localCreatedAt = meta.get('createdAt');
 
     final settingsRaw = data['settings'];
-    if (settingsRaw != null && settingsRaw is! Map) {
+    if (settingsRaw is! Map) {
       throw const FormatException('Invalid settings data.');
     }
-    final restoredSettings = settingsRaw is Map
-        ? AppSettings.fromMap(Map<String, dynamic>.from(settingsRaw))
-        : const AppSettings();
-    final restoredCustomers = decode('customers', Customer.fromMap);
-    final restoredSubscriptions = decode('subscriptions', Subscription.fromMap);
-    final restoredTransactions = decode('transactions', Txn.fromMap);
-    final restoredCategories = decode('categories', Category.fromMap);
-    final restoredPlans = decode('plans', Plan.fromMap);
-    final restoredSmsRules = decode('smsRules', BankRule.fromMap);
-    final restoredBudgets = decode('budgets', Budget.fromMap);
-    final restoredRecurring = decode('recurring', RecurringRule.fromMap);
-    final restoredQuickExpenses = decode('quickExpenses', QuickExpense.fromMap);
+    final settingsMap = Map<String, dynamic>.from(settingsRaw);
+    final AppSettings restoredSettings;
+    try {
+      restoredSettings = AppSettings.fromMap(settingsMap);
+    } catch (error) {
+      throw FormatException('Invalid settings data: $error');
+    }
+    _validateRestoredSettings(settingsMap, restoredSettings);
+    final currencyCodes = restoredSettings.currencies
+        .map((c) => c.code)
+        .toSet();
 
+    void checkCurrency(Object? value, String what) {
+      if (value == null) return;
+      if (value is! String || !currencyCodes.contains(value)) {
+        throw FormatException(
+          'A $what uses a currency that is not in the backup settings.',
+        );
+      }
+    }
+
+    final restoredCustomers = decode(
+      'customers',
+      Customer.fromMap,
+      validateRaw: (r) {
+        requireKeys(r, 'customers', ['name', 'createdAt']);
+        if (r['name'] is! String || (r['name'] as String).trim().isEmpty) {
+          // A nameless contact cannot be listed (the avatar is built
+          // from the first character); the entry form refuses one, so a
+          // file carrying one never came from the app.
+          throw const FormatException('A customer record has no name.');
+        }
+        checkDate(r['createdAt'], 'customer creation date', required: true);
+        final opening = r['openingBalance'];
+        if (opening != null && (opening is! num || !opening.isFinite)) {
+          throw const FormatException(
+            'Invalid customer opening balance in backup.',
+          );
+        }
+      },
+    );
+    final restoredPlans = decode(
+      'plans',
+      Plan.fromMap,
+      validateRaw: (r) {
+        requireKeys(r, 'plans', ['name']);
+        if (r['name'] is! String || (r['name'] as String).trim().isEmpty) {
+          throw const FormatException('A plan record has no name.');
+        }
+        checkAmount(r['price'], 'plan price');
+        checkCurrency(r['currency'], 'plan');
+        checkEnum(r['durationUnit'], 'plan duration unit', [
+          for (final u in PlanDurationUnit.values) u.name,
+        ]);
+        final duration = r['durationValue'];
+        if (duration != null &&
+            (duration is! num || duration < 1 || duration > 1200)) {
+          throw const FormatException('Invalid plan duration in backup.');
+        }
+      },
+    );
+    final restoredCategories = decode(
+      'categories',
+      Category.fromMap,
+      validateRaw: (r) {
+        requireKeys(r, 'categories', ['name', 'kind']);
+        if (r['name'] is! String || (r['name'] as String).trim().isEmpty) {
+          throw const FormatException('A category record has no name.');
+        }
+        checkEnum(r['kind'], 'category kind', [
+          TxnKind.income.name,
+          TxnKind.expense.name,
+        ]);
+        checkEnum(r['scope'], 'category scope', [
+          for (final s in TxnScope.values) s.name,
+        ]);
+        checkRef(r['parentId'], 'category parent');
+      },
+    );
+    final restoredSubscriptions = decode(
+      'subscriptions',
+      Subscription.fromMap,
+      validateRaw: (r) {
+        requireKeys(r, 'subscriptions', ['customerId', 'startDate', 'endDate']);
+        checkRef(r['customerId'], 'subscription customer');
+        checkRef(r['planId'], 'subscription plan');
+        checkDate(r['startDate'], 'subscription start date', required: true);
+        checkDate(r['endDate'], 'subscription end date', required: true);
+        checkDate(r['createdAt'], 'subscription creation date');
+        if ((r['endDate'] as num) < (r['startDate'] as num)) {
+          throw const FormatException(
+            'A subscription ends before it starts in the backup.',
+          );
+        }
+        checkAmount(r['amount'], 'subscription amount');
+        checkCurrency(r['currency'], 'subscription');
+        final devices = r['deviceCount'];
+        if (devices != null &&
+            (devices is! num || devices < 1 || devices > 10000)) {
+          throw const FormatException(
+            'Invalid subscription device count in backup.',
+          );
+        }
+      },
+    );
+    final restoredTransactions = decode(
+      'transactions',
+      Txn.fromMap,
+      validateRaw: (r) {
+        requireKeys(r, 'transactions', ['kind', 'amount', 'date']);
+        checkEnum(r['kind'], 'transaction kind', [
+          for (final k in TxnKind.values) k.name,
+        ]);
+        checkEnum(r['scope'], 'transaction scope', [
+          for (final s in TxnScope.values) s.name,
+        ]);
+        checkAmount(r['amount'], 'transaction amount', positive: true);
+        checkAmount(
+          r['rateToBase'],
+          'transaction exchange rate',
+          positive: true,
+        );
+        checkCurrency(r['currency'], 'transaction');
+        checkDate(r['date'], 'transaction date', required: true);
+        checkDate(r['createdAt'], 'transaction creation date');
+        checkRef(r['categoryId'], 'transaction category');
+        checkRef(r['customerId'], 'transaction customer');
+        checkRef(r['subscriptionId'], 'transaction subscription');
+      },
+    );
+    final restoredSmsRules = decode(
+      'smsRules',
+      BankRule.fromMap,
+      required: false,
+      validateRaw: (r) {
+        requireKeys(r, 'smsRules', ['bankName']);
+        checkEnum(r['defaultUnit'], 'SMS rule amount unit', [
+          for (final u in AmountUnit.values) u.name,
+        ]);
+      },
+    );
+    final restoredBudgets = decode(
+      'budgets',
+      Budget.fromMap,
+      required: false,
+      validateRaw: (r) {
+        requireKeys(r, 'budgets', ['categoryId', 'limit']);
+        checkRef(r['categoryId'], 'budget category');
+        checkAmount(r['limit'], 'budget limit');
+        checkEnum(r['scope'], 'budget scope', [
+          for (final s in TxnScope.values) s.name,
+        ]);
+      },
+    );
+    final restoredRecurring = decode(
+      'recurring',
+      RecurringRule.fromMap,
+      required: false,
+      validateRaw: (r) {
+        requireKeys(r, 'recurring', ['title', 'amount', 'startDate']);
+        checkEnum(r['kind'], 'recurring kind', [
+          for (final k in TxnKind.values) k.name,
+        ]);
+        checkEnum(r['scope'], 'recurring scope', [
+          for (final s in TxnScope.values) s.name,
+        ]);
+        checkEnum(r['period'], 'recurring period', [
+          for (final p in RecurringPeriod.values) p.name,
+        ]);
+        checkAmount(r['amount'], 'recurring amount');
+        checkCurrency(r['currency'], 'recurring rule');
+        checkDate(r['startDate'], 'recurring start date', required: true);
+        checkDate(r['endDate'], 'recurring end date');
+        checkDate(r['lastPosted'], 'recurring last-posted date');
+        if (r['endDate'] is num &&
+            (r['endDate'] as num) < (r['startDate'] as num)) {
+          throw const FormatException(
+            'A recurring rule ends before it starts in the backup.',
+          );
+        }
+        final day = r['dayOfMonth'];
+        if (day != null && (day is! num || day < 1 || day > 31)) {
+          throw const FormatException(
+            'Invalid recurring day of month in backup.',
+          );
+        }
+        checkRef(r['categoryId'], 'recurring category');
+        checkRef(r['customerId'], 'recurring customer');
+      },
+    );
+    final restoredQuickExpenses = decode(
+      'quickExpenses',
+      QuickExpense.fromMap,
+      required: false,
+      validateRaw: (r) {
+        requireKeys(r, 'quickExpenses', ['label']);
+        checkEnum(r['kind'], 'quick-expense kind', [
+          for (final k in TxnKind.values) k.name,
+        ]);
+        checkEnum(r['scope'], 'quick-expense scope', [
+          for (final s in TxnScope.values) s.name,
+        ]);
+        // Zero is meaningful here ("ask for the amount when tapped").
+        checkAmount(r['amount'], 'quick-expense amount');
+        checkRef(r['categoryId'], 'quick-expense category');
+      },
+    );
+
+    // ---- Cross-references must resolve inside the file. ----
     final customerIds = restoredCustomers.map((e) => e.id).toSet();
-    if (restoredSubscriptions.any((s) => !customerIds.contains(s.customerId))) {
-      throw const FormatException(
+    final planIds = restoredPlans.map((e) => e.id).toSet();
+    final categoryById = {for (final c in restoredCategories) c.id: c};
+    final subscriptionIds = restoredSubscriptions.map((e) => e.id).toSet();
+
+    void requireRef(bool ok, String message) {
+      if (!ok) throw FormatException(message);
+    }
+
+    for (final s in restoredSubscriptions) {
+      requireRef(
+        customerIds.contains(s.customerId),
         'A subscription references a missing customer.',
+      );
+      requireRef(
+        s.planId == null || planIds.contains(s.planId),
+        'A subscription references a missing plan.',
+      );
+    }
+    for (final c in restoredCategories) {
+      if (c.parentId == null) continue;
+      final parent = categoryById[c.parentId];
+      if (parent == null) {
+        throw const FormatException(
+          'A category references a missing parent.',
+        );
+      }
+      requireRef(
+        parent.parentId == null && parent.id != c.id,
+        'A category parent is itself a subcategory in the backup.',
+      );
+      requireRef(
+        parent.kind == c.kind && parent.scope == c.scope,
+        'A subcategory does not match its parent in the backup.',
+      );
+    }
+    for (final t in restoredTransactions) {
+      requireRef(
+        t.customerId == null || customerIds.contains(t.customerId),
+        'A transaction references a missing customer.',
+      );
+      requireRef(
+        t.categoryId == null || categoryById.containsKey(t.categoryId),
+        'A transaction references a missing category.',
+      );
+      requireRef(
+        t.subscriptionId == null || subscriptionIds.contains(t.subscriptionId),
+        'A transaction references a missing subscription.',
+      );
+    }
+    for (final b in restoredBudgets) {
+      requireRef(
+        categoryById.containsKey(b.categoryId),
+        'A budget references a missing category.',
+      );
+    }
+    for (final r in restoredRecurring) {
+      requireRef(
+        r.categoryId == null || categoryById.containsKey(r.categoryId),
+        'A recurring rule references a missing category.',
+      );
+      requireRef(
+        r.customerId == null || customerIds.contains(r.customerId),
+        'A recurring rule references a missing customer.',
+      );
+    }
+    for (final q in restoredQuickExpenses) {
+      requireRef(
+        q.categoryId == null || categoryById.containsKey(q.categoryId),
+        'A quick expense references a missing category.',
       );
     }
 
-    // A contact with no name has nothing to be listed under, and the customers
-    // list builds its avatar from the first character of that name. The entry
-    // form refuses an empty name, but a hand-edited or foreign file never went
-    // through it — so reject the record here, while nothing has been written
-    // yet, instead of importing a row the UI cannot render.
-    if (restoredCustomers.any((c) => c.name.trim().isEmpty)) {
-      throw const FormatException('A customer record has no name.');
+    // ---- Replace, with rollback to the pre-restore snapshot. ----
+    // smsState is deliberately untouched (see the doc comment): the
+    // anti-duplicate review state survives the restore.
+    final boxes = <Box>[
+      customers,
+      subscriptions,
+      transactions,
+      categories,
+      plans,
+      meta,
+      smsRules,
+      budgets,
+      recurring,
+      quickExpenses,
+    ];
+    final snapshot = <Box, Map<dynamic, dynamic>>{
+      for (final box in boxes)
+        box: {
+          for (final entry in box.toMap().entries)
+            entry.key: _deepCopy(entry.value),
+        },
+    };
+
+    try {
+      for (final box in boxes) {
+        await box.clear();
+      }
+      await meta.putAll({
+        'settings': restoredSettings
+            .copyWith(
+              pinHash: localPinHash,
+              clearPin: localPinHash == null,
+              biometricUnlock: localBiometricUnlock,
+            )
+            .toMap(),
+        'createdAt': ?localCreatedAt,
+        // The restored category set is authoritative: without these
+        // flags ensureSeeded would resurrect personal categories the
+        // user had deleted before taking the backup. An empty set is
+        // the one case that should still seed defaults.
+        if (restoredCategories.isNotEmpty) ...{
+          'personalCategoriesSeeded': true,
+          'personalSubcategoriesSeeded': true,
+        },
+      });
+      await _savePinAttemptState(localPinAttempts);
+      await customers.putAll({
+        for (final v in restoredCustomers) v.id: v.toMap(),
+      });
+      await subscriptions.putAll({
+        for (final v in restoredSubscriptions) v.id: v.toMap(),
+      });
+      await transactions.putAll({
+        for (final v in restoredTransactions) v.id: v.toMap(),
+      });
+      await categories.putAll({
+        for (final v in restoredCategories) v.id: v.toMap(),
+      });
+      await plans.putAll({for (final v in restoredPlans) v.id: v.toMap()});
+      await smsRules.putAll({
+        for (final v in restoredSmsRules) v.id: v.toMap(),
+      });
+      await budgets.putAll({for (final v in restoredBudgets) v.id: v.toMap()});
+      await recurring.putAll({
+        for (final v in restoredRecurring) v.id: v.toMap(),
+      });
+      await quickExpenses.putAll({
+        for (final v in restoredQuickExpenses) v.id: v.toMap(),
+      });
+      await ensureSeeded();
+
+      // Read-back sanity: what landed must match what was validated
+      // (seeded defaults only ever fill boxes the backup left empty).
+      if (customers.length != restoredCustomers.length ||
+          subscriptions.length != restoredSubscriptions.length ||
+          transactions.length != restoredTransactions.length ||
+          smsRules.length != restoredSmsRules.length ||
+          budgets.length != restoredBudgets.length ||
+          recurring.length != restoredRecurring.length ||
+          (restoredCategories.isNotEmpty &&
+              categories.length != restoredCategories.length) ||
+          (restoredPlans.isNotEmpty && plans.length != restoredPlans.length) ||
+          (restoredQuickExpenses.isNotEmpty &&
+              quickExpenses.length != restoredQuickExpenses.length)) {
+        throw StateError('Restore verification failed.');
+      }
+    } catch (error, stackTrace) {
+      // Roll back to the snapshot so a failed restore leaves the ledger
+      // exactly as it was. If even the rollback fails there is nothing
+      // further to try; surface the original error either way.
+      try {
+        for (final box in boxes) {
+          await box.clear();
+          await box.putAll(snapshot[box]!);
+        }
+      } catch (_) {
+        // Best effort only; the original error is the useful one.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
     }
+  }
 
-    // All content is now validated; replacing the local data is safe to begin.
-    await customers.clear();
-    await subscriptions.clear();
-    await transactions.clear();
-    await categories.clear();
-    await plans.clear();
-    await meta.clear();
-    await smsState
-        .clear(); // Review status belongs to this device, not the backup.
-    await smsRules.clear();
-    await budgets.clear();
-    await recurring.clear();
-    await quickExpenses.clear();
+  /// Settings-level validation for a restore: the currency table is the
+  /// one part of settings every amount in the file depends on, so a bad
+  /// rate or a missing base currency must reject the whole file.
+  static void _validateRestoredSettings(
+    Map<String, dynamic> raw,
+    AppSettings settings,
+  ) {
+    final currenciesRaw = raw['currencies'];
+    if (currenciesRaw != null) {
+      if (currenciesRaw is! List || currenciesRaw.isEmpty) {
+        throw const FormatException('Invalid currencies in backup settings.');
+      }
+      final codes = <String>{};
+      for (final entry in currenciesRaw) {
+        if (entry is! Map) {
+          throw const FormatException('Invalid currency in backup settings.');
+        }
+        final code = entry['code'];
+        if (code is! String || code.trim().isEmpty || !codes.add(code)) {
+          throw const FormatException(
+            'Missing or duplicate currency code in backup settings.',
+          );
+        }
+        final rate = entry['rateToBase'];
+        if (rate is! num || !rate.isFinite || rate <= 0) {
+          throw FormatException(
+            'Invalid exchange rate for $code in backup settings.',
+          );
+        }
+        final decimals = entry['decimals'];
+        if (decimals != null &&
+            (decimals is! num || decimals < 0 || decimals > 8)) {
+          throw FormatException(
+            'Invalid decimals for $code in backup settings.',
+          );
+        }
+      }
+    }
+    final base = settings.currencies
+        .where((c) => c.code == settings.baseCurrency)
+        .firstOrNull;
+    if (base == null) {
+      throw const FormatException(
+        'The base currency is missing from the backup settings.',
+      );
+    }
+    if (base.rateToBase != 1) {
+      throw const FormatException(
+        'The base currency rate must be 1 in the backup settings.',
+      );
+    }
+    if (!settings.openingCash.isFinite) {
+      throw const FormatException('Invalid opening cash in backup settings.');
+    }
+    if (settings.reminderDays < 0 || settings.reminderDays > 365) {
+      throw const FormatException('Invalid reminder days in backup settings.');
+    }
+    if (settings.reminderHour < 0 ||
+        settings.reminderHour > 23 ||
+        settings.reminderMinute < 0 ||
+        settings.reminderMinute > 59) {
+      throw const FormatException('Invalid reminder time in backup settings.');
+    }
+  }
 
-    await meta.put(
-      'settings',
-      restoredSettings
-          .copyWith(
-            pinHash: localPinHash,
-            clearPin: localPinHash == null,
-            biometricUnlock: localBiometricUnlock,
-          )
-          .toMap(),
+  static dynamic _deepCopy(dynamic value) {
+    if (value is Map) {
+      return <dynamic, dynamic>{
+        for (final entry in value.entries) entry.key: _deepCopy(entry.value),
+      };
+    }
+    if (value is List) return value.map(_deepCopy).toList();
+    return value;
+  }
+
+  // ---------- App-lock attempt throttle (device-local) ----------
+  static const _pinFailuresKey = 'pinFailedAttempts';
+  static const _pinLockedUntilKey = 'pinLockedUntilMs';
+
+  /// Consecutive wrong PINs and the current lockout deadline, if any.
+  /// Kept in `meta`, outside settings, so it never enters a backup file
+  /// and a restore cannot reset the throttle.
+  ({int failures, DateTime? lockedUntil}) pinAttemptState() {
+    final failures = (meta.get(_pinFailuresKey) as num?)?.toInt() ?? 0;
+    final lockedMs = (meta.get(_pinLockedUntilKey) as num?)?.toInt();
+    return (
+      failures: failures < 0 ? 0 : failures,
+      lockedUntil: lockedMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(lockedMs),
     );
-    for (final value in restoredCustomers) {
-      await customers.put(value.id, value.toMap());
-    }
-    for (final value in restoredSubscriptions) {
-      await subscriptions.put(value.id, value.toMap());
-    }
-    for (final value in restoredTransactions) {
-      await transactions.put(value.id, value.toMap());
-    }
-    for (final value in restoredCategories) {
-      await categories.put(value.id, value.toMap());
-    }
-    for (final value in restoredPlans) {
-      await plans.put(value.id, value.toMap());
-    }
-    for (final value in restoredSmsRules) {
-      await smsRules.put(value.id, value.toMap());
-    }
-    for (final value in restoredBudgets) {
-      await budgets.put(value.id, value.toMap());
-    }
-    for (final value in restoredRecurring) {
-      await recurring.put(value.id, value.toMap());
-    }
-    for (final value in restoredQuickExpenses) {
-      await quickExpenses.put(value.id, value.toMap());
-    }
-    await ensureSeeded();
+  }
+
+  Future<void> savePinAttemptState({
+    required int failures,
+    DateTime? lockedUntil,
+  }) => _savePinAttemptState((failures: failures, lockedUntil: lockedUntil));
+
+  Future<void> _savePinAttemptState(
+    ({int failures, DateTime? lockedUntil}) state,
+  ) {
+    // One putAll so both keys land in memory (and in the write queue)
+    // synchronously: a reader immediately after a wrong PIN — or an
+    // app restart racing the disk write — sees the new throttle state,
+    // never half of it. Null means "no lockout" on read-back.
+    return meta.putAll({
+      _pinFailuresKey: state.failures < 0 ? 0 : state.failures,
+      _pinLockedUntilKey: state.lockedUntil?.millisecondsSinceEpoch,
+    });
   }
 
   Future<void> close() async {

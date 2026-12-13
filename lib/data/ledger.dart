@@ -26,19 +26,37 @@ class MonthPoint {
 }
 
 /// Summary for a date range (all amounts are converted to the base currency).
+///
+/// Profit is on a **cash basis**: it moves only when money actually moves.
+/// A credit sale is a receivable (shown separately in [sales] and in the
+/// contact balances), not profit, until a `receive` entry collects it; a
+/// credit expense is a payable (shown separately in [expense]) until it is
+/// paid, either as a cash expense or through a `payablePayment`. Counting
+/// one side on accrual and the other on cash — the old behaviour — made a
+/// month with a large unpaid server invoice look like a loss while the
+/// matching unpaid sales contributed nothing.
 class Summary {
   /// Income recognized when cash is received: cash sales plus customer receipts.
   final double income;
 
   /// Total recorded sales/income, including unpaid credit sales.
   final double sales;
-  final double expense; // Expenses.
-  final double refunds; // Refunds to customers.
+
+  /// Total recorded expenses, including unpaid credit expenses.
+  final double expense;
+
+  /// Cash handed back to customers (refunds with `credit == false`).
+  final double refunds;
+
+  /// Debt cancelled without cash moving (refunds with `credit == true`):
+  /// the unpaid part of a cancelled credit sale. Reduces the receivable,
+  /// never profit or cash, because that money was never received.
+  final double creditRefunds;
   final double received; // Payments collected from customers.
   final double
   payablePayments; // Cash paid to settle previously recorded payables.
   final double incomeCash; // Direct cash sales (excludes customer collections).
-  final double expenseCash; // Cash expenses.
+  final double expenseCash; // Expenses paid in cash at recording time.
   final int txnCount;
 
   const Summary({
@@ -46,6 +64,7 @@ class Summary {
     this.sales = 0,
     this.expense = 0,
     this.refunds = 0,
+    this.creditRefunds = 0,
     this.received = 0,
     this.payablePayments = 0,
     this.incomeCash = 0,
@@ -53,21 +72,32 @@ class Summary {
     this.txnCount = 0,
   });
 
-  double get profit => income - expense - refunds;
+  /// Cash actually paid out for expenses in the period: cash expenses plus
+  /// settlements of previously recorded payables.
+  double get expensePaid => expenseCash + payablePayments;
+
   double get cashIn => incomeCash + received;
-  double get cashOut => expenseCash + refunds + payablePayments;
+  double get cashOut => expensePaid + refunds;
   double get netCash => cashIn - cashOut;
+
+  /// Cash-basis profit. Identical to [netCash] by construction — every
+  /// cash movement is either recognized income, a paid expense, or a cash
+  /// refund — and kept as its own name because the UI labels it profit
+  /// while the cash cards label the same number as cash flow.
+  double get profit => netCash;
 
   static const empty = Summary();
 
   Map<String, double> get asMap => {
     'Income received': income,
     'Sales recorded': sales,
-    'Expenses': expense,
-    'Refunds': refunds,
+    'Expenses recorded': expense,
+    'Expenses paid': expensePaid,
+    'Cash refunds': refunds,
+    'Debt cancelled': creditRefunds,
     'Received': received,
     'Payable payments': payablePayments,
-    'Profit': profit,
+    'Profit (cash)': profit,
     'Net cash': netCash,
   };
 }
@@ -111,13 +141,32 @@ class Ledger {
   static bool isRecognizedIncome(Txn t) =>
       (t.kind == TxnKind.income && !t.credit) || t.kind == TxnKind.receive;
 
-  /// Whether a transaction counts as an **expense** on the charts.
+  /// Whether a transaction is a **recorded expense** (the obligation),
+  /// regardless of whether it has been paid yet. Category breakdowns use
+  /// this: they answer "what did we commit to spend on", and a payable
+  /// settlement carries no reliable category of its own.
+  static bool isRecordedExpense(Txn t) => t.kind == TxnKind.expense;
+
+  /// Whether a transaction is cash leaving the till, for the charts.
   ///
-  /// Refunds are deliberately not folded in here: [Summary] keeps them as
-  /// their own line so that `profit = income - expense - refunds` stays
-  /// readable, and the weekly/monthly series plot `expense` only. The daily
-  /// bars have to agree with them.
-  static bool isChartedExpense(Txn t) => t.kind == TxnKind.expense;
+  /// The daily/weekly/monthly bars sit next to summary cards whose profit
+  /// is cash-basis, so the expense bar must be the cash outflow —
+  /// cash expenses, payable settlements, and cash refunds — or the chart
+  /// profit would disagree with the card above it. A credit expense and a
+  /// debt-cancelling (credit) refund move no cash and are excluded.
+  static bool isChartedExpense(Txn t) =>
+      (t.kind == TxnKind.expense && !t.credit) ||
+      t.kind == TxnKind.payablePayment ||
+      (t.kind == TxnKind.refund && !t.credit);
+
+  /// Signed cash effect of a transaction in the base currency:
+  /// positive inflow, negative outflow, zero when no cash moves.
+  static double cashEffect(Txn t) {
+    final v = base(t);
+    if (isRecognizedIncome(t)) return v;
+    if (isChartedExpense(t)) return -v;
+    return 0;
+  }
 
   static bool inRange(DateTime d, DateTime? from, DateTime? to) {
     if (from != null && d.isBefore(J.startOfDay(from))) return false;
@@ -170,6 +219,7 @@ class Ledger {
         sales = 0,
         expense = 0,
         refunds = 0,
+        creditRefunds = 0,
         received = 0,
         payablePayments = 0,
         incomeCash = 0,
@@ -202,7 +252,12 @@ class Ledger {
           received += v;
           break;
         case TxnKind.refund:
+          // A credit refund cancels debt; only a cash refund is money out.
+          if (t.credit) {
+            creditRefunds += v;
+          } else {
           refunds += v;
+          }
           break;
         case TxnKind.payablePayment:
           payablePayments += v;
@@ -214,6 +269,7 @@ class Ledger {
       sales: sales,
       expense: expense,
       refunds: refunds,
+      creditRefunds: creditRefunds,
       received: received,
       payablePayments: payablePayments,
       incomeCash: incomeCash,
@@ -233,13 +289,22 @@ class Ledger {
       case TxnKind.receive:
         return -v;
       case TxnKind.refund:
-        // A refund is cash handed back to the customer. It reduces profit and
-        // cash (see [summarize]) but settles nothing: the customer does not
-        // start owing us less, and we do not start owing them more. Returning
-        // -v here used to leave a fully refunded customer sitting at a
-        // negative balance, i.e. the app claimed we still owed them the money
-        // we had just paid out.
-        return 0;
+        // Two different events share this kind, told apart by `credit`:
+        //
+        // Cash refund (credit == false): money handed back. It reduces
+        // profit and cash (see [summarize]) but settles nothing — a fully
+        // paid customer who is refunded is square, and returning -v here
+        // used to leave them at a negative balance, i.e. the app claimed
+        // we still owed them the money we had just paid out.
+        //
+        // Credit refund (credit == true): the unpaid part of a cancelled
+        // credit sale. No cash moves; the receivable itself is cancelled,
+        // so the balance drops by the amount. Without this, cancelling an
+        // unpaid sale left the customer "owing" for a service they never
+        // got, and recording it as a cash refund invented a cash outflow
+        // (and a loss) for money that was never received. A partly paid
+        // cancellation is recorded as one of each.
+        return t.credit ? -v : 0;
       case TxnKind.payablePayment:
         return v;
     }
@@ -317,8 +382,9 @@ class Ledger {
         TxnKind.income => t.credit ? t.amount : 0.0,
         TxnKind.expense => t.credit ? -t.amount : 0.0,
         TxnKind.receive => -t.amount,
-        // Mirrors [balanceEffect]: a cash refund does not move the balance.
-        TxnKind.refund => 0.0,
+        // Mirrors [balanceEffect]: only a credit refund (debt
+        // cancellation) moves the balance; a cash refund does not.
+        TxnKind.refund => t.credit ? -t.amount : 0.0,
         TxnKind.payablePayment => t.amount,
       };
       if (delta != 0) map[t.currency] = (map[t.currency] ?? 0) + delta;
@@ -400,7 +466,9 @@ class Ledger {
     final out = <String, double>{};
     for (final t in filter(txns, from: from, to: to, scope: scope)) {
       final recognizedIncome = isRecognizedIncome(t);
-      final isExpense = isChartedExpense(t);
+      // Categories answer "what was it for", so expenses are the recorded
+      // obligations (paid or not); the cash-basis totals live in Summary.
+      final isExpense = isRecordedExpense(t);
       final include = switch (kind) {
         TxnKind.income => recognizedIncome,
         TxnKind.expense => isExpense,
@@ -414,7 +482,10 @@ class Ledger {
     return out;
   }
 
-  /// Totals by currency (original amounts, without conversion).
+  /// Net cash movement by currency (original amounts, without conversion):
+  /// inflows positive, outflows negative, non-cash entries excluded.
+  /// Summing raw amounts regardless of direction — the old behaviour —
+  /// reported a refund as if it were income in that currency.
   static Map<String, double> byCurrency(
     List<Txn> txns, {
     DateTime? from,
@@ -430,12 +501,18 @@ class Ledger {
       kind: kind,
       scope: scope,
     )) {
-      out[t.currency] = (out[t.currency] ?? 0) + t.amount;
+      final signed = isRecognizedIncome(t)
+          ? t.amount
+          : isChartedExpense(t)
+          ? -t.amount
+          : 0.0;
+      if (signed != 0) out[t.currency] = (out[t.currency] ?? 0) + signed;
     }
     return out;
   }
 
-  /// Top customers by purchases for a date range.
+  /// Top customers by net purchases (recorded sales minus refunds of
+  /// either kind) for a date range.
   static List<MapEntry<Customer, double>> topCustomers(
     List<Customer> customers,
     List<Txn> txns, {
@@ -446,17 +523,19 @@ class Ledger {
   }) {
     final byId = {for (final c in customers) c.id: c};
     final sums = <String, double>{};
-    for (final t in filter(
-      txns,
-      from: from,
-      to: to,
-      kind: TxnKind.income,
-      scope: scope,
-    )) {
+    for (final t in filter(txns, from: from, to: to, scope: scope)) {
+      // A refunded or cancelled sale is not a purchase the customer kept.
+      final delta = switch (t.kind) {
+        TxnKind.income => base(t),
+        TxnKind.refund => -base(t),
+        _ => 0.0,
+      };
+      if (delta == 0) continue;
       final id = t.customerId;
       if (id == null || !byId.containsKey(id)) continue;
-      sums[id] = (sums[id] ?? 0) + base(t);
+      sums[id] = (sums[id] ?? 0) + delta;
     }
+    sums.removeWhere((_, v) => v <= 0);
     final list =
         sums.entries.map((e) => MapEntry(byId[e.key]!, e.value)).toList()
           ..sort((a, b) => b.value.compareTo(a.value));

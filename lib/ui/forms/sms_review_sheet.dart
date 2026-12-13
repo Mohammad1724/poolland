@@ -12,7 +12,6 @@ import '../../data/repository.dart';
 import '../design.dart';
 import '../motion_kit.dart';
 import '../settings_page.dart';
-import '../theme.dart';
 import '../widgets/widgets.dart';
 import 'contact_edit_page.dart';
 
@@ -71,6 +70,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
   // a drag shows a valid category for that scope too.
   String? _categoryId;
   bool _presetDone = false;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -233,6 +233,30 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
     }
   }
 
+  /// What happens to the gap between the subscription price and the SMS
+  /// amount, in base currency, or null when they match (or no subscription
+  /// action is selected).
+  String? _subscriptionRemainderHint(AppRepository repo) {
+    final (price, currency) = switch ((_renewSub, _newPlan)) {
+      (final sub?, _) => (sub.amount, sub.currency),
+      (_, final plan?) => (plan.price, plan.currency),
+      _ => (0.0, ''),
+    };
+    if (price <= 0) return null;
+    final paid = parseAmount(_amount.text);
+    if (paid <= 0) return null;
+    final priceBase = price * repo.settings.currency(currency).rateToBase;
+    final paidBase =
+        paid * repo.settings.currency(widget.sms.currency).rateToBase;
+    final diff = priceBase - paidBase;
+    if (diff.abs() <= 0.5) return null;
+    return diff > 0
+        ? 'The remaining balance will be recorded as customer debt: {amount}'
+              .trArgs({'amount': Money.text(diff)})
+        : 'Paid more than the price; the extra stays as customer credit: {amount}'
+              .trArgs({'amount': Money.text(-diff)});
+  }
+
   List<TxnKind> _availableKinds(AppRepository repo, TxnScope scope) {
     if (scope == TxnScope.personal) {
       return [_isIncome ? TxnKind.income : TxnKind.expense];
@@ -372,10 +396,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
         });
   }
 
-  void _handleHorizontalDragEnd(
-    AppRepository repo,
-    DragEndDetails details,
-  ) {
+  void _handleHorizontalDragEnd(AppRepository repo, DragEndDetails details) {
     if (_gestureConsumed || !_isDragging) {
       _isDragging = false;
       return;
@@ -509,52 +530,47 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
                 controller: _note,
                 textInputAction: TextInputAction.done,
                 style: const TextStyle(
-                  fontSize: 12.5,
+                  fontSize: FontSizes.caption,
                   fontWeight: FontWeight.w600,
                 ),
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: 'Write a note or description...'.tr,
                   hintStyle: TextStyle(
-                    fontSize: 12,
+                    fontSize: FontSizes.caption,
                     fontWeight: FontWeight.w500,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.onSurface.withValues(alpha: 0.50),
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.50),
                   ),
                   prefixIcon: Icon(
                     Icons.notes_rounded,
                     size: 17,
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.primary.withValues(alpha: 0.85),
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.85),
                   ),
                   prefixIconConstraints: const BoxConstraints(
                     minWidth: 34,
-                    minHeight: 34,
+                    minHeight: Taps.minHeight,
                   ),
                   filled: true,
-                  fillColor: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: 0.035),
+                  fillColor: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.035),
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 10,
-                    vertical: 9,
+                    vertical: 14,
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.12),
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.12),
                     ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.12),
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.12),
                     ),
                   ),
                 ),
@@ -646,9 +662,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
     Key? measureKey,
   }) {
     final isCurrentScope = pageScope == _scope;
-    final pageKind = isCurrentScope
-        ? _kind
-        : _suggestedKind(repo, pageScope);
+    final pageKind = isCurrentScope ? _kind : _suggestedKind(repo, pageScope);
     final categoryKind = _categoryKind(pageKind);
     final pageCategoryId = isCurrentScope
         ? _categoryId
@@ -711,27 +725,29 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: AppTheme.revenue.withValues(alpha: 0.10),
+                color: SemanticColors.of(context).revenue
+                    .withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(9),
                 border: Border.all(
-                  color: AppTheme.revenue.withValues(alpha: 0.30),
+                  color: SemanticColors.of(context).revenue
+                      .withValues(alpha: 0.30),
                 ),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.task_alt_rounded,
                     size: 16,
-                    color: AppTheme.revenue,
+                    color: SemanticColors.of(context).revenue,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
                       'Settling contact previous debt'.tr,
-                      style: const TextStyle(
-                        fontSize: 12,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.revenue,
+                        color: SemanticColors.of(context).revenue,
                       ),
                     ),
                   ),
@@ -753,6 +769,21 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
                     res.renewSub == null && res.newPlan == null;
               }),
             ),
+            // The sale is recorded at the plan price and this payment is
+            // only what was received, so say what happens to the
+            // difference before the user confirms.
+            if (_subscriptionRemainderHint(repo) case final hint?) ...[
+              const SizedBox(height: 6),
+              Text(
+                hint,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context).colorScheme.onSurface
+                      .withValues(alpha: 0.65),
+                ),
+              ),
+            ],
           ],
         ],
       ],
@@ -761,8 +792,11 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
 
   Widget _header(AppRepository repo, ParsedSms sms) {
     final scheme = Theme.of(context).colorScheme;
-    final accent = _isIncome ? AppTheme.revenue : AppTheme.expense;
-    final bank = sms.bankName?.tr ??
+    final accent = _isIncome
+        ? SemanticColors.of(context).revenue
+        : SemanticColors.of(context).expense;
+    final bank =
+        sms.bankName?.tr ??
         (sms.message.address.isNotEmpty
             ? sms.message.address
             : 'Pasted message'.tr);
@@ -779,9 +813,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
             borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(
-            _isIncome
-                ? Icons.south_west_rounded
-                : Icons.north_east_rounded,
+            _isIncome ? Icons.south_west_rounded : Icons.north_east_rounded,
             size: 18,
             color: accent,
           ),
@@ -838,7 +870,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
       children: [
         Expanded(
           child: SizedBox(
-            height: 46,
+            height: Taps.minHeight,
             child: OutlinedButton(
               onPressed: () => Navigator.pop(context),
               child: Text('Cancel'.tr),
@@ -849,21 +881,29 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
         Expanded(
           flex: 2,
           child: SizedBox(
-            height: 46,
+            height: Taps.minHeight,
             child: FilledButton.icon(
-              onPressed: ready
+              onPressed: ready && !_saving
                   ? () async {
-                      await repo.approveSms(
-                        sms,
-                        customer: _customer,
-                        kind: _kind,
-                        categoryId: _categoryId,
-                        amount: value,
-                        scope: _scope,
-                        renewSubscriptionTarget: _renewSub,
-                        newPlanTarget: _newPlan,
-                        note: _note.text.trim(),
-                      );
+                      // Guard the double-tap here as well as in the
+                      // repository: the sheet pops on success, but a
+                      // second tap can land before it does.
+                      setState(() => _saving = true);
+                      try {
+                        await repo.approveSms(
+                          sms,
+                          customer: _customer,
+                          kind: _kind,
+                          categoryId: _categoryId,
+                          amount: value,
+                          scope: _scope,
+                          renewSubscriptionTarget: _renewSub,
+                          newPlanTarget: _newPlan,
+                          note: _note.text.trim(),
+                        );
+                      } finally {
+                        if (mounted) setState(() => _saving = false);
+                      }
                       if (mounted) {
                         MoneyCelebration.recorded(context);
                         Navigator.pop(context, true);
@@ -900,9 +940,7 @@ class DirectionToggle extends StatelessWidget {
       decoration: BoxDecoration(
         color: scheme.onSurface.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: scheme.onSurface.withValues(alpha: 0.09),
-        ),
+        border: Border.all(color: scheme.onSurface.withValues(alpha: 0.09)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -911,7 +949,7 @@ class DirectionToggle extends StatelessWidget {
             context: context,
             label: 'Income'.tr,
             selected: isIncome,
-            color: AppTheme.revenue,
+            color: SemanticColors.of(context).revenue,
             onTap: () => onSelect(true),
           ),
           const SizedBox(width: 2),
@@ -919,7 +957,7 @@ class DirectionToggle extends StatelessWidget {
             context: context,
             label: 'Expense'.tr,
             selected: !isIncome,
-            color: AppTheme.expense,
+            color: SemanticColors.of(context).expense,
             onTap: () => onSelect(false),
           ),
         ],
@@ -933,35 +971,12 @@ class DirectionToggle extends StatelessWidget {
     required bool selected,
     required Color color,
     required VoidCallback onTap,
-  }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    return InkWell(
-      borderRadius: BorderRadius.circular(7),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: Motion.adaptive(context, Motion.expand),
-        curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? color.withValues(alpha: 0.15) : Colors.transparent,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(
-            color: selected
-                ? color.withValues(alpha: 0.55)
-                : Colors.transparent,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-            color: selected ? color : onSurface.withValues(alpha: 0.60),
-          ),
-        ),
-      ),
-    );
-  }
+  }) => AppChip(
+    label: Text(label),
+    selected: selected,
+    accent: color,
+    onTap: onTap,
+  );
 }
 
 /// Magnetic segmented bar for switching between Business (`کسب‌وکار`) and
@@ -986,14 +1001,12 @@ class ScopeMagneticBar extends StatelessWidget {
 
     return Container(
       key: const ValueKey('txn_scope_switcher'),
-      height: 44,
+      height: 54,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: scheme.onSurface.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: scheme.onSurface.withValues(alpha: 0.08),
-        ),
+        border: Border.all(color: scheme.onSurface.withValues(alpha: 0.08)),
       ),
       child: Stack(
         children: [
@@ -1126,7 +1139,9 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
     final scheme = Theme.of(context).colorScheme;
     final isExpense = widget.categoryKind == TxnKind.expense;
     final buttonLabel = (isExpense ? 'To account' : 'From account').tr;
-    final accent = isExpense ? AppTheme.expense : AppTheme.revenue;
+    final accent = isExpense
+        ? SemanticColors.of(context).expense
+        : SemanticColors.of(context).revenue;
 
     final selectedCat = widget.repo.categoryById(widget.selectedCategoryId);
     final parentCat = selectedCat?.parentId == null
@@ -1140,7 +1155,9 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
 
     final query = _searchCtrl.text.trim();
     final isSearching = query.isNotEmpty;
-    final matches = isSearching ? _matchingCategories(query) : const <Category>[];
+    final matches = isSearching
+        ? _matchingCategories(query)
+        : const <Category>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1184,7 +1201,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                       Text(
                         buttonLabel,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w800,
                           color: accent,
                         ),
@@ -1199,7 +1216,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w700,
                       color: scheme.onSurface.withValues(alpha: 0.9),
                     ),
@@ -1224,14 +1241,17 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
           controller: _searchCtrl,
           focusNode: _searchFocus,
           onChanged: (_) => setState(() {}),
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            fontSize: FontSizes.caption,
+            fontWeight: FontWeight.w600,
+          ),
           decoration: InputDecoration(
             isDense: true,
             hintText: 'Search category or subcategory...'.tr,
             hintStyle: TextStyle(
-              fontSize: 12,
+              fontSize: FontSizes.caption,
               fontWeight: FontWeight.w500,
-              color: scheme.onSurface.withValues(alpha: 0.50),
+              color: scheme.onSurface.withValues(alpha: 0.65),
             ),
             prefixIcon: Icon(
               Icons.search_rounded,
@@ -1240,17 +1260,11 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
             ),
             prefixIconConstraints: const BoxConstraints(
               minWidth: 34,
-              minHeight: 34,
+              minHeight: Taps.minHeight,
             ),
             suffixIcon: !isSearching
                 ? null
                 : IconButton(
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 30,
-                      minHeight: 30,
-                    ),
                     icon: const Icon(Icons.close_rounded, size: 16),
                     onPressed: () {
                       _searchCtrl.clear();
@@ -1261,7 +1275,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
             fillColor: scheme.onSurface.withValues(alpha: 0.035),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 10,
-              vertical: 8,
+              vertical: 14,
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10),
@@ -1294,8 +1308,8 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                   child: Text(
                     'No matching category'.tr,
                     style: TextStyle(
-                      fontSize: 12,
-                      color: scheme.onSurface.withValues(alpha: 0.55),
+                      fontSize: FontSizes.caption,
+                      color: scheme.onSurface.withValues(alpha: 0.65),
                     ),
                   ),
                 )
@@ -1353,25 +1367,19 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: 0.06),
                     borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: accent.withValues(alpha: 0.22),
-                    ),
+                    border: Border.all(color: accent.withValues(alpha: 0.22)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.push_pin_outlined,
-                        size: 13,
-                        color: accent,
-                      ),
+                      Icon(Icons.push_pin_outlined, size: 13, color: accent),
                       const SizedBox(width: 3),
                       Text(
                         widget.shortcuts.isEmpty
                             ? 'Choose shortcuts'.tr
                             : '+ Shortcut'.tr,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w600,
                           color: accent,
                         ),
@@ -1408,57 +1416,16 @@ class _ShortcutCategoryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final fullLabel = parentName == null
         ? category.name.tr
         : '$parentName › ${category.name.tr}';
-    final displayLabel = showParentInLabel ? fullLabel : category.name.tr;
-    return Tooltip(
-      message: fullLabel,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: Motion.adaptive(context, Motion.expand),
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5.5),
-          decoration: BoxDecoration(
-            color: selected
-                ? accent.withValues(alpha: 0.14)
-                : onSurface.withValues(alpha: 0.04),
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(
-              color: selected
-                  ? accent.withValues(alpha: 0.65)
-                  : onSurface.withValues(alpha: 0.14),
-              width: selected ? 1.4 : 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                selected ? Icons.check_rounded : Icons.bolt_rounded,
-                size: 13.5,
-                color: selected
-                    ? accent
-                    : onSurface.withValues(alpha: 0.55),
-              ),
-              const SizedBox(width: 4),
-              Text(
-                displayLabel,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                  color: selected
-                      ? accent
-                      : onSurface.withValues(alpha: 0.85),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return AppChip(
+      label: Text(showParentInLabel ? fullLabel : category.name.tr),
+      icon: selected ? Icons.check_rounded : Icons.bolt_rounded,
+      selected: selected,
+      accent: accent,
+      tooltip: fullLabel,
+      onTap: onTap,
     );
   }
 }
@@ -1485,6 +1452,7 @@ _ContactSmartMatch? _computeContactSmartMatch({
   required Map<String, double> balances,
   required double referenceAmount,
   required bool isDeposit,
+  required SemanticColors colors,
 }) {
   if (referenceAmount <= 0) return null;
   final bal = balances[customer.id] ?? 0;
@@ -1494,7 +1462,7 @@ _ContactSmartMatch? _computeContactSmartMatch({
         rank: 1,
         label: 'Matches debt amount'.tr,
         icon: Icons.auto_awesome_rounded,
-        color: AppTheme.revenue,
+        color: colors.revenue,
       );
     }
     final subs = repo.activeSubsOfCustomer(customer.id);
@@ -1509,14 +1477,14 @@ _ContactSmartMatch? _computeContactSmartMatch({
             rank: 2,
             label: 'Matches renewal amount'.tr,
             icon: Icons.autorenew_rounded,
-            color: AppTheme.primary,
+            color: colors.primary,
           );
         }
         return _ContactSmartMatch(
           rank: 3,
           label: 'Same plan amount'.tr,
           icon: Icons.verified_outlined,
-          color: AppTheme.primary,
+          color: colors.primary,
         );
       }
     }
@@ -1526,7 +1494,7 @@ _ContactSmartMatch? _computeContactSmartMatch({
         rank: 1,
         label: 'Matches payable amount'.tr,
         icon: Icons.auto_awesome_rounded,
-        color: AppTheme.revenue,
+        color: colors.revenue,
       );
     }
   }
@@ -1587,6 +1555,7 @@ class ContactSelectorSection extends StatelessWidget {
               balances: balances,
               referenceAmount: referenceAmount,
               isDeposit: isDeposit,
+              colors: SemanticColors.of(context),
             ) !=
             null) {
           hasSmartSuggestion = true;
@@ -1635,7 +1604,7 @@ class ContactSelectorSection extends StatelessWidget {
                       Text(
                         'Contact'.tr,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w800,
                           color: accent,
                         ),
@@ -1650,7 +1619,7 @@ class ContactSelectorSection extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: FontSizes.body,
                       fontWeight: hasContact
                           ? FontWeight.w700
                           : FontWeight.w600,
@@ -1667,24 +1636,25 @@ class ContactSelectorSection extends StatelessWidget {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: AppTheme.revenue.withValues(alpha: 0.12),
+                      color: SemanticColors.of(context).revenue
+                          .withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.auto_awesome_rounded,
                           size: 12,
-                          color: AppTheme.revenue,
+                          color: SemanticColors.of(context).revenue,
                         ),
                         const SizedBox(width: 4),
                         Text(
                           'Amount match'.tr,
-                          style: const TextStyle(
-                            fontSize: 10.5,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
                             fontWeight: FontWeight.w800,
-                            color: AppTheme.revenue,
+                            color: SemanticColors.of(context).revenue,
                           ),
                         ),
                       ],
@@ -1787,6 +1757,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
           balances: balances,
           referenceAmount: widget.referenceAmount,
           isDeposit: widget.isDeposit,
+          colors: SemanticColors.of(context),
         );
         if (m != null) {
           matches[c.id] = m;
@@ -1796,19 +1767,16 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
 
     final filtered =
         (q.isEmpty
-                ? List<Customer>.of(all)
-                : all.where((c) {
-                    final nameMatch = Fmt.normalizeDigits(
-                      c.name.toLowerCase(),
-                    ).contains(q);
-                    final phoneMatch = Fmt.normalizeDigits(
-                      c.phone.toLowerCase(),
-                    ).contains(q);
-                    final tgMatch = Fmt.normalizeDigits(
-                      c.telegram.toLowerCase(),
-                    ).contains(q);
-                    return nameMatch || phoneMatch || tgMatch;
-                  }).toList())
+              ? List<Customer>.of(all)
+              : all.where((c) {
+                  final nameMatch = Fmt.normalizeDigits(c.name.toLowerCase())
+                      .contains(q);
+                  final phoneMatch = Fmt.normalizeDigits(c.phone.toLowerCase())
+                      .contains(q);
+                  final tgMatch = Fmt.normalizeDigits(c.telegram.toLowerCase())
+                      .contains(q);
+                  return nameMatch || phoneMatch || tgMatch;
+                }).toList())
           ..sort((a, b) {
             final ma = matches[a.id];
             final mb = matches[b.id];
@@ -1846,11 +1814,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                   color: accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
-                  Icons.people_alt_outlined,
-                  size: 18,
-                  color: accent,
-                ),
+                child: Icon(Icons.people_alt_outlined, size: 18, color: accent),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1867,7 +1831,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                     Text(
                       'Choose a contact or add a new one'.tr,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: FontSizes.caption,
                         color: scheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
@@ -1891,14 +1855,12 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
           if (widget.selectedCustomer != null && q.isEmpty) ...[
             InkWell(
               borderRadius: BorderRadius.circular(10),
-              onTap: () => Navigator.pop(
-                context,
-                const _ContactPickResult(null),
-              ),
+              onTap: () =>
+                  Navigator.pop(context, const _ContactPickResult(null)),
               child: Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 9,
+                  vertical: 14,
                 ),
                 decoration: BoxDecoration(
                   color: scheme.onSurface.withValues(alpha: 0.04),
@@ -1919,7 +1881,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                       child: Text(
                         'Without contact'.tr,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: FontSizes.body,
                           fontWeight: FontWeight.w600,
                           color: scheme.onSurface.withValues(alpha: 0.8),
                         ),
@@ -1939,8 +1901,8 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                       child: Text(
                         'No customers yet'.tr,
                         style: TextStyle(
-                          fontSize: 13,
-                          color: scheme.onSurface.withValues(alpha: 0.55),
+                          fontSize: FontSizes.body,
+                          color: scheme.onSurface.withValues(alpha: 0.65),
                         ),
                       ),
                     ),
@@ -1958,21 +1920,19 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                       final isDebtor = bal > 0.5;
                       final isCreditor = bal < -0.5;
                       final balColor = isDebtor
-                          ? AppTheme.expense
+                          ? SemanticColors.of(context).expense
                           : (isCreditor
-                                ? AppTheme.revenue
-                                : scheme.onSurface.withValues(alpha: 0.5));
+                                ? SemanticColors.of(context).revenue
+                                : scheme.onSurface.withValues(alpha: 0.65));
 
                       return InkWell(
                         borderRadius: BorderRadius.circular(12),
-                        onTap: () => Navigator.pop(
-                          context,
-                          _ContactPickResult(c),
-                        ),
+                        onTap: () =>
+                            Navigator.pop(context, _ContactPickResult(c)),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
-                            vertical: 9,
+                            vertical: 14,
                           ),
                           decoration: BoxDecoration(
                             color: selected
@@ -2001,7 +1961,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                 child: Text(
                                   c.initial,
                                   style: TextStyle(
-                                    fontSize: 13,
+                                    fontSize: FontSizes.body,
                                     fontWeight: FontWeight.w800,
                                     color: accent,
                                   ),
@@ -2017,7 +1977,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 13.5,
+                                        fontSize: FontSizes.body,
                                         fontWeight: selected || match != null
                                             ? FontWeight.w800
                                             : FontWeight.w600,
@@ -2040,7 +2000,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
-                                                fontSize: 11,
+                                                fontSize: FontSizes.caption,
                                                 fontWeight: FontWeight.w700,
                                                 color: match.color,
                                               ),
@@ -2054,7 +2014,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 11.5,
+                                          fontSize: FontSizes.caption,
                                           color: scheme.onSurface.withValues(
                                             alpha: 0.58,
                                           ),
@@ -2076,7 +2036,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                   child: Text(
                                     '${(isDebtor ? 'Debtor' : 'Creditor').tr}: ${Money.text(bal.abs(), compact: true)}',
                                     style: TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: FontSizes.caption,
                                       fontWeight: FontWeight.w700,
                                       color: balColor,
                                     ),
@@ -2149,7 +2109,9 @@ class SubscriptionActionSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final hasAction = renewSub != null || newPlan != null;
-    final accent = hasAction ? AppTheme.revenue : scheme.primary;
+    final accent = hasAction
+        ? SemanticColors.of(context).revenue
+        : scheme.primary;
     final String labelText;
     if (renewSub != null) {
       labelText = 'Renew: {plan}'.trArgs({'plan': renewSub!.planName.tr});
@@ -2176,10 +2138,7 @@ class SubscriptionActionSelector extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 8,
-                vertical: 4,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
                 color: accent.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(8),
@@ -2198,7 +2157,7 @@ class SubscriptionActionSelector extends StatelessWidget {
                   Text(
                     'Service / Subscription'.tr,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: FontSizes.caption,
                       fontWeight: FontWeight.w800,
                       color: accent,
                     ),
@@ -2213,7 +2172,7 @@ class SubscriptionActionSelector extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: FontSizes.caption,
                   fontWeight: hasAction ? FontWeight.w700 : FontWeight.w600,
                   color: scheme.onSurface.withValues(
                     alpha: hasAction ? 0.92 : 0.62,
@@ -2269,7 +2228,7 @@ class SubscriptionActionSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
     final scheme = Theme.of(context).colorScheme;
-    final accent = AppTheme.revenue;
+    final accent = SemanticColors.of(context).revenue;
     final subs = repo.activeSubsOfCustomer(customer.id);
     final plans = repo.activePlans;
     final isTxnOnly = selectedRenewSub == null && selectedNewPlan == null;
@@ -2300,11 +2259,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                   color: accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(
-                  Icons.vpn_key_outlined,
-                  size: 18,
-                  color: accent,
-                ),
+                child: Icon(Icons.vpn_key_outlined, size: 18, color: accent),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -2322,7 +2277,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                       'Choose whether this transaction should also renew or create a subscription'
                           .tr,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: FontSizes.caption,
                         color: scheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
@@ -2340,10 +2295,8 @@ class SubscriptionActionSheet extends StatelessWidget {
                 // 1. Transaction only
                 InkWell(
                   borderRadius: BorderRadius.circular(12),
-                  onTap: () => Navigator.pop(
-                    context,
-                    const SubscriptionActionResult(),
-                  ),
+                  onTap: () =>
+                      Navigator.pop(context, const SubscriptionActionResult()),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -2374,7 +2327,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                           child: Text(
                             'Transaction only (no subscription)'.tr,
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: FontSizes.body,
                               fontWeight: isTxnOnly
                                   ? FontWeight.w800
                                   : FontWeight.w600,
@@ -2412,7 +2365,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
-                                vertical: 9,
+                                vertical: 14,
                               ),
                               decoration: BoxDecoration(
                                 color: selected
@@ -2422,7 +2375,9 @@ class SubscriptionActionSheet extends StatelessWidget {
                                 border: Border.all(
                                   color: selected
                                       ? accent.withValues(alpha: 0.50)
-                                      : scheme.onSurface.withValues(alpha: 0.10),
+                                      : scheme.onSurface.withValues(
+                                          alpha: 0.10,
+                                        ),
                                 ),
                               ),
                               child: Row(
@@ -2441,7 +2396,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                         Text(
                                           s.planName.tr,
                                           style: TextStyle(
-                                            fontSize: 13.5,
+                                            fontSize: FontSizes.body,
                                             fontWeight: selected
                                                 ? FontWeight.w800
                                                 : FontWeight.w600,
@@ -2452,7 +2407,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                             'date': J.d(s.endDate),
                                           }),
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: FontSizes.caption,
                                             color: scheme.onSurface.withValues(
                                               alpha: 0.6,
                                             ),
@@ -2468,7 +2423,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                       compact: true,
                                     ),
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: FontSizes.caption,
                                       fontWeight: FontWeight.w700,
                                       color: accent,
                                     ),
@@ -2511,7 +2466,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                             child: Container(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
-                                vertical: 9,
+                                vertical: 14,
                               ),
                               decoration: BoxDecoration(
                                 color: selected
@@ -2521,7 +2476,9 @@ class SubscriptionActionSheet extends StatelessWidget {
                                 border: Border.all(
                                   color: selected
                                       ? accent.withValues(alpha: 0.50)
-                                      : scheme.onSurface.withValues(alpha: 0.10),
+                                      : scheme.onSurface.withValues(
+                                          alpha: 0.10,
+                                        ),
                                 ),
                               ),
                               child: Row(
@@ -2540,7 +2497,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                         Text(
                                           p.name.tr,
                                           style: TextStyle(
-                                            fontSize: 13.5,
+                                            fontSize: FontSizes.body,
                                             fontWeight: selected
                                                 ? FontWeight.w800
                                                 : FontWeight.w600,
@@ -2549,7 +2506,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                         Text(
                                           p.durationLabel,
                                           style: TextStyle(
-                                            fontSize: 11.5,
+                                            fontSize: FontSizes.caption,
                                             color: scheme.onSurface.withValues(
                                               alpha: 0.6,
                                             ),
@@ -2565,7 +2522,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                       compact: true,
                                     ),
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: FontSizes.caption,
                                       fontWeight: FontWeight.w700,
                                       color: accent,
                                     ),
@@ -2656,9 +2613,7 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
             children: [
               TextField(
                 controller: ctrl,
-                decoration: InputDecoration(
-                  hintText: 'e.g. Fuel'.tr,
-                ),
+                decoration: InputDecoration(hintText: 'e.g. Fuel'.tr),
               ),
               const SizedBox(height: 10),
               CheckboxListTile(
@@ -2667,10 +2622,9 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(
                   'Pin as shortcut on main sheet'.tr,
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: FontSizes.body),
                 ),
-                onChanged: (v) =>
-                    setDialog(() => pinAsShortcut = v ?? true),
+                onChanged: (v) => setDialog(() => pinAsShortcut = v ?? true),
               ),
             ],
           ),
@@ -2711,7 +2665,9 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
     final scheme = Theme.of(context).colorScheme;
     final isExpense = widget.kind == TxnKind.expense;
     final title = (isExpense ? 'To account' : 'From account').tr;
-    final accent = isExpense ? AppTheme.expense : AppTheme.revenue;
+    final accent = isExpense
+        ? SemanticColors.of(context).expense
+        : SemanticColors.of(context).revenue;
 
     final all = repo.pickOrderCategories(widget.kind, scope: widget.scope);
     final byId = {for (final c in all) c.id: c};
@@ -2776,7 +2732,7 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                       'Tap a category to view its subcategories or pin shortcuts'
                           .tr,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: FontSizes.caption,
                         color: scheme.onSurface.withValues(alpha: 0.6),
                       ),
                     ),
@@ -2836,169 +2792,179 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                     },
                   )
                 : ListView.separated(
-              shrinkWrap: true,
-              physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: parents.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 6),
-              itemBuilder: (context, index) {
-                final parent = parents[index];
-                final subs = childrenOf[parent.id] ?? const <Category>[];
-                final expanded = _expandedParentId == parent.id;
-                final parentSelected =
-                    widget.selectedCategoryId == parent.id ||
-                    subs.any((s) => s.id == widget.selectedCategoryId);
+                    shrinkWrap: true,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    itemCount: parents.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (context, index) {
+                      final parent = parents[index];
+                      final subs = childrenOf[parent.id] ?? const <Category>[];
+                      final expanded = _expandedParentId == parent.id;
+                      final parentSelected =
+                          widget.selectedCategoryId == parent.id ||
+                          subs.any((s) => s.id == widget.selectedCategoryId);
 
-                return AnimatedContainer(
-                  duration: Motion.adaptive(context, Motion.expand),
-                  curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    color: expanded
-                        ? accent.withValues(alpha: 0.05)
-                        : scheme.onSurface.withValues(alpha: 0.03),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: parentSelected
-                          ? accent.withValues(alpha: 0.45)
-                          : scheme.onSurface.withValues(alpha: 0.10),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          Haptics.selection();
-                          setState(() {
-                            _expandedParentId = expanded ? null : parent.id;
-                          });
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                expanded
-                                    ? Icons.folder_open_rounded
-                                    : Icons.folder_outlined,
-                                size: 18,
-                                color: parentSelected
-                                    ? accent
-                                    : scheme.onSurface.withValues(alpha: 0.65),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  parent.name.tr,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: parentSelected
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              if (subs.isNotEmpty)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent.withValues(
-                                      alpha: 0.12,
-                                    ),
-                                    borderRadius: BorderRadius.circular(99),
-                                  ),
-                                  child: Text(
-                                    '${subs.length}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: accent,
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(width: 6),
-                              Icon(
-                                expanded
-                                    ? Icons.keyboard_arrow_up_rounded
-                                    : Icons.keyboard_arrow_down_rounded,
-                                size: 20,
-                                color: scheme.onSurface.withValues(
-                                  alpha: 0.55,
-                                ),
-                              ),
-                            ],
+                      return AnimatedContainer(
+                        duration: Motion.adaptive(context, Motion.expand),
+                        curve: Curves.easeOutCubic,
+                        decoration: BoxDecoration(
+                          color: expanded
+                              ? accent.withValues(alpha: 0.05)
+                              : scheme.onSurface.withValues(alpha: 0.03),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: parentSelected
+                                ? accent.withValues(alpha: 0.45)
+                                : scheme.onSurface.withValues(alpha: 0.10),
                           ),
                         ),
-                      ),
-                      if (expanded)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const Divider(height: 8),
-                              // Subcategory items
-                              for (final sub in subs)
-                                _SubcategoryTile(
-                                  category: sub,
-                                  accent: accent,
-                                  selected:
-                                      sub.id == widget.selectedCategoryId,
-                                  onSelect: () => Navigator.pop(context, sub),
-                                  onToggleShortcut: () {
-                                    Haptics.selection();
-                                    repo.toggleCategoryShortcut(sub.id);
-                                  },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () {
+                                Haptics.selection();
+                                setState(() {
+                                  _expandedParentId = expanded
+                                      ? null
+                                      : parent.id;
+                                });
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
                                 ),
-                              // Select the parent category directly
-                              _SubcategoryTile(
-                                category: parent,
-                                accent: accent,
-                                labelOverride:
-                                    'General ({name})'.trArgs({
-                                      'name': parent.name.tr,
-                                    }),
-                                selected:
-                                    parent.id == widget.selectedCategoryId,
-                                onSelect: () => Navigator.pop(context, parent),
-                                onToggleShortcut: () {
-                                  Haptics.selection();
-                                  repo.toggleCategoryShortcut(parent.id);
-                                },
-                              ),
-                              const SizedBox(height: 4),
-                              Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: TextButton.icon(
-                                  style: TextButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    foregroundColor: accent,
-                                  ),
-                                  onPressed: () => _addSubcategoryDialog(
-                                    repo,
-                                    parent,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.add_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text('Add subcategory'.tr),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      expanded
+                                          ? Icons.folder_open_rounded
+                                          : Icons.folder_outlined,
+                                      size: 18,
+                                      color: parentSelected
+                                          ? accent
+                                          : scheme.onSurface.withValues(
+                                              alpha: 0.65,
+                                            ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        parent.name.tr,
+                                        style: TextStyle(
+                                          fontSize: FontSizes.body,
+                                          fontWeight: parentSelected
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    if (subs.isNotEmpty)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: accent.withValues(alpha: 0.12),
+                                          borderRadius: BorderRadius.circular(
+                                            99,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          Fmt.number(subs.length),
+                                          style: TextStyle(
+                                            fontSize: FontSizes.caption,
+                                            fontWeight: FontWeight.w700,
+                                            color: accent,
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      expanded
+                                          ? Icons.keyboard_arrow_up_rounded
+                                          : Icons.keyboard_arrow_down_rounded,
+                                      size: 20,
+                                      color: scheme.onSurface.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            if (expanded)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  10,
+                                  0,
+                                  10,
+                                  10,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Divider(height: 8),
+                                    // Subcategory items
+                                    for (final sub in subs)
+                                      _SubcategoryTile(
+                                        category: sub,
+                                        accent: accent,
+                                        selected:
+                                            sub.id == widget.selectedCategoryId,
+                                        onSelect: () =>
+                                            Navigator.pop(context, sub),
+                                        onToggleShortcut: () {
+                                          Haptics.selection();
+                                          repo.toggleCategoryShortcut(sub.id);
+                                        },
+                                      ),
+                                    // Select the parent category directly
+                                    _SubcategoryTile(
+                                      category: parent,
+                                      accent: accent,
+                                      labelOverride: 'General ({name})'.trArgs({
+                                        'name': parent.name.tr,
+                                      }),
+                                      selected:
+                                          parent.id ==
+                                          widget.selectedCategoryId,
+                                      onSelect: () =>
+                                          Navigator.pop(context, parent),
+                                      onToggleShortcut: () {
+                                        Haptics.selection();
+                                        repo.toggleCategoryShortcut(parent.id);
+                                      },
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: TextButton.icon(
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: accent,
+                                        ),
+                                        onPressed: () =>
+                                            _addSubcategoryDialog(repo, parent),
+                                        icon: const Icon(
+                                          Icons.add_rounded,
+                                          size: 16,
+                                        ),
+                                        label: Text('Add subcategory'.tr),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         ],
       ),
@@ -3050,16 +3016,14 @@ class _SubcategoryTile extends StatelessWidget {
                   ? Icons.radio_button_checked_rounded
                   : Icons.subdirectory_arrow_left_rounded,
               size: 16,
-              color: selected
-                  ? accent
-                  : onSurface.withValues(alpha: 0.5),
+              color: selected ? accent : onSurface.withValues(alpha: 0.65),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 labelOverride ?? category.name.tr,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: FontSizes.body,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected ? accent : onSurface,
                 ),
@@ -3069,10 +3033,7 @@ class _SubcategoryTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               onTap: onToggleShortcut,
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 4,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -3089,13 +3050,13 @@ class _SubcategoryTile extends StatelessWidget {
                     Text(
                       'Shortcut'.tr,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: FontSizes.caption,
                         fontWeight: category.isShortcut
                             ? FontWeight.w700
                             : FontWeight.w500,
                         color: category.isShortcut
                             ? accent
-                            : onSurface.withValues(alpha: 0.45),
+                            : onSurface.withValues(alpha: 0.65),
                       ),
                     ),
                   ],
@@ -3127,40 +3088,42 @@ class _ScopeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final onSurface = scheme.onSurface;
-    return InkWell(
-      borderRadius: BorderRadius.circular(9),
-      onTap: onTap,
-      child: Center(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected
-                  ? scheme.primary
-                  : onSurface.withValues(alpha: 0.6),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onTap,
+        child: Center(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
                 color: selected
                     ? scheme.primary
-                    : onSurface.withValues(alpha: 0.72),
+                    : onSurface.withValues(alpha: 0.6),
               ),
-            ),
-          ],
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? scheme.primary
+                      : onSurface.withValues(alpha: 0.72),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-bool isSubscriptionRelatedCategory(
-  AppRepository repo,
-  String? categoryId,
-) => _SmsReviewSheetState.isSubscriptionRelatedCategory(repo, categoryId);
-
+bool isSubscriptionRelatedCategory(AppRepository repo, String? categoryId) =>
+    _SmsReviewSheetState.isSubscriptionRelatedCategory(repo, categoryId);

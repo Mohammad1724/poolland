@@ -1,3 +1,5 @@
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,7 +10,6 @@ import '../../core/money.dart';
 import '../../data/models.dart';
 import '../design.dart';
 import '../motion_kit.dart';
-import '../theme.dart';
 import 'date_picker.dart';
 
 import '../../core/localization.dart';
@@ -18,7 +19,7 @@ class MoneyText extends StatelessWidget {
   const MoneyText(
     this.amount, {
     super.key,
-    this.currency = 'IRT',
+    this.currency,
     this.style,
     this.signed = false,
     this.withSymbol = true,
@@ -31,7 +32,9 @@ class MoneyText extends StatelessWidget {
   });
 
   final double amount;
-  final String currency;
+
+  /// Null means the configured base currency (summary amounts).
+  final String? currency;
   final TextStyle? style;
   final bool signed;
   final bool withSymbol;
@@ -47,8 +50,8 @@ class MoneyText extends StatelessWidget {
     Color? color = style?.color;
     if (signed && amount != 0) {
       color = amount > 0
-          ? (positiveColor ?? const Color(0xFF16A34A))
-          : (negativeColor ?? const Color(0xFFE11D48));
+          ? (positiveColor ?? SemanticColors.of(context).revenue)
+          : (negativeColor ?? SemanticColors.of(context).expense);
     }
     return Text(
       Money.text(
@@ -133,7 +136,10 @@ class SectionTitle extends StatelessWidget {
           if (action != null && onAction != null)
             TextButton(
               onPressed: onAction,
-              child: Text(action!.tr, style: const TextStyle(fontSize: 12)),
+              child: Text(
+                action!.tr,
+                style: const TextStyle(fontSize: FontSizes.caption),
+              ),
             ),
         ],
       ),
@@ -291,7 +297,7 @@ class ActionHint extends StatelessWidget {
               text,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: FontSizes.caption,
                 height: 1.4,
                 color: scheme.onSurfaceVariant,
               ),
@@ -327,13 +333,15 @@ class TagChip extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: TextStyle(
-        fontSize: dense ? 11.5 : 12.5,
+        fontSize: FontSizes.caption,
         fontWeight: FontWeight.w700,
         color: color,
       ),
     );
     return Container(
-      constraints: maxWidth == null ? null : BoxConstraints(maxWidth: maxWidth!),
+      constraints: maxWidth == null
+          ? null
+          : BoxConstraints(maxWidth: maxWidth!),
       padding: EdgeInsets.symmetric(
         horizontal: dense ? 8 : 10,
         vertical: dense ? 3 : 5,
@@ -366,6 +374,7 @@ class EmptyState extends StatefulWidget {
     this.text,
     this.actionLabel,
     this.onAction,
+    this.onRefresh,
   });
 
   final IconData icon;
@@ -374,12 +383,17 @@ class EmptyState extends StatefulWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// Pull-to-refresh for empty lists: an empty page must refresh exactly
+  /// like a full one, or the user is stuck looking at "nothing here" with
+  /// no way to re-check. Null keeps the plain centered layout (sheets,
+  /// inline sections) where there is nothing to refresh.
+  final Future<void> Function()? onRefresh;
+
   @override
   State<EmptyState> createState() => _EmptyStateState();
 }
 
-class _EmptyStateState extends State<EmptyState>
-    with TickerProviderStateMixin {
+class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
   /// Slow breathing of the icon: the empty state stays gently alive.
   late final AnimationController _breath = AnimationController(
     vsync: this,
@@ -392,11 +406,7 @@ class _EmptyStateState extends State<EmptyState>
     duration: const Duration(milliseconds: 900),
   );
 
-  @override
-  void initState() {
-    super.initState();
-    if (Motion.motionEnabled) _draw.forward();
-  }
+  bool _drawStarted = false;
 
   @override
   void didChangeDependencies() {
@@ -406,6 +416,15 @@ class _EmptyStateState extends State<EmptyState>
     } else {
       _breath.stop();
       _breath.value = 0;
+    }
+    // The one-shot dashed-line draw obeys reduced motion too: the line is
+    // simply complete instead of drawing itself for 900 ms.
+    if (!Motion.on(context)) {
+      _draw.stop();
+      _draw.value = 1;
+    } else if (!_drawStarted) {
+      _drawStarted = true;
+      _draw.forward();
     }
   }
 
@@ -424,87 +443,106 @@ class _EmptyStateState extends State<EmptyState>
     final text = widget.text;
     final actionLabel = widget.actionLabel;
     final onAction = widget.onAction;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(26),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AnimatedBuilder(
-                animation: _breath,
-                builder: (context, child) {
-                  final b = Curves.easeInOut.transform(_breath.value);
-                  return Opacity(
-                    opacity: 1 - 0.14 * b,
-                    child: Transform.scale(scale: 1 + 0.05 * b, child: child),
-                  );
-                },
-                child: Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary
-                        .withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    icon,
-                    size: 34,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-              ),
-              // The dashed rule of a ledger page, drawn in once.
-              SizedBox(
-                height: 12,
-                width: 190,
-                child: AnimatedBuilder(
-                  animation: _draw,
-                  builder: (context, _) => CustomPaint(
-                    painter: _DashLinePainter(
-                      t: Motion.motionEnabled
-                          ? Curves.easeOutCubic.transform(_draw.value)
-                          : 1,
-                      line: onSurface.withValues(alpha: 0.2),
-                      tip: Theme.of(context).colorScheme.primary
-                          .withValues(alpha: 0.5),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scroll = SingleChildScrollView(
+          // Always scrollable when refreshable, even though the content
+          // fits: the pull gesture needs somewhere to go.
+          physics: widget.onRefresh == null
+              ? null
+              : const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(26),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 440,
+              minHeight: constraints.maxHeight.isFinite
+                  ? (constraints.maxHeight - 52).clamp(0, double.infinity)
+                  : 0,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                AnimatedBuilder(
+                  animation: _breath,
+                  builder: (context, child) {
+                    final b = Curves.easeInOut.transform(_breath.value);
+                    return Opacity(
+                      opacity: 1 - 0.14 * b,
+                      child: Transform.scale(scale: 1 + 0.05 * b, child: child),
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primary
+                          .withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 34,
+                      color: Theme.of(context).colorScheme.primary,
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                title.tr,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (text != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  text.tr,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.6,
-                    color: onSurface.withValues(alpha: 0.72),
+                // The dashed rule of a ledger page, drawn in once.
+                SizedBox(
+                  height: 12,
+                  width: 190,
+                  child: AnimatedBuilder(
+                    animation: _draw,
+                    builder: (context, _) => CustomPaint(
+                      painter: _DashLinePainter(
+                        t: Motion.motionEnabled
+                            ? Curves.easeOutCubic.transform(_draw.value)
+                            : 1,
+                        line: onSurface.withValues(alpha: 0.2),
+                        tip: Theme.of(context).colorScheme.primary
+                            .withValues(alpha: 0.5),
+                      ),
+                    ),
                   ),
                 ),
-              ],
-              if (actionLabel != null && onAction != null) ...[
-                const SizedBox(height: 16),
-                FilledButton.tonal(
-                  onPressed: onAction,
-                  child: Text(actionLabel.tr),
+                const SizedBox(height: 10),
+                Text(
+                  title.tr,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: FontSizes.title,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+                if (text != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    text.tr,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: FontSizes.body,
+                      height: 1.6,
+                      color: onSurface.withValues(alpha: 0.72),
+                    ),
+                  ),
+                ],
+                if (actionLabel != null && onAction != null) ...[
+                  const SizedBox(height: 16),
+                  FilledButton.tonal(
+                    onPressed: onAction,
+                    child: Text(actionLabel.tr),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+        final onRefresh = widget.onRefresh;
+        if (onRefresh == null) return Center(child: scroll);
+        return RefreshIndicator(
+          onRefresh: onRefresh,
+          color: Theme.of(context).colorScheme.primary,
+          child: scroll,
+        );
+      },
     );
   }
 }
@@ -562,7 +600,7 @@ class AmountField extends StatelessWidget {
     super.key,
     required this.controller,
     this.label = 'Amount',
-    this.currency = 'IRT',
+    this.currency,
     this.autofocus = false,
     this.validator,
     this.onChanged,
@@ -572,7 +610,9 @@ class AmountField extends StatelessWidget {
 
   final TextEditingController controller;
   final String label;
-  final String currency;
+
+  /// Null means the configured base currency.
+  final String? currency;
   final bool autofocus;
   final String? Function(String?)? validator;
   final VoidCallback? onChanged;
@@ -588,7 +628,7 @@ class AmountField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final decimals = Money.decimals(currency);
+    final decimals = Money.decimals(currency ?? Money.baseCurrency);
     final field = TextFormField(
       controller: controller,
       autofocus: autofocus,
@@ -597,23 +637,24 @@ class AmountField extends StatelessWidget {
       textDirection: TextDirection.ltr,
       inputFormatters: [
         FilteringTextInputFormatter.allow(
-          RegExp(r'[0-9,.\u066C\u066B\u06F0-\u06F9]'),
+          RegExp(r'[0-9,.\u066C\u066B\u06F0-\u06F9\u0660-\u0669 ]'),
         ),
       ],
       style: const TextStyle(
-        fontSize: 18,
+        fontSize: FontSizes.headline,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.5,
       ),
       decoration: InputDecoration(
         labelText: label.tr,
         hintText: '0',
-        suffixText: Money.symbol(currency),
+        suffixText: Money.symbol(currency ?? Money.baseCurrency),
       ),
       onChanged: (_) => onChanged?.call(),
       validator: (v) {
         if (validator != null) return validator!(v)?.tr;
-        if (parseAmount(v ?? '') <= 0) return 'Enter an amount'.tr;
+        final parsed = tryParseAmount(v ?? '');
+        if (parsed == null || parsed <= 0) return 'Enter an amount'.tr;
         return null;
       },
       onTapOutside: (_) => FocusScope.of(context).unfocus(),
@@ -638,7 +679,7 @@ class AmountField extends StatelessWidget {
       builder: (context, value, _) {
         final parsed = parseAmount(value.text);
         final preview = value.text.trim().isNotEmpty && parsed > 0
-            ? Money.text(parsed, currency: currency)
+            ? Money.text(parsed, currency: currency ?? Money.baseCurrency)
             : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -655,7 +696,7 @@ class AmountField extends StatelessWidget {
                         '= $preview',
                         textDirection: TextDirection.ltr,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w600,
                           color: Theme.of(context).colorScheme.primary
                               .withValues(alpha: 0.9),
@@ -671,8 +712,12 @@ class AmountField extends StatelessWidget {
 }
 
 /// Rewrite the field with grouped digits, keeping the caret at the end.
+/// Invalid input is left exactly as typed so the validator can flag it,
+/// instead of being silently rewritten to 0.
 void _groupAmount(TextEditingController controller, int decimals) {
-  final s = groupedNumber(parseAmount(controller.text), decimals: decimals);
+  final parsed = tryParseAmount(controller.text);
+  if (parsed == null) return;
+  final s = groupedNumber(parsed, decimals: decimals);
   controller.value = TextEditingValue(
     text: s,
     selection: TextSelection.collapsed(offset: s.length),
@@ -712,7 +757,10 @@ class JalaliDateField extends StatelessWidget {
         ),
         child: Text(
           J.dFull(value),
-          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+          style: const TextStyle(
+            fontSize: FontSizes.body,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
@@ -800,13 +848,16 @@ class SelectField<T> extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           transitionBuilder: (child, animation) {
             return SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.1, 0),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(
-                parent: animation,
-                curve: Curves.easeOutCubic,
-              )),
+              position:
+                  Tween<Offset>(
+                    begin: const Offset(0.1, 0),
+                    end: Offset.zero,
+                  ).animate(
+                    CurvedAnimation(
+                      parent: animation,
+                      curve: Curves.easeOutCubic,
+                    ),
+                  ),
               child: FadeTransition(opacity: animation, child: child),
             );
           },
@@ -814,7 +865,7 @@ class SelectField<T> extends StatelessWidget {
             key: ValueKey(hasValue ? labelOf(value as T).tr : placeholder.tr),
             hasValue ? labelOf(value as T).tr : placeholder.tr,
             style: TextStyle(
-              fontSize: 14.5,
+              fontSize: FontSizes.body,
               fontWeight: hasValue ? FontWeight.w600 : FontWeight.w400,
               color: hasValue ? scheme.onSurface : scheme.onSurfaceVariant,
             ),
@@ -938,7 +989,7 @@ class _PickSheetState<T> extends State<_PickSheet<T>> {
                     child: Text(
                       widget.title.tr,
                       style: const TextStyle(
-                        fontSize: 15,
+                        fontSize: FontSizes.title,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1102,7 +1153,7 @@ Future<bool> confirmDialog(
         FilledButton(
           style: danger
               ? FilledButton.styleFrom(
-                  backgroundColor: AppTheme.danger,
+                  backgroundColor: SemanticColors.of(context).dangerFill,
                   foregroundColor: Colors.white,
                 )
               : null,
@@ -1178,13 +1229,15 @@ void showMessengerSnack(
   IconData? icon,
 }) {
   final theme = Theme.of(messenger.context);
-  final normal = theme.snackBarTheme.backgroundColor ??
-      theme.colorScheme.inverseSurface;
-  final background = error ? const Color(0xFFB91C1C) : normal;
+  final normal =
+      theme.snackBarTheme.backgroundColor ?? theme.colorScheme.inverseSurface;
+  final background = error
+      ? SemanticColors.of(messenger.context).dangerFill
+      : normal;
   // Dark surface, light text — computed, never assumed, so a future theme
   // change cannot flip the message into an unreadable one.
-  final foreground = ThemeData.estimateBrightnessForColor(background) ==
-          Brightness.dark
+  final foreground =
+      ThemeData.estimateBrightnessForColor(background) == Brightness.dark
       ? Colors.white
       : theme.colorScheme.onSurface;
   final glyph =
@@ -1195,7 +1248,8 @@ void showMessengerSnack(
     ..showSnackBar(
       SnackBar(
         backgroundColor: background,
-        duration: duration ??
+        duration:
+            duration ??
             (actionLabel != null
                 ? kSnackActionDuration
                 : error
@@ -1209,7 +1263,7 @@ void showMessengerSnack(
               child: Text(
                 message.tr,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: FontSizes.body,
                   fontWeight: FontWeight.w600,
                   color: foreground,
                 ),
@@ -1251,20 +1305,20 @@ class InfoRow extends StatelessWidget {
       child: Row(
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 15, color: onSurface.withValues(alpha: 0.5)),
+            Icon(icon, size: 15, color: onSurface.withValues(alpha: 0.65)),
             const SizedBox(width: 6),
           ],
           Text(
             label.tr,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: FontSizes.caption,
               color: onSurface.withValues(alpha: 0.7),
             ),
           ),
           const Spacer(),
           DefaultTextStyle.merge(
             style: TextStyle(
-              fontSize: 13,
+              fontSize: FontSizes.body,
               fontWeight: FontWeight.w700,
               color: valueColor,
             ),
@@ -1295,7 +1349,8 @@ class TxnTile extends StatelessWidget {
   final VoidCallback? onTap;
   final bool showCustomer;
 
-  Color get _color => txn.kind.color;
+  Color _colorOf(BuildContext context) =>
+      txn.kind.colorIn(SemanticColors.of(context));
 
   @override
   Widget build(BuildContext context) {
@@ -1312,6 +1367,8 @@ class TxnTile extends StatelessWidget {
       if (hasTime) Fmt.clock(txn.date),
       if (showCustomer && customerName != null) customerName!,
       if (txn.kind.isProfitKind) (txn.credit ? 'Credit'.tr : 'Cash'.tr),
+      if (txn.kind == TxnKind.refund)
+        (txn.credit ? 'Debt cancellation' : 'Cash refund').tr,
     ].join(' • ');
 
     return ListTile(
@@ -1319,16 +1376,19 @@ class TxnTile extends StatelessWidget {
       leading: Container(
         padding: const EdgeInsets.all(9),
         decoration: BoxDecoration(
-          color: _color.withValues(alpha: 0.12),
+          color: _colorOf(context).withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(11),
         ),
-        child: Icon(txn.kind.icon, size: 17, color: _color),
+        child: Icon(txn.kind.icon, size: 17, color: _colorOf(context)),
       ),
       title: Text(
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+        style: const TextStyle(
+          fontSize: FontSizes.body,
+          fontWeight: FontWeight.w700,
+        ),
       ),
       subtitle: showSeparateNote
           ? Column(
@@ -1341,7 +1401,7 @@ class TxnTile extends StatelessWidget {
                     Icon(
                       Icons.notes_rounded,
                       size: 12,
-                      color: _color.withValues(alpha: 0.8),
+                      color: _colorOf(context).withValues(alpha: 0.8),
                     ),
                     const SizedBox(width: 4),
                     Expanded(
@@ -1350,11 +1410,10 @@ class TxnTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w600,
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.onSurface.withValues(alpha: 0.82),
+                          color: Theme.of(context).colorScheme.onSurface
+                              .withValues(alpha: 0.82),
                         ),
                       ),
                     ),
@@ -1391,7 +1450,8 @@ class TxnTile extends StatelessWidget {
             // expense copies a negative number — matching what the eye sees
             // and what spreadsheets expect.
             CopyMoney(
-              value: txn.amount *
+              value:
+                  txn.amount *
                   switch (txn.kind) {
                     TxnKind.income || TxnKind.receive => 1,
                     TxnKind.expense ||
@@ -1399,31 +1459,31 @@ class TxnTile extends StatelessWidget {
                     TxnKind.payablePayment => -1,
                   },
               child: Text(
-              Money.text(
-                txn.amount *
-                    switch (txn.kind) {
-                      TxnKind.income || TxnKind.receive => 1,
-                      TxnKind.expense ||
-                      TxnKind.refund ||
-                      TxnKind.payablePayment => -1,
-                    },
-                currency: txn.currency,
-                signed: false,
-                compact: compactAmounts,
-              ),
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.ellipsis,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.end,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: _color,
+                Money.text(
+                  txn.amount *
+                      switch (txn.kind) {
+                        TxnKind.income || TxnKind.receive => 1,
+                        TxnKind.expense ||
+                        TxnKind.refund ||
+                        TxnKind.payablePayment => -1,
+                      },
+                  currency: txn.currency,
+                  signed: false,
+                  compact: compactAmounts,
+                ),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w700,
+                  color: _colorOf(context),
+                ),
               ),
             ),
-            ),
-            if (txn.currency != 'IRT' || txn.rateToBase != 1)
+            if (txn.rateToBase != 1)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
@@ -1438,7 +1498,7 @@ class TxnTile extends StatelessWidget {
                   textDirection: TextDirection.ltr,
                   textAlign: TextAlign.end,
                   style: TextStyle(
-                    fontSize: FontSizes.micro,
+                    fontSize: FontSizes.caption,
                     color: onSurfaceVariant,
                   ),
                 ),
@@ -1549,7 +1609,7 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
                       child: Icon(
                         Icons.expand_more_rounded,
                         size: 20,
-                        color: onSurface.withValues(alpha: 0.55),
+                        color: onSurface.withValues(alpha: 0.65),
                       ),
                     ),
                   ],
@@ -1649,9 +1709,9 @@ class FilterToggleButton extends StatelessWidget {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            '$activeCount',
+                            Fmt.number(activeCount),
                             style: TextStyle(
-                              fontSize: 10,
+                              fontSize: FontSizes.caption,
                               fontWeight: FontWeight.w700,
                               color: scheme.onPrimary,
                             ),
@@ -1685,52 +1745,13 @@ class FilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      label: 'Clear filter: {filter}'.trArgs({'filter': label}),
+    return AppChip(
+      label: Text(label),
+      icon: icon,
+      selected: true,
+      semanticLabel: 'Clear filter: {filter}'.trArgs({'filter': label}),
+      trailing: Icon(Icons.close_rounded, size: 16, color: scheme.primary),
       onTap: onClear,
-      child: ExcludeSemantics(
-        child: Material(
-          color: scheme.primary.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: onClear,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: Taps.minHeight),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icon != null) ...[
-                      Icon(icon, size: 16, color: scheme.primary),
-                      const SizedBox(width: Insets.xs),
-                    ],
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: FontSizes.caption,
-                        fontWeight: FontWeight.w700,
-                        color: scheme.primary,
-                      ),
-                    ),
-                    const SizedBox(width: Insets.xs),
-                    Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: scheme.primary,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1782,7 +1803,7 @@ class SwipeHint extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: FontSizes.small,
+                fontSize: FontSizes.body,
                 fontWeight: FontWeight.w700,
                 color: color,
               ),
@@ -1907,7 +1928,8 @@ class SheetHandle extends StatelessWidget {
         width: 44,
         height: 4,
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.22),
+          color: Theme.of(context).colorScheme.onSurface
+              .withValues(alpha: 0.22),
           borderRadius: BorderRadius.circular(2),
         ),
       ),
@@ -1994,14 +2016,15 @@ class _CopyChip extends StatefulWidget {
 
 class _CopyChipState extends State<_CopyChip>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 950),
-  )
-    ..addListener(() {
-      if (_c.isCompleted) widget.onDone();
-    })
-    ..forward();
+  late final AnimationController _c =
+      AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 950),
+        )
+        ..addListener(() {
+          if (_c.isCompleted) widget.onDone();
+        })
+        ..forward();
 
   @override
   void dispose() {
@@ -2047,12 +2070,16 @@ class _CopyChipState extends State<_CopyChip>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.check_rounded, size: 14, color: scheme.inversePrimary),
+                Icon(
+                  Icons.check_rounded,
+                  size: 14,
+                  color: scheme.inversePrimary,
+                ),
                 const SizedBox(width: 5),
                 Text(
                   'Copied'.tr,
                   style: const TextStyle(
-                    fontSize: 11.5,
+                    fontSize: FontSizes.caption,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                   ),
@@ -2239,7 +2266,16 @@ class _SwipeActionsState extends State<SwipeActions>
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _animateTo(0);
       },
-      child: _row(context),
+      // A swipe is invisible to a screen reader: the same actions ride on
+      // the row as custom semantics actions (TalkBack's actions menu), so
+      // edit/duplicate/delete never require the gesture.
+      child: Semantics(
+        customSemanticsActions: {
+          for (final action in widget.actions)
+            CustomSemanticsAction(label: action.label.tr): action.onTap,
+        },
+        child: _row(context),
+      ),
     );
   }
 
@@ -2257,28 +2293,37 @@ class _SwipeActionsState extends State<SwipeActions>
           return Stack(
             children: [
               Positioned.fill(
-                child: Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: SizedBox(
-                    width: widget.panelWidth,
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < widget.actions.length; i++)
-                          Expanded(
-                            child: _SwipeButton(
-                              action: widget.actions[i],
-                              appear: ((t * widget.actions.length) - i)
-                                  .clamp(0.0, 1.0),
-                              // Gated on the target rather than on the
-                              // animated value: waiting for the 200 ms settle
-                              // to reach 0.99 left the buttons dead for ~160 ms
-                              // after the row had visibly opened, so a quick
-                              // swipe-then-tap did nothing at all.
-                              enabled: _open >= 0.99,
-                              onUsed: () => _animateTo(0),
+                // Closed (or closing) panel buttons are invisible: keep
+                // them out of the semantics tree so TalkBack does not land
+                // on actions it cannot see. The custom actions above are
+                // the screen-reader path to the same operations.
+                child: ExcludeSemantics(
+                  excluding: _open < 0.99,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: SizedBox(
+                      width: widget.panelWidth,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < widget.actions.length; i++)
+                            Expanded(
+                              child: _SwipeButton(
+                                action: widget.actions[i],
+                                appear: ((t * widget.actions.length) - i).clamp(
+                                  0.0,
+                                  1.0,
+                                ),
+                                // Gated on the target rather than on the
+                                // animated value: waiting for the 200 ms settle
+                                // to reach 0.99 left the buttons dead for ~160 ms
+                                // after the row had visibly opened, so a quick
+                                // swipe-then-tap did nothing at all.
+                                enabled: _open >= 0.99,
+                                onUsed: () => _animateTo(0),
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -2333,34 +2378,40 @@ class _SwipeButton extends StatelessWidget {
                     action.onTap();
                   }
                 : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: action.color.withValues(alpha: 0.13),
-                      shape: BoxShape.circle,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                minWidth: Taps.icon,
+                minHeight: Taps.minHeight,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: action.color.withValues(alpha: 0.13),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(action.icon, size: 18, color: action.color),
                     ),
-                    child: Icon(action.icon, size: 18, color: action.color),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    action.label.tr,
-                    maxLines: 1,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: action.color,
+                    const SizedBox(height: 2),
+                    Text(
+                      action.label.tr,
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        fontWeight: FontWeight.w700,
+                        color: action.color,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -2429,7 +2480,7 @@ class TxnKindTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final onSurface = theme.colorScheme.onSurface;
-    final color = kind.color;
+    final color = kind.colorIn(SemanticColors.of(context));
     return Semantics(
       button: true,
       selected: selected,
@@ -2444,7 +2495,9 @@ class TxnKindTile extends StatelessWidget {
           duration: Motion.adaptive(context, Motion.quick),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.12) : Colors.transparent,
+            color: selected
+                ? color.withValues(alpha: 0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(13),
             border: Border.all(
               color: selected
@@ -2466,7 +2519,7 @@ class TxnKindTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: FontSizes.caption,
                   fontWeight: FontWeight.w700,
                   color: selected ? color : onSurface.withValues(alpha: 0.75),
                 ),
@@ -2479,7 +2532,7 @@ class TxnKindTile extends StatelessWidget {
   }
 }
 
-/// Business/personal scope: a full-width 44dp segment plus the one-line
+/// Business/personal scope: a full-width 48dp segment plus the one-line
 /// hint that says what the choice does to the books.
 class ScopeSegment extends StatelessWidget {
   const ScopeSegment({
@@ -2497,26 +2550,20 @@ class ScopeSegment extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SegmentedButton<TxnScope>(
+        AppSegmented<TxnScope>(
           segments: [
             for (final sc in TxnScope.values)
               ButtonSegment(value: sc, label: Text(sc.label)),
           ],
           selected: {selected},
           onSelectionChanged: (s) => onSelect(s.first),
-          style: SegmentedButton.styleFrom(
-            // Compact density would shave this down to ~32dp, which is too
-            // small to hit reliably; ask for a real 44dp instead.
-            minimumSize: const Size(0, Taps.minHeight),
-            textStyle: const TextStyle(fontSize: 12),
-          ),
         ),
         const SizedBox(height: 4),
         Text(
           selected.hint,
           style: TextStyle(
-            fontSize: 11,
-            color: onSurface.withValues(alpha: 0.55),
+            fontSize: FontSizes.caption,
+            color: onSurface.withValues(alpha: 0.65),
           ),
         ),
       ],
@@ -2537,10 +2584,9 @@ class SectionCaption extends StatelessWidget {
       child: Text(
         label.tr,
         style: TextStyle(
-          fontSize: 11.5,
+          fontSize: FontSizes.caption,
           fontWeight: FontWeight.w700,
-          color: Theme.of(context).colorScheme.onSurface
-              .withValues(alpha: 0.7),
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
         ),
       ),
     );
@@ -2557,7 +2603,7 @@ class ChipStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 46,
+      height: Taps.minHeight,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: EdgeInsets.zero,
@@ -2594,59 +2640,16 @@ class PresetChip extends StatelessWidget {
   final bool selected;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final onSurface = scheme.onSurface;
-    final accent = selected
-        ? scheme.primary
-        : onSurface.withValues(alpha: 0.6);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(13),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: Motion.adaptive(context, Motion.quick),
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected
-                ? scheme.primary.withValues(alpha: 0.12)
-                : onSurface.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(
-              color: selected
-                  ? scheme.primary.withValues(alpha: 0.45)
-                  : onSurface.withValues(alpha: 0.14),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: accent),
-              const SizedBox(width: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 160),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: selected
-                        ? scheme.primary
-                        : onSurface.withValues(alpha: 0.8),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => AppChip(
+    icon: icon,
+    selected: selected,
+    semanticLabel: label,
+    onTap: onTap,
+    label: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 160),
+      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    ),
+  );
 }
 
 /// Live balance of a selected contact, so "how much do they owe" is
@@ -2686,7 +2689,7 @@ class ContactBalanceCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -2695,12 +2698,12 @@ class ContactBalanceCard extends StatelessWidget {
             balance,
             signed: true,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: FontSizes.caption,
               fontWeight: FontWeight.w700,
               color: balance > 0.5
-                  ? const Color(0xFFE11D48)
+                  ? SemanticColors.of(context).expense
                   : balance < -0.5
-                  ? const Color(0xFF2563EB)
+                  ? SemanticColors.of(context).info
                   : null,
             ),
           ),

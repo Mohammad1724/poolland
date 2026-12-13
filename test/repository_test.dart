@@ -354,8 +354,9 @@ void main() {
     final current = repo.customerById(vendor.id)!;
     final summary = repo.summary();
     expect(repo.balanceOf(current), -60000);
-    expect(summary.expense, 100000);
-    expect(summary.profit, -100000);
+    expect(summary.expense, 100000); // recorded obligation
+    expect(summary.expensePaid, 40000);
+    expect(summary.profit, -40000); // cash basis: only what was paid
     expect(summary.cashOut, 40000);
     expect(
       repo.transactions.any((t) => t.kind == TxnKind.payablePayment),

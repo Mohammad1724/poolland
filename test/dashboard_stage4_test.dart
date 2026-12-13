@@ -1,0 +1,130 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:poolland/core/jalali_utils.dart';
+import 'package:poolland/core/localization.dart';
+import 'package:poolland/data/models.dart';
+import 'package:poolland/data/repository.dart';
+import 'package:poolland/data/store.dart';
+import 'package:poolland/ui/dashboard_page.dart';
+import 'package:poolland/ui/design.dart';
+import 'package:poolland/ui/motion_kit.dart';
+import 'package:poolland/ui/theme.dart';
+
+/// Stage 4 dashboard declutter: one hero number (cash profit for the
+/// selected period), a compact income/expense row, no third repetition of
+/// the income figure, no duplicate chips, receivables/payables kept clear,
+/// and the personal/business scope switch preserved.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tmp;
+  late LocalStore store;
+  late AppRepository repo;
+
+  setUp(() async {
+    tmp = await Directory.systemTemp.createTemp('poolland_stage4');
+    store = await LocalStore.openAt(tmp.path);
+    repo = AppRepository(store: store);
+    await repo.loadDemoData();
+  });
+
+  tearDown(() async {
+    await store.close();
+    await tmp.delete(recursive: true);
+  });
+
+  Widget wrap(Widget child) {
+    AppLocalization.languageCode = 'en';
+    return ChangeNotifierProvider<AppRepository>.value(
+      value: repo,
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: const [Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.light(),
+        builder: (context, c) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: c ?? const SizedBox(),
+        ),
+        home: Scaffold(body: child),
+      ),
+    );
+  }
+
+  testWidgets('business: hero is cash profit at FontSizes.hero', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(DashboardPage(onNavigate: (_) {}, initialScope: TxnScope.business)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cash profit'), findsOneWidget);
+    expect(find.text('This month'), findsOneWidget);
+    // The old period-hardcoded labels are gone.
+    expect(find.text('Profit this month (cash)'), findsNothing);
+    expect(find.text('Received this month'), findsNothing);
+
+    final heroes = tester
+        .widgetList<OdometerMoney>(find.byType(OdometerMoney))
+        .where((w) => w.style?.fontSize == FontSizes.hero)
+        .toList();
+    expect(heroes, hasLength(1), reason: 'exactly one hero number');
+    final now = DateTime.now();
+    final expected = repo
+        .summary(
+          from: J.startOfMonth(now),
+          to: J.endOfMonth(now),
+          scope: TxnScope.business,
+        )
+        .profit;
+    expect(heroes.single.amount, expected);
+
+    // Compact income/expense row under the hero, once each.
+    expect(find.text('Income received'), findsOneWidget);
+    expect(find.text('Expenses paid'), findsOneWidget);
+
+    // Receivables/payables and cash balance stay clear.
+    expect(find.text('Business receivables'), findsOneWidget);
+    expect(find.text('Business payables'), findsOneWidget);
+    expect(find.text('Business cash balance (today)'), findsOneWidget);
+  });
+
+  testWidgets('period change keeps the hero label correct', (tester) async {
+    await tester.pumpWidget(
+      wrap(DashboardPage(onNavigate: (_) {}, initialScope: TxnScope.business)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('This month'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Today'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Cash profit'), findsOneWidget);
+    expect(find.text('Profit this month (cash)'), findsNothing);
+    expect(find.text('This month'), findsNothing);
+  });
+
+  testWidgets('personal: no duplicate Personal chip, scope switch intact', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
+    await tester.pumpAndSettle();
+
+    // Only the scope-switcher tab says Personal now.
+    expect(find.text('Personal'), findsOneWidget);
+    expect(find.text('Business'), findsOneWidget);
+    expect(find.text('Cash profit'), findsOneWidget);
+    expect(find.text('Business receivables'), findsNothing);
+  });
+}

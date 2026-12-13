@@ -16,6 +16,14 @@ class PdfService {
   static pw.Font? _regular;
   static pw.Font? _bold;
 
+  /// Format an amount for the PDF with its own currency's decimals.
+  static String formatMoney(
+    num value, {
+    required int decimals,
+    bool persian = false,
+  }) =>
+      Fmt.money(value, decimals: decimals, persian: persian, withSymbol: false);
+
   static Future<void> _loadFonts() async {
     if (_regular != null) return;
     final r = await rootBundle.load('assets/fonts/Vazirmatn-Regular.ttf');
@@ -214,10 +222,6 @@ class PdfService {
     final reportScope = scope ?? repo.scopeFilter;
     final includesBusinessBalances = reportScope != TxnScope.personal;
     final scopedTransactions = repo.scopeTxns(reportScope);
-    final symbol = AppLocalization.text(
-      s.base.symbol,
-      languageCode: languageCode,
-    );
 
     String tr(String source) =>
         AppLocalization.text(source, languageCode: languageCode);
@@ -295,13 +299,12 @@ class PdfService {
       scope: reportScope,
     ).toList()..sort((a, b) => b.date.compareTo(a.date));
 
-    String money(num v, {String? cur}) => Fmt.money(
+    // Decimals follow the amount's own currency: a 10.50 USD transaction
+    // must not print as 11 because the base currency has no decimals.
+    String money(num v, {String? cur}) => formatMoney(
       v,
-      symbol: cur == null
-          ? symbol
-          : AppLocalization.text(cur, languageCode: languageCode),
+      decimals: cur == null ? s.base.decimals : s.currency(cur).decimals,
       persian: persianDigits,
-      withSymbol: false,
     );
 
     final doc = pw.Document(
@@ -370,17 +373,34 @@ class PdfService {
                 color: const PdfColor.fromInt(0xFF16A34A),
               ),
               pdfBox(
-                label: 'Expenses',
-                value: money(summary.expense),
+                label: 'Expenses paid',
+                value: money(summary.expensePaid),
                 color: const PdfColor.fromInt(0xFFDC2626),
               ),
               pdfBox(
-                label: 'Net profit',
+                label: 'Net profit (cash)',
                 value: money(summary.profit),
                 color: summary.profit >= 0
                     ? const PdfColor.fromInt(0xFF16A34A)
                     : const PdfColor.fromInt(0xFFDC2626),
               ),
+            ],
+          ),
+          pw.SizedBox(height: 2),
+          pw.Row(
+            children: [
+              // Recorded (accrual) totals sit next to the cash-basis
+              // headline so receivables/payables are visible but never
+              // folded into profit.
+              pdfBox(
+                label: 'Sales recorded (incl. credit)',
+                value: money(summary.sales),
+              ),
+              pdfBox(
+                label: 'Expenses recorded (incl. credit)',
+                value: money(summary.expense),
+              ),
+              pdfBox(label: 'Cash refunds', value: money(summary.refunds)),
             ],
           ),
           pw.SizedBox(height: 2),
@@ -508,11 +528,16 @@ class PdfService {
                       t.customerId == null
                           ? '-'
                           : repo.customerName(t.customerId),
-                      money(t.amount),
+                      money(t.amount, cur: t.currency),
                       t.currency,
-                      t.kind.isProfitKind
-                          ? tr(t.credit ? 'Credit' : 'Cash')
-                          : '-',
+                      switch (t.kind) {
+                        TxnKind.income ||
+                        TxnKind.expense => tr(t.credit ? 'Credit' : 'Cash'),
+                        TxnKind.refund => tr(
+                          t.credit ? 'Debt cancellation' : 'Cash refund',
+                        ),
+                        TxnKind.receive || TxnKind.payablePayment => tr('Cash'),
+                      },
                     ],
                   )
                   .toList(),
@@ -535,10 +560,6 @@ class PdfService {
     final languageCode = s.languageCode;
     final persianDigits = s.persianDigits;
     final isPersian = languageCode == 'fa';
-    final symbol = AppLocalization.text(
-      s.base.symbol,
-      languageCode: languageCode,
-    );
     String tr(String source) =>
         AppLocalization.text(source, languageCode: languageCode);
     String trArgs(String source, Map<String, Object?> values) =>
@@ -589,13 +610,10 @@ class PdfService {
           ..sort((a, b) => a.date.compareTo(b.date));
     final balance = repo.balanceOf(customer);
 
-    String money(num v, {String? cur}) => Fmt.money(
+    String money(num v, {String? cur}) => formatMoney(
       v,
-      symbol: cur == null
-          ? symbol
-          : AppLocalization.text(cur, languageCode: languageCode),
+      decimals: cur == null ? s.base.decimals : s.currency(cur).decimals,
       persian: persianDigits,
-      withSymbol: false,
     );
 
     // Opening balance = initial balance plus all effects before the period.
@@ -617,9 +635,15 @@ class PdfService {
       } else {
         creditTotal += -effect;
       }
+      final description = t.note.isEmpty ? tr(_kindLabel(t.kind)) : t.note;
       rows.add([
         J.d(t.date, persian: persianDigits),
-        t.note.isEmpty ? tr(_kindLabel(t.kind)) : t.note,
+        // Cash sales and cash refunds do not move the balance, so both
+        // amount columns are '-'; without the amount in the description
+        // the row would not say how much money changed hands.
+        effect == 0
+            ? '$description (${money(t.amount, cur: t.currency)} ${t.currency})'
+            : description,
         effect > 0 ? money(effect) : '-',
         effect < 0 ? money(-effect) : '-',
         money(running),

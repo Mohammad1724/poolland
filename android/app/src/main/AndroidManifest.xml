@@ -20,10 +20,20 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
 
+    <!--
+        allowBackup=false + dataExtractionRules: the unencrypted ledger
+        must not be copied to Google cloud backup or a new phone by
+        device transfer. The explicit in-app backup file is the only
+        way data leaves the device. fullBackupContent=false covers
+        Android 11 and below.
+    -->
     <application
         android:label="Poolland"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

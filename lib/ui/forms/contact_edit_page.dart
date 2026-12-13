@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../core/format_utils.dart';
@@ -107,10 +110,7 @@ class _ContactEditPageState extends State<ContactEditPage> {
     // One message, one wording: the strings are localization keys and the
     // helper translates them once (this used to translate them here *and*
     // inside the helper).
-    showMessengerSnack(
-      messenger,
-      isEdit ? 'Changes saved' : 'Customer added',
-    );
+    showMessengerSnack(messenger, isEdit ? 'Changes saved' : 'Customer added');
   }
 
   @override
@@ -197,7 +197,7 @@ class _ContactEditPageState extends State<ContactEditPage> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  SegmentedButton<bool>(
+                  AppSegmented<bool>(
                     showSelectedIcon: false,
                     segments: [
                       ButtonSegment(value: true, label: Text('Debtor'.tr)),
@@ -215,9 +215,9 @@ class _ContactEditPageState extends State<ContactEditPage> {
                   'Enter any existing balance here (for example, an old customer who owes 500,000).'
                       .tr,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: FontSizes.caption,
                     color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.55),
+                        .withValues(alpha: 0.65),
                   ),
                 ),
               ),
@@ -242,9 +242,9 @@ class _ContactEditPageState extends State<ContactEditPage> {
                   'Enter this customer’s last four card digits or full card number here, and incoming payments in bank SMS messages can be matched automatically.'
                       .tr,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: FontSizes.caption,
                     color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.55),
+                        .withValues(alpha: 0.65),
                   ),
                 ),
               ),
@@ -254,10 +254,13 @@ class _ContactEditPageState extends State<ContactEditPage> {
                   contentPadding: EdgeInsets.zero,
                   value: _archived,
                   onChanged: (v) => setState(() => _archived = v),
-                  title: Text('Archived'.tr, style: TextStyle(fontSize: 13.5)),
+                  title: Text(
+                    'Archived'.tr,
+                    style: TextStyle(fontSize: FontSizes.body),
+                  ),
                   subtitle: Text(
                     'Hidden from the main list'.tr,
-                    style: TextStyle(fontSize: 11.5),
+                    style: TextStyle(fontSize: FontSizes.caption),
                   ),
                 ),
             ],

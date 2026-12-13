@@ -14,8 +14,14 @@ class Money {
 
   static bool persianDigits = false;
 
+  /// The configured base currency. Summary amounts are already converted
+  /// to base, so displays that pass no currency must use this — not a
+  /// hardcoded IRT, which mislabelled every total after a base change.
+  static String baseCurrency = 'IRT';
+
   static void sync(AppSettings settings) {
     _map = {for (final c in settings.currencies) c.code: c};
+    baseCurrency = settings.baseCurrency;
     persianDigits = settings.persianDigits;
     // Dates, clocks, and percentages follow the same preference as money.
     Fmt.persianDigits = settings.persianDigits;
@@ -36,26 +42,30 @@ class Money {
 
   static bool get isPersian => persianDigits;
 
-  /// Format an amount; [withSymbol] can be used to omit the currency symbol.
+  /// Format an amount; [withSymbol] can be used to omit the currency
+  /// symbol. Without [currency] the amount is read as base currency.
   static String text(
     num amount, {
-    String currency = 'IRT',
+    String? currency,
     bool withSymbol = true,
     bool signed = false,
     bool compact = false,
     bool? persian,
-  }) => compact
-      ? Fmt.compactMoney(
-          amount,
-          symbol: withSymbol ? symbol(currency) : '',
-          persian: persian ?? persianDigits,
-        )
-      : Fmt.money(
-          amount,
-          symbol: symbol(currency),
-          decimals: decimals(currency),
-          persian: persian ?? persianDigits,
-          withSymbol: withSymbol,
-          sign: signed,
-        );
+  }) {
+    final cur = currency ?? baseCurrency;
+    return compact
+        ? Fmt.compactMoney(
+            amount,
+            symbol: withSymbol ? symbol(cur) : '',
+            persian: persian ?? persianDigits,
+          )
+        : Fmt.money(
+            amount,
+            symbol: symbol(cur),
+            decimals: decimals(cur),
+            persian: persian ?? persianDigits,
+            withSymbol: withSymbol,
+            sign: signed,
+          );
+  }
 }

@@ -130,9 +130,7 @@ Future<T?> showLedgerSheet<T>(
   return showGeneralDialog<T>(
     context: context,
     barrierDismissible: isDismissible,
-    barrierLabel: MaterialLocalizations.of(
-      context,
-    ).modalBarrierDismissLabel,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
     barrierColor: Colors.black54,
     transitionDuration: const Duration(milliseconds: 220),
     routeSettings: const RouteSettings(name: 'ledger-sheet'),
@@ -261,7 +259,7 @@ class OdometerMoney extends StatefulWidget {
   const OdometerMoney(
     this.amount, {
     super.key,
-    this.currency = 'IRT',
+    this.currency,
     this.style,
     this.signed = false,
     this.withSymbol = true,
@@ -272,7 +270,7 @@ class OdometerMoney extends StatefulWidget {
   });
 
   final double amount;
-  final String currency;
+  final String? currency;
   final TextStyle? style;
   final bool signed;
   final bool withSymbol;
@@ -306,8 +304,7 @@ class _OdometerMoneyState extends State<OdometerMoney>
   }
 
   double get _current =>
-      _from +
-      (widget.amount - _from) * Curves.easeOutCubic.transform(_c.value);
+      _from + (widget.amount - _from) * Curves.easeOutCubic.transform(_c.value);
 
   @override
   void dispose() {
@@ -318,9 +315,7 @@ class _OdometerMoneyState extends State<OdometerMoney>
   @override
   Widget build(BuildContext context) {
     final reduced = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    final value = (!Motion.motionEnabled || reduced)
-        ? widget.amount
-        : _current;
+    final value = (!Motion.motionEnabled || reduced) ? widget.amount : _current;
     return MoneyText(
       value,
       currency: widget.currency,
@@ -344,7 +339,7 @@ void paintCoin(Canvas canvas, Offset center, double radius, double rotation) {
   final body = Paint()
     ..shader = RadialGradient(
       center: const Alignment(-0.35, -0.4),
-      colors: const [Color(0xFFFFE9A8), Color(0xFFF2C14E), Color(0xFFD99B23)],
+      colors: IllustrationColors.coinGradient,
       stops: const [0.0, 0.55, 1.0],
     ).createShader(Rect.fromCircle(center: Offset.zero, radius: radius));
   canvas.drawCircle(Offset.zero, radius, body);
@@ -354,7 +349,7 @@ void paintCoin(Canvas canvas, Offset center, double radius, double rotation) {
     Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4
-      ..color = const Color(0xFF9A6B12),
+      ..color = IllustrationColors.coinEdge,
   );
   canvas.drawCircle(
     Offset.zero,
@@ -362,7 +357,7 @@ void paintCoin(Canvas canvas, Offset center, double radius, double rotation) {
     Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.1
-      ..color = const Color(0xFFB9821A).withValues(alpha: 0.9),
+      ..color = IllustrationColors.coinRing.withValues(alpha: 0.9),
   );
   // A small four-point sparkle stands in for the mint mark.
   final mark = Path();
@@ -374,7 +369,7 @@ void paintCoin(Canvas canvas, Offset center, double radius, double rotation) {
   mark.quadraticBezierTo(0, 0, 0, -r);
   canvas.drawPath(
     mark,
-    Paint()..color = const Color(0xFF8A5E10).withValues(alpha: 0.85),
+    Paint()..color = IllustrationColors.coinMark.withValues(alpha: 0.85),
   );
   canvas.restore();
 }
@@ -437,14 +432,15 @@ class _CelebrationLayer extends StatefulWidget {
 
 class _CelebrationLayerState extends State<_CelebrationLayer>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1250),
-  )
-    ..addListener(() {
-      if (_c.isCompleted) widget.onDone();
-    })
-    ..forward();
+  late final AnimationController _c =
+      AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 1250),
+        )
+        ..addListener(() {
+          if (_c.isCompleted) widget.onDone();
+        })
+        ..forward();
 
   @override
   void dispose() {
@@ -519,9 +515,7 @@ class _CelebrationPainter extends CustomPainter {
     if (t >= 0.46) {
       final s = ((t - 0.46) / 0.22).clamp(0.0, 1.0);
       final scale = 1.45 - 0.45 * Curves.easeOutBack.transform(s);
-      final fade = t < 0.84
-          ? 1.0
-          : (1 - ((t - 0.84) / 0.16).clamp(0.0, 1.0));
+      final fade = t < 0.84 ? 1.0 : (1 - ((t - 0.84) / 0.16).clamp(0.0, 1.0));
       final alpha = (0.9 * fade).clamp(0.0, 1.0);
       canvas.save();
       canvas.translate(end.dx, end.dy);
@@ -620,21 +614,25 @@ class _BreathingGradientState extends State<BreathingGradient>
           Positioned.fill(
             child: IgnorePointer(
               child: RepaintBoundary(
-              child: AnimatedBuilder(
-                animation: _c,
-                builder: (context, _) => DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        for (var i = 0; i < widget.base.length; i++)
-                          Color.lerp(widget.base[i], widget.variant[i], _c.value)!,
-                      ],
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (context, _) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          for (var i = 0; i < widget.base.length; i++)
+                            Color.lerp(
+                              widget.base[i],
+                              widget.variant[i],
+                              _c.value,
+                            )!,
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
               ),
             ),
           ),
@@ -757,11 +755,7 @@ class _ShimmerPainter extends CustomPainter {
 /// Pull-to-refresh with the app's coin: dragging down rotates the coin like
 /// it is being rolled on its edge; while refreshing it spins on its own.
 class CoinRefresh extends StatefulWidget {
-  const CoinRefresh({
-    super.key,
-    required this.onRefresh,
-    required this.child,
-  });
+  const CoinRefresh({super.key, required this.onRefresh, required this.child});
 
   final Future<void> Function() onRefresh;
   final Widget child;
@@ -817,17 +811,15 @@ class _CoinRefreshState extends State<CoinRefresh>
       _pull = _threshold;
     });
     if (Motion.ambientOn(context)) _spin.repeat();
-    widget
-        .onRefresh()
-        .whenComplete(() {
-          if (!mounted) return;
-          _spin.stop();
-          _spin.value = 0;
-          setState(() {
-            _refreshing = false;
-            _pull = 0;
-          });
-        });
+    widget.onRefresh().whenComplete(() {
+      if (!mounted) return;
+      _spin.stop();
+      _spin.value = 0;
+      setState(() {
+        _refreshing = false;
+        _pull = 0;
+      });
+    });
   }
 
   @override
@@ -925,10 +917,9 @@ class _SheetDismissScope extends InheritedWidget {
 
   final _SheetDismissState controller;
 
-  static _SheetDismissState? maybeOf(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<_SheetDismissScope>()
-          ?.controller;
+  static _SheetDismissState? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_SheetDismissScope>()
+      ?.controller;
 
   @override
   bool updateShouldNotify(_SheetDismissScope old) =>
@@ -1097,8 +1088,7 @@ class _SheetDismissState extends State<_SheetDismiss>
     _closing = true;
     Haptics.tap();
     final route = ModalRoute.of(context);
-    if (route != null &&
-        route.popDisposition == RoutePopDisposition.doNotPop) {
+    if (route != null && route.popDisposition == RoutePopDisposition.doNotPop) {
       // A `PopScope` inside the sheet refused the close. Mirroring what
       // `Navigator.maybePop` does in that case keeps the vetoing widget
       // informed, and the sheet goes back instead of staying translated.
@@ -1249,9 +1239,16 @@ class _AmbientAuroraState extends State<AmbientAurora>
   );
 
   @override
-  void initState() {
-    super.initState();
-    if (Motion.motionEnabled) _c.repeat();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Ambient loop: reduced motion freezes the aurora on a pleasant frame
+    // instead of drifting forever behind the content.
+    if (Motion.ambientOn(context)) {
+      if (!_c.isAnimating) _c.repeat();
+    } else {
+      _c.stop();
+      _c.value = 0.31;
+    }
   }
 
   @override
@@ -1261,11 +1258,14 @@ class _AmbientAuroraState extends State<AmbientAurora>
   }
 
   /// color, angular speed, peak alpha.
-  static const List<(Color, double, double)> _blobs = [
-    (Color(0xFF0F766E), 0.9, 0.16),
-    (Color(0xFF16A34A), 0.7, 0.13),
-    (Color(0xFFD97706), 1.15, 0.10),
-  ];
+  List<(Color, double, double)> _blobs(BuildContext context) {
+    final c = SemanticColors.of(context);
+    return [
+      (c.receivable, 0.9, 0.16),
+      (c.revenue, 0.7, 0.13),
+      (c.warning, 1.15, 0.10),
+    ];
+  }
 
   /// x, y in Alignment units and a phase for each spark.
   static const List<(double, double, double)> _sparks = [
@@ -1287,7 +1287,7 @@ class _AmbientAuroraState extends State<AmbientAurora>
               final t = _c.value * 2 * math.pi;
               return Stack(
                 children: [
-                  for (var i = 0; i < _blobs.length; i++) _blob(i, t),
+                  for (var i = 0; i < 3; i++) _blob(context, i, t),
                   for (var i = 0; i < _sparks.length; i++) _spark(i, t),
                 ],
               );
@@ -1298,8 +1298,8 @@ class _AmbientAuroraState extends State<AmbientAurora>
     );
   }
 
-  Widget _blob(int i, double t) {
-    final (color, speed, alpha) = _blobs[i];
+  Widget _blob(BuildContext context, int i, double t) {
+    final (color, speed, alpha) = _blobs(context)[i];
     final size = 150.0 + i * 46;
     // Two sines per axis keep the path organic without any physics sim.
     final x = math.sin(t * speed + i * 2.1) * 0.72;
@@ -1334,7 +1334,9 @@ class _AmbientAuroraState extends State<AmbientAurora>
           child: Icon(
             Icons.star_rounded,
             size: 6.0 + (i % 2) * 3,
-            color: i.isEven ? const Color(0xFF0F766E) : const Color(0xFFD97706),
+            color: i.isEven
+                ? SemanticColors.of(context).receivable
+                : SemanticColors.of(context).warning,
           ),
         ),
       ),
@@ -1414,7 +1416,8 @@ class _SheetPullDismissState extends State<_SheetPullDismiss> {
     if (n is ScrollUpdateNotification) {
       final delta = n.scrollDelta ?? 0;
       if (delta == 0) return false;
-      if (n.metrics.outOfRange && n.metrics.pixels < n.metrics.minScrollExtent) {
+      if (n.metrics.outOfRange &&
+          n.metrics.pixels < n.metrics.minScrollExtent) {
         // Bouncing physics: the offset itself travelled past the top, so the
         // movement arrives as a negative delta rather than as an overscroll.
         sheet.addPull(-delta);

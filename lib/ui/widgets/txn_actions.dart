@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../design.dart';
+
 import '../../core/haptics.dart';
 import '../../core/localization.dart';
 import '../../data/models.dart';
@@ -11,7 +13,7 @@ import 'widgets.dart';
 /// edit, duplicate, and delete (behind a confirmation).
 ///
 /// Shared by the customer statement, the dashboard "recent" list and the
-/// personal page so a row behaves identically everywhere.
+/// transactions list so a row behaves identically everywhere.
 List<SwipeAction> txnSwipeActions(
   BuildContext context,
   Txn txn,
@@ -25,16 +27,14 @@ List<SwipeAction> txnSwipeActions(
       onTap: () {
         Navigator.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => TransactionEditPage(existing: txn),
-          ),
+          MaterialPageRoute(builder: (_) => TransactionEditPage(existing: txn)),
         );
       },
     ),
     SwipeAction(
       icon: Icons.copy_all_rounded,
       label: 'Duplicate',
-      color: const Color(0xFF2563EB),
+      color: SemanticColors.of(context).info,
       onTap: () {
         Navigator.push(
           context,
@@ -47,7 +47,7 @@ List<SwipeAction> txnSwipeActions(
     SwipeAction(
       icon: Icons.delete_outline_rounded,
       label: 'Delete',
-      color: const Color(0xFFE11D48),
+      color: SemanticColors.of(context).expense,
       onTap: () async {
         Haptics.tap();
         final ok = await confirmDialog(

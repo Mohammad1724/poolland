@@ -1,3 +1,5 @@
+import 'format_utils.dart';
+
 /// Lightweight in-app English/Persian strings for the Android UI.
 /// Stored data (customer names, notes, user-defined labels) is never translated.
 class AppLocalization {
@@ -94,7 +96,7 @@ class AppLocalization {
     'Previous month': 'ماه قبل',
     'Next year': 'سال بعد',
     'Previous year': 'سال قبل',
-    'Hello 👋': 'سلام 👋',
+    'Hello': 'سلام',
     'What would you like to do?': 'چه کاری می‌خواهید انجام دهید؟',
     'active subscriptions': 'اشتراک فعال',
     'Profit this month': 'سود این ماه',
@@ -123,7 +125,7 @@ class AppLocalization {
     'Creditor': 'بستانکار',
     'debtors': 'بدهکار',
     'creditors': 'بستانکار',
-    'All accounts are settled ✅': 'همهٔ حساب‌ها تسویه شده‌اند ✅',
+    'All accounts are settled': 'همهٔ حساب‌ها تسویه شده‌اند',
     'By currency': 'به تفکیک ارز',
     'Balance': 'مانده',
     'Opening balance': 'ماندهٔ اول دوره',
@@ -510,6 +512,29 @@ class AppLocalization {
     'Auto-matched': 'تطبیق خودکار',
     'All accounts': 'همهٔ حساب‌ها',
     'Net profit': 'سود خالص',
+    'Net profit (cash)': 'سود خالص (نقدی)',
+    'Profit this month (cash)': 'سود این ماه (نقدی)',
+    'Cash profit': 'سود نقدی',
+    'Monthly net (cash)': 'خالص ماهانه (نقدی)',
+    'Expenses paid': 'هزینه‌های پرداخت‌شده',
+    'Income by category': 'درآمد به تفکیک دسته‌بندی',
+    'Recorded expenses': 'هزینه‌های ثبت‌شده',
+    'Sales recorded (incl. credit)': 'فروش ثبت‌شده (با نسیه)',
+    'Expenses recorded (incl. credit)': 'هزینه‌های ثبت‌شده (با نسیه)',
+    'Cash refunds': 'بازپرداخت نقدی',
+    'Cash refund': 'بازپرداخت نقدی',
+    'Debt cancellation': 'لغو بدهی',
+    'Business cash balance (today)': 'موجودی نقد کسب‌وکار (امروز)',
+    'Excludes future-dated net cash: {amount}':
+        'بدون جریان نقد آینده: {amount}',
+    'Future-dated net cash (not included)':
+        'جریان نقد آینده (حساب نشده)',
+    'Net cash (this period)': 'خالص نقد (این دوره)',
+    'Paid more than the price; the extra stays as customer credit: {amount}':
+        'بیشتر از قیمت پرداخت شده؛ اضافه به‌صورت بستانکاری مشتری می‌ماند: {amount}',
+    'No cash moves; this amount is deducted from the customer\'s debt.':
+        'پولی جابه‌جا نمی‌شود؛ این مبلغ از بدهی مشتری کم می‌شود.',
+    'Cash is handed back to the customer.': 'پول نقد به مشتری برگردانده می‌شود.',
     'Summary': 'خلاصه',
     'transactions awaiting review': 'تراکنش در انتظار بررسی',
     'All data stays on this device': 'همهٔ داده‌ها روی همین دستگاه می‌مانند',
@@ -609,6 +634,24 @@ class AppLocalization {
     '{currency} exchange rate in Toman': 'نرخ تبدیل {currency} به تومان',
     'Remove {currency}? Existing transactions will not be deleted.':
         'ارز {currency} حذف شود؟ تراکنش‌های قبلی حذف نخواهند شد.',
+    'This currency is in use and cannot be removed.':
+        'این ارز در حال استفاده است و قابل حذف نیست.',
+    'Backup format': 'قالب فایل پشتیبان',
+    'Plain JSON': 'JSON ساده',
+    'Encrypted': 'رمزنگاری‌شده',
+    'An encrypted backup can only be restored with its passphrase. Keep the passphrase somewhere safe — it cannot be recovered.':
+        'پشتیبان رمزنگاری‌شده فقط با گذرواژه‌اش بازیابی می‌شود. گذرواژه را جای امنی نگه دارید؛ قابل بازیابی نیست.',
+    'Backup passphrase': 'گذرواژهٔ پشتیبان',
+    'Enter the backup passphrase': 'گذرواژهٔ پشتیبان را وارد کنید',
+    'Choose a passphrase (at least 8 characters)':
+        'یک گذرواژه انتخاب کنید (دست‌کم ۸ نویسه)',
+    'Repeat the passphrase': 'گذرواژه را دوباره وارد کنید',
+    'Passphrases do not match': 'گذرواژه‌ها یکسان نیستند',
+    'Passphrase is too short': 'گذرواژه خیلی کوتاه است',
+    'Wrong passphrase or damaged encrypted backup.':
+        'گذرواژه نادرست است یا فایل پشتیبان رمزنگاری‌شده آسیب دیده است.',
+    'Too many wrong PINs. Try again in {seconds} seconds.':
+        'تلاش‌های ناموفق زیاد شد. {seconds} ثانیه دیگر دوباره تلاش کنید.',
     'Delete category “{name}”? Its transactions will become uncategorized.':
         'دسته‌بندی «{name}» حذف شود؟ تراکنش‌های آن بدون دسته‌بندی می‌شوند.',
     '{label} • {amount} recorded': '{label} • مبلغ {amount} ثبت شد',
@@ -898,7 +941,8 @@ class AppLocalization {
     'For a quick app demo (current data will be erased)':
         'برای دمو سریع برنامه (دادهٔ فعلی پاک می‌شود)',
     'Reset the app (cannot be undone)': 'بازنشانی برنامه (قابل بازگشت نیست)',
-    'Income {income} • Expense {expense}': 'درآمد {income} • هزینه {expense}',
+    'Income received {income} • Expenses paid {expense}':
+        'درآمد دریافت‌شده {income} • هزینهٔ پرداخت‌شده {expense}',
     'Payment for {plan}': 'پرداخت برای {plan}',
     'Renewal: {plan}': 'تمدید: {plan}',
     'Sale: {plan}': 'فروش: {plan}',
@@ -943,6 +987,13 @@ class AppLocalization {
     'Back to today': 'بازگشت به امروز',
     'Income and expense report': 'گزارش هزینه و درآمد',
     'Income and expense chart': 'نمودار درآمد و هزینه',
+    'Income and expense chart. Total income {income}, total expense {expense} over {count} periods.':
+        'نمودار درآمد و هزینه. مجموع درآمد {income} و مجموع هزینه {expense} در {count} دوره.',
+    'Category chart. Total {total}. Largest category {category} with {share}.':
+        'نمودار دسته‌بندی. مجموع {total}. بزرگ‌ترین دسته {category} با سهم {share}.',
+    'No data in this period': 'در این دوره داده‌ای نیست',
+    'No transactions in this period. Record one or choose another period.':
+        'در این دوره تراکنشی نیست. یک تراکنش ثبت کنید یا دورهٔ دیگری را انتخاب کنید.',
     'Category income and expense report': 'گزارش هزینه و درآمد هر دسته‌بندی',
     'Expense categories': 'دسته‌بندی‌های هزینه',
     'Income categories': 'دسته‌بندی‌های درآمد',
@@ -1017,8 +1068,8 @@ class AppLocalization {
     'Subscription deleted': 'اشتراک حذف شد',
     'Delete this subscription? Recorded transactions will stay in the ledger.':
         'این اشتراک حذف شود؟ تراکنش‌های ثبت‌شده در دفتر باقی می‌مانند.',
-    'Hello {name} 👋\nSubscription: {plan}\nExpiry date: {date} ({status})\nRenewal amount: {amount}':
-        'سلام {name} عزیز 👋\nاشتراک: {plan}\nتاریخ انقضا: {date} ({status})\nمبلغ تمدید: {amount}',
+    'Hello {name}\nSubscription: {plan}\nExpiry date: {date} ({status})\nRenewal amount: {amount}':
+        'سلام {name} عزیز\nاشتراک: {plan}\nتاریخ انقضا: {date} ({status})\nمبلغ تمدید: {amount}',
     'Previous balance due: {debt}': 'مانده بدهی قبلی: {debt}',
     'Archived customers': 'مشتریان بایگانی‌شده',
     '{count} archived customers': '{count} مشتری بایگانی‌شده',
@@ -1107,11 +1158,23 @@ class AppLocalization {
   }) {
     var result = text(source, languageCode: languageCode);
     for (final entry in values.entries) {
-      result = result.replaceAll('{${entry.key}}', '${entry.value}');
+      result = result.replaceAll('{${entry.key}}', _arg(entry.value));
     }
     return result;
   }
 }
+
+/// A numeric argument is a counter (days left, pending SMS, rank, ...), so
+/// it follows the Persian-digits preference like every other number the app
+/// shows instead of leaking Latin digits into a Persian sentence. Strings
+/// pass through untouched: they are already formatted amounts, dates, or
+/// user data. (Circular import with format_utils is deliberate and safe:
+/// neither side touches the other at initialization time.)
+String _arg(Object? value) => switch (value) {
+  final int v => Fmt.number(v),
+  final double v => Fmt.number(v, decimals: v == v.roundToDouble() ? 0 : 2),
+  _ => '$value',
+};
 
 extension LocalizedString on String {
   String get tr => AppLocalization.text(this);

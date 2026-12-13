@@ -7,8 +7,8 @@ import '../../core/jalali_utils.dart';
 import '../../core/money.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../../data/store.dart';
 import '../design.dart';
-import '../theme.dart';
 import '../widgets/widgets.dart';
 import '../motion_kit.dart';
 import 'contact_edit_page.dart';
@@ -54,6 +54,11 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
   bool _manualEnd = false;
   bool _autoRenew = false;
   String? _categoryId;
+  bool _saving = false;
+
+  /// One operation id per form instance: a double-tap or a retry after
+  /// a failed write reuses it, so the repository records one sale.
+  final String _operationId = LocalStore.newId();
 
   bool get isRenew => widget.renewFrom != null;
   bool get isEdit => widget.existing != null;
@@ -196,6 +201,16 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await _saveOnce();
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveOnce() async {
     final repo = context.read<AppRepository>();
     if (_contact == null) {
       showSnack(context, 'Select a customer first.', error: true);
@@ -247,6 +262,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       autoRenew: _autoRenew,
       note: _note.text.trim(),
       categoryId: _categoryId,
+      operationId: _operationId,
     );
     if (!mounted) return;
     MoneyCelebration.recorded(context);
@@ -409,7 +425,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                         Text(
                           'Duration:'.tr,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -432,7 +448,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                             child: Text(
                               '$_durationValue ${(_unitIsMonth ? 'month' : 'day').tr}',
                               style: const TextStyle(
-                                fontSize: 14,
+                                fontSize: FontSizes.body,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -444,9 +460,10 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                         // absurd dates while still allowing every realistic
                         // plan length.
                         IconButton.outlined(
-                          onPressed: (_unitIsMonth
-                                      ? _durationValue >= 60
-                                      : _durationValue >= 1825)
+                          onPressed:
+                              (_unitIsMonth
+                                  ? _durationValue >= 60
+                                  : _durationValue >= 1825)
                               ? null
                               : () => setState(() {
                                   _durationValue++;
@@ -461,7 +478,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                       ],
                     ),
                     const SizedBox(height: 6),
-                    SegmentedButton<bool>(
+                    AppSegmented<bool>(
                       segments: [
                         ButtonSegment(value: true, label: Text('month'.tr)),
                         ButtonSegment(value: false, label: Text('day'.tr)),
@@ -500,8 +517,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                     final received = parseAmount(_received.text);
                     final isCashFull =
                         price > 0 && (received - price).abs() < 1;
-                    final isCredit =
-                        price > 0 && received <= 0;
+                    final isCredit = price > 0 && received <= 0;
                     final halfPrice = (price / 2).roundToDouble();
                     final isHalf =
                         price > 0 &&
@@ -518,7 +534,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                             label: 'Cash (paid in full)'.tr,
                             icon: Icons.payments_outlined,
                             selected: isCashFull,
-                            accent: AppTheme.revenue,
+                            accent: SemanticColors.of(context).revenue,
                             onTap: () {
                               Haptics.selection();
                               if (price > 0) {
@@ -534,7 +550,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                             label: 'Credit (debt)'.tr,
                             icon: Icons.schedule_rounded,
                             selected: isCredit,
-                            accent: const Color(0xFFF59E0B),
+                            accent: SemanticColors.of(context).warning,
                             onTap: () {
                               Haptics.selection();
                               _received.text = '0';
@@ -607,8 +623,8 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                                 : Icons.info_outline_rounded,
                             size: 15,
                             color: remaining <= 0
-                                ? const Color(0xFF16A34A)
-                                : const Color(0xFFF59E0B),
+                                ? SemanticColors.of(context).revenue
+                                : SemanticColors.of(context).warning,
                           ),
                           const SizedBox(width: 6),
                           Expanded(
@@ -623,10 +639,10 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                                           ),
                                         }),
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: FontSizes.caption,
                                 color: remaining <= 0
-                                    ? const Color(0xFF16A34A)
-                                    : const Color(0xFFB45309),
+                                    ? SemanticColors.of(context).revenue
+                                    : SemanticColors.of(context).warning,
                               ),
                             ),
                           ),
@@ -666,10 +682,13 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                 contentPadding: EdgeInsets.zero,
                 value: _autoRenew,
                 onChanged: (v) => setState(() => _autoRenew = v),
-                title: Text('Auto-renew'.tr, style: TextStyle(fontSize: 13.5)),
+                title: Text(
+                  'Auto-renew'.tr,
+                  style: TextStyle(fontSize: FontSizes.body),
+                ),
                 subtitle: Text(
                   'Reminder only'.tr,
-                  style: TextStyle(fontSize: 11.5),
+                  style: TextStyle(fontSize: FontSizes.caption),
                 ),
               ),
             ],
@@ -698,51 +717,12 @@ class _SalePayQuickChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return InkWell(
-      key: chipKey,
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected
-              ? accent.withValues(alpha: 0.14)
-              : scheme.onSurface.withValues(alpha: 0.04),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: selected
-                ? accent.withValues(alpha: 0.55)
-                : scheme.onSurface.withValues(alpha: 0.12),
-            width: selected ? 1.3 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: selected
-                  ? accent
-                  : scheme.onSurface.withValues(alpha: 0.65),
-            ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                color: selected
-                    ? accent
-                    : scheme.onSurface.withValues(alpha: 0.80),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => AppChip(
+    key: chipKey,
+    label: Text(label),
+    icon: icon,
+    selected: selected,
+    accent: accent,
+    onTap: onTap,
+  );
 }

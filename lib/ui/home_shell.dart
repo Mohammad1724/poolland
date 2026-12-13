@@ -389,7 +389,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     child: Text(
                       'What would you like to do?'.tr,
                       style: const TextStyle(
-                        fontSize: 15,
+                        fontSize: FontSizes.title,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -400,7 +400,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     child: Text(
                       'VPN business'.tr,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: FontSizes.caption,
                         fontWeight: FontWeight.w700,
                         color: Theme.of(ctx).colorScheme.primary,
                       ),
@@ -443,7 +443,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     child: Text(
                       'Personal'.tr,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: FontSizes.caption,
                         fontWeight: FontWeight.w700,
                         color: Theme.of(ctx).colorScheme.primary,
                       ),
@@ -545,82 +545,82 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   // ---------------- FAB speed dial ----------------
 
   List<_DialItem> _dialItemsFor() => switch (_index) {
-    1 => const [
+    1 => [
       _DialItem(
         'new_customer',
         Icons.person_add_alt_1_rounded,
         'New customer',
-        Color(0xFF2563EB),
+        SemanticColors.of(context).info,
       ),
       _DialItem(
         'receive',
         Icons.call_received_rounded,
         'Receive from customer',
-        Color(0xFF0F766E),
+        SemanticColors.of(context).receivable,
       ),
       _DialItem(
         'expense',
         Icons.trending_down_rounded,
         'Record expense',
-        Color(0xFFE11D48),
+        SemanticColors.of(context).expense,
       ),
     ],
-    2 => const [
+    2 => [
       _DialItem(
         'sale_sub',
         Icons.vpn_key_rounded,
         'Sell a subscription',
-        Color(0xFF7C3AED),
+        SemanticColors.of(context).cash,
       ),
       _DialItem(
         'receive',
         Icons.call_received_rounded,
         'Receive from customer',
-        Color(0xFF0F766E),
+        SemanticColors.of(context).receivable,
       ),
       _DialItem(
         'expense',
         Icons.trending_down_rounded,
         'Record expense',
-        Color(0xFFE11D48),
+        SemanticColors.of(context).expense,
       ),
     ],
-    _ => const [
+    _ => [
       _DialItem(
         'p_expense',
         Icons.person_outline_rounded,
         'Personal expense',
-        Color(0xFFE11D48),
+        SemanticColors.of(context).expense,
       ),
       _DialItem(
         'p_income',
         Icons.savings_outlined,
         'Personal income',
-        Color(0xFF16A34A),
+        SemanticColors.of(context).revenue,
       ),
       _DialItem(
         'income',
         Icons.trending_up_rounded,
         'Record income (no subscription)',
-        Color(0xFF16A34A),
+        SemanticColors.of(context).revenue,
       ),
       _DialItem(
         'receive',
         Icons.call_received_rounded,
         'Receive from customer',
-        Color(0xFF0F766E),
+        SemanticColors.of(context).receivable,
       ),
       _DialItem(
         'expense',
         Icons.trending_down_rounded,
         'Record expense',
-        Color(0xFFE11D48),
+        SemanticColors.of(context).expense,
       ),
       _DialItem(
         'sale_sub',
         Icons.vpn_key_rounded,
         'Sell a subscription',
-        Color(0xFF7C3AED),
+        SemanticColors.of(context).cash,
       ),
     ],
   };
@@ -804,51 +804,53 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           onNotification: _handleScroll,
           child: isWide
               ? Row(
-                children: [
-                  NavigationRail(
-                    selectedIndex: _index,
-                    onDestinationSelected: _goTo,
-                    labelType: isExtended ? null : NavigationRailLabelType.all,
-                    extended: isExtended,
-                    destinations: [
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.dashboard_outlined),
-                        selectedIcon: const Icon(Icons.dashboard_rounded),
-                        label: Text('Dashboard'.tr),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.people_outline_rounded),
-                        selectedIcon: const Icon(Icons.people_rounded),
-                        label: Text('Customers'.tr),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.vpn_key_outlined),
-                        selectedIcon: const Icon(Icons.vpn_key_rounded),
-                        label: Text('Subscriptions'.tr),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.receipt_long_outlined),
-                        selectedIcon: const Icon(Icons.receipt_long_rounded),
-                        label: Text('Transactions'.tr),
-                      ),
-                      NavigationRailDestination(
-                        icon: const Icon(Icons.insights_outlined),
-                        selectedIcon: const Icon(Icons.insights_rounded),
-                        label: Text('Reports'.tr),
-                      ),
-                    ],
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1180),
-                        child: content,
+                  children: [
+                    NavigationRail(
+                      selectedIndex: _index,
+                      onDestinationSelected: _goTo,
+                      labelType: isExtended
+                          ? null
+                          : NavigationRailLabelType.all,
+                      extended: isExtended,
+                      destinations: [
+                        NavigationRailDestination(
+                          icon: const Icon(Icons.dashboard_outlined),
+                          selectedIcon: const Icon(Icons.dashboard_rounded),
+                          label: Text('Dashboard'.tr),
+                        ),
+                        NavigationRailDestination(
+                          icon: const Icon(Icons.people_outline_rounded),
+                          selectedIcon: const Icon(Icons.people_rounded),
+                          label: Text('Customers'.tr),
+                        ),
+                        NavigationRailDestination(
+                          icon: const Icon(Icons.vpn_key_outlined),
+                          selectedIcon: const Icon(Icons.vpn_key_rounded),
+                          label: Text('Subscriptions'.tr),
+                        ),
+                        NavigationRailDestination(
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          selectedIcon: const Icon(Icons.receipt_long_rounded),
+                          label: Text('Transactions'.tr),
+                        ),
+                        NavigationRailDestination(
+                          icon: const Icon(Icons.insights_outlined),
+                          selectedIcon: const Icon(Icons.insights_rounded),
+                          label: Text('Reports'.tr),
+                        ),
+                      ],
+                    ),
+                    const VerticalDivider(width: 1),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1180),
+                          child: content,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              )
+                  ],
+                )
               : content,
         ),
         floatingActionButton: !isReady
@@ -895,10 +897,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
         bottomNavigationBar: isWide
             ? null
-            // The elastic-pill bar: same geometry and theme colors as the
-            // Material NavigationBar, but the indicator stretches between
-            // destinations and the chosen icon bounces once. Labels shrink
-            // instead of hiding at very narrow widths.
+            // Floating solid pill (MRM-PG pattern): solid accent on the
+            // selected destination, elastic stretch between cells, RTL
+            // mirrored, never hides on scroll.
             : LedgerNavBar(
                 index: _index,
                 onDestinationSelected: _goTo,
@@ -1282,7 +1283,7 @@ class _SpeedDialLayerState extends State<_SpeedDialLayer>
                           child: Text(
                             item.label.tr,
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: FontSizes.caption,
                               fontWeight: FontWeight.w700,
                               color: Colors.white,
                             ),

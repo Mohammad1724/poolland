@@ -12,7 +12,9 @@ plugins {
 // Credentials are resolved in this order:
 //   1. android/key.properties          — local builds (git-ignored)
 //   2. POOLLAND_KEYSTORE_* env vars    — CI, fed from GitHub Secrets
-//   3. nothing                         — fall back to the debug key
+//   3. nothing                         — fall back to the debug key, UNLESS
+//      POOLLAND_REQUIRE_RELEASE_SIGNING=1 (set by the release workflow),
+//      in which case the build fails instead of debug-signing a release.
 //
 // The debug fallback keeps `flutter run --release` and a fresh clone working,
 // but a debug-signed APK is signed with a throwaway key that differs per
@@ -55,6 +57,17 @@ if (keystorePath != null && resolvedKeystore == null) {
 
 // Warn once here at configuration time rather than inside the buildTypes
 // block, where `logger` would have to resolve through the AGP DSL receiver.
+val requireReleaseSigning =
+    System.getenv("POOLLAND_REQUIRE_RELEASE_SIGNING") == "1"
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw GradleException(
+        "poolland: POOLLAND_REQUIRE_RELEASE_SIGNING=1 but release signing " +
+            "is incomplete (keystore file, store password, key alias and " +
+            "key password are all required). Refusing to sign a release " +
+            "build with the debug key."
+    )
+}
+
 if (!hasReleaseSigning) {
     logger.warn(
         "poolland: no release keystore found, signing with the debug key. " +
@@ -113,6 +126,17 @@ android {
         release {
             signingConfig = signingConfigs.getByName(
                 if (hasReleaseSigning) "release" else "debug"
+            )
+            // R8 shrink/obfuscate the Java/Kotlin side (Dart is already AOT
+            // compiled by Flutter). Keep rules in proguard-rules.pro cover
+            // the plugin/notification/biometric surfaces that rely on
+            // reflection or manifest-declared class names; resources that
+            // Dart references by string name are kept via res/raw/keep.xml.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
             )
         }
     }

@@ -85,11 +85,11 @@ void main() {
     for (final label in ['Income', 'Expense', 'Receive', 'Refund', 'Paid out']) {
       expect(find.text(label), findsOneWidget, reason: '$label tile missing');
     }
-    // The scope selector stays a real 44dp control (touch-target contract).
+    // The scope selector stays a real 48dp control (touch-target contract).
     final scope = tester.getSize(
       find.byKey(const ValueKey('txn_scope_switcher')),
     );
-    expect(scope.height, greaterThanOrEqualTo(44));
+    expect(scope.height, greaterThanOrEqualTo(48));
     expect(tester.takeException(), isNull);
   });
 

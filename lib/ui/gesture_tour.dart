@@ -79,7 +79,7 @@ class _TourSheet extends StatelessWidget {
                     child: Text(
                       'Gesture guide'.tr,
                       style: const TextStyle(
-                        fontSize: 15.5,
+                        fontSize: FontSizes.title,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -116,7 +116,8 @@ class _TourSheet extends StatelessWidget {
                   ),
                   _TourCard(
                     title: 'Customer shortcuts',
-                    desc: 'Hold a customer card for receive, pay and edit '
+                    desc:
+                        'Hold a customer card for receive, pay and edit '
                         'shortcuts.',
                     demo: _HoldDemo(),
                   ),
@@ -141,7 +142,11 @@ class _TourSheet extends StatelessWidget {
 }
 
 class _TourCard extends StatelessWidget {
-  const _TourCard({required this.title, required this.desc, required this.demo});
+  const _TourCard({
+    required this.title,
+    required this.desc,
+    required this.demo,
+  });
 
   final String title;
   final String desc;
@@ -175,7 +180,7 @@ class _TourCard extends StatelessWidget {
                   Text(
                     title.tr,
                     style: const TextStyle(
-                      fontSize: 13.5,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -183,7 +188,7 @@ class _TourCard extends StatelessWidget {
                   Text(
                     desc.tr,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: FontSizes.caption,
                       height: 1.5,
                       color: scheme.onSurface.withValues(alpha: 0.65),
                     ),
@@ -230,8 +235,10 @@ class _LoopState extends State<_Loop> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      AnimatedBuilder(animation: _c, builder: (context, _) => widget.builder(_c.value));
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    builder: (context, _) => widget.builder(_c.value),
+  );
 }
 
 /// Ping-pong 0→1→0 so demos sweep back and forth.
@@ -252,10 +259,18 @@ class _SwipeDemo extends StatelessWidget {
               padding: const EdgeInsetsDirectional.only(end: 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                children: const [
-                  Icon(Icons.edit_rounded, size: 12, color: Color(0xFF2563EB)),
+                children: [
+                  Icon(
+                    Icons.edit_rounded,
+                    size: 12,
+                    color: SemanticColors.of(context).info,
+                  ),
                   SizedBox(width: 6),
-                  Icon(Icons.delete_rounded, size: 12, color: Color(0xFFE11D48)),
+                  Icon(
+                    Icons.delete_rounded,
+                    size: 12,
+                    color: SemanticColors.of(context).expense,
+                  ),
                 ],
               ),
             ),
@@ -271,9 +286,7 @@ class _SwipeDemo extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.surface,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: Theme.of(context).dividerColor,
-                  ),
+                  border: Border.all(color: Theme.of(context).dividerColor),
                 ),
                 child: Center(
                   child: Container(
@@ -311,7 +324,7 @@ class _CopyDemo extends StatelessWidget {
             child: Text(
               '125,000',
               style: TextStyle(
-                fontSize: 13,
+                fontSize: FontSizes.body,
                 fontWeight: FontWeight.w800,
                 color: Theme.of(context).colorScheme.onSurface,
               ),
@@ -331,7 +344,9 @@ class _CopyDemo extends StatelessWidget {
                     color: Theme.of(context).colorScheme.inverseSurface,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Row(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Icon(
@@ -343,12 +358,13 @@ class _CopyDemo extends StatelessWidget {
                       Text(
                         'Copied'.tr,
                         style: const TextStyle(
-                          fontSize: 9,
+                          fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w700,
                           color: Colors.white,
                         ),
                       ),
                     ],
+                    ),
                   ),
                 ),
               ),
@@ -378,10 +394,10 @@ class _DialDemo extends StatelessWidget {
                   width: 13,
                   height: 13,
                   decoration: BoxDecoration(
-                    color: const [
-                      Color(0xFF16A34A),
-                      Color(0xFF0F766E),
-                      Color(0xFFD97706),
+                    color: [
+                      SemanticColors.of(context).revenue,
+                      SemanticColors.of(context).receivable,
+                      SemanticColors.of(context).warning,
                     ][i],
                     shape: BoxShape.circle,
                   ),
@@ -394,11 +410,15 @@ class _DialDemo extends StatelessWidget {
             child: Container(
               width: 22,
               height: 22,
-              decoration: const BoxDecoration(
-                color: Color(0xFF0F766E),
+              decoration: BoxDecoration(
+                color: SemanticColors.of(context).receivable,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.add_rounded, size: 14, color: Colors.white),
+              child: const Icon(
+                Icons.add_rounded,
+                size: 14,
+                color: Colors.white,
+              ),
             ),
           ),
         ],
@@ -488,8 +508,12 @@ class _HoldDemo extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: Theme.of(context).dividerColor),
                 ),
-                child: const Center(
-                  child: Icon(Icons.person_rounded, size: 13, color: Color(0xFF0F766E)),
+                child: Center(
+                  child: Icon(
+                    Icons.person_rounded,
+                    size: 13,
+                    color: SemanticColors.of(context).receivable,
+                  ),
                 ),
               ),
             ),
@@ -506,13 +530,21 @@ class _HoldDemo extends StatelessWidget {
                     top: Radius.circular(10),
                   ),
                 ),
-                child: const Center(
+                child: Center(
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.call_received_rounded, size: 10, color: Color(0xFF0F766E)),
+                      Icon(
+                        Icons.call_received_rounded,
+                        size: 10,
+                        color: SemanticColors.of(context).receivable,
+                      ),
                       SizedBox(width: 8),
-                      Icon(Icons.edit_rounded, size: 10, color: Color(0xFF2563EB)),
+                      Icon(
+                        Icons.edit_rounded,
+                        size: 10,
+                        color: SemanticColors.of(context).info,
+                      ),
                     ],
                   ),
                 ),

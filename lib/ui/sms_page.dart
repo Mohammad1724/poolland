@@ -41,6 +41,7 @@ class SmsPage extends StatefulWidget {
 }
 
 enum _SmsFilter { all, deposit, withdraw }
+
 enum _HistoryFilter { all, recorded, rejected }
 
 class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
@@ -113,8 +114,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
     var canRemainEnabled = enabled && receiveGranted && notificationsGranted;
     if (enabled) {
       if (canRemainEnabled) {
-        canRemainEnabled =
-            await smsAccess.setArrivalNotificationsEnabled(true);
+        canRemainEnabled = await smsAccess.setArrivalNotificationsEnabled(true);
       }
       if (!canRemainEnabled) {
         await smsAccess.setArrivalNotificationsEnabled(false);
@@ -267,9 +267,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
       showMessengerSnack(
         messenger,
         added > 0
-            ? '{count} bank messages added to review'.trArgs({
-                'count': added,
-              })
+            ? '{count} bank messages added to review'.trArgs({'count': added})
             : 'No new transaction messages found. Tap Sync to check recent messages.',
       );
     } on PlatformException {
@@ -354,17 +352,16 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
                 }
               },
               itemBuilder: (_) => [
-                PopupMenuItem(value: 'reject_all', child: Text('Reject all'.tr)),
+                PopupMenuItem(
+                  value: 'reject_all',
+                  child: Text('Reject all'.tr),
+                ),
               ],
             ),
           ],
           bottom: TabBar(
             tabs: [
-              Tab(
-                text: 'Unregistered ({count})'.trArgs({
-                  'count': all.length,
-                }),
-              ),
+              Tab(text: 'Unregistered ({count})'.trArgs({'count': all.length})),
               Tab(
                 text: 'Review history ({count})'.trArgs({
                   'count': repo.smsHistory.length,
@@ -401,7 +398,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
             : 'Grant SMS access to sync recent bank messages. You can still paste a message manually.'
                   .tr,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: FontSizes.caption,
           height: 1.6,
           color: onSurface.withValues(alpha: 0.68),
         ),
@@ -429,10 +426,10 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
             _syncing
                 ? 'Syncing…'.tr
                 : _checkingPermission
-                    ? 'Checking SMS access…'.tr
-                    : _smsPermissionGranted == true
-                        ? 'Sync bank SMS'.tr
-                        : 'Grant SMS access'.tr,
+                ? 'Checking SMS access…'.tr
+                : _smsPermissionGranted == true
+                ? 'Sync bank SMS'.tr
+                : 'Grant SMS access'.tr,
           ),
         ),
       ),
@@ -450,8 +447,8 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
         child: SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           value: _arrivalNotificationsEnabled,
-          onChanged: (_loadingArrivalNotifications ||
-                  _updatingArrivalNotifications)
+          onChanged:
+              (_loadingArrivalNotifications || _updatingArrivalNotifications)
               ? null
               : _setArrivalNotifications,
           secondary: _updatingArrivalNotifications
@@ -465,7 +462,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
           subtitle: Text(
             'New messages are checked on this device against enabled bank rules. Matching transaction messages send a private notification; nothing is recorded until you approve it.'
                 .tr,
-            style: const TextStyle(fontSize: 11.5, height: 1.45),
+            style: const TextStyle(fontSize: FontSizes.caption, height: 1.45),
           ),
         ),
       ),
@@ -503,7 +500,10 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
         for (final (i, sms) in list.indexed)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: SlipIn(index: i, child: _SmsCard(sms: sms, onSurface: onSurface)),
+            child: SlipIn(
+              index: i,
+              child: _SmsCard(sms: sms, onSurface: onSurface),
+            ),
           ),
     ],
   );
@@ -532,11 +532,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
         );
         break;
       case SmsImportResult.notRecognized:
-        showSnack(
-          context,
-          'No transaction found in this text',
-          error: true,
-        );
+        showSnack(context, 'No transaction found in this text', error: true);
         break;
     }
   }
@@ -558,11 +554,10 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
             'Reviewed SMS history is kept in this app’s storage and omitted from its export/restore files. Recorded entries can be opened from here; rejected messages do not create transactions. Older status-only records may not be displayable.'
                 .tr,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: FontSizes.caption,
               height: 1.6,
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: 0.68),
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.68),
             ),
           ),
         ),
@@ -605,15 +600,15 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
   }
 
   Widget _historyChip(String label, _HistoryFilter filter, int count) =>
-      ChoiceChip(
-        label: Text('${label.tr} ($count)'),
+      AppChoiceChip(
+        label: Text('${label.tr} (${Fmt.number(count)})'),
         showCheckmark: false,
         selected: _historyFilter == filter,
         onSelected: (_) => setState(() => _historyFilter = filter),
       );
 
-  Widget _chip(String label, _SmsFilter f, int count) => ChoiceChip(
-    label: Text(count > 0 ? '${label.tr} ($count)' : label.tr),
+  Widget _chip(String label, _SmsFilter f, int count) => AppChoiceChip(
+    label: Text(count > 0 ? '${label.tr} (${Fmt.number(count)})' : label.tr),
     showCheckmark: false,
     selected: _filter == f,
     onSelected: (_) => setState(() => _filter = f),
@@ -621,9 +616,8 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
 
   Widget _summaryCard(BuildContext context, int count) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final subtitle =
-        'SMS stays on this device. Review each matched message before recording it.'
-            .tr;
+    final subtitle = 'SMS stays on this device. Review each matched message before recording it.'
+        .tr;
     return CardBox(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -639,7 +633,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
                       })
                     : 'Nothing awaiting review'.tr,
                 style: const TextStyle(
-                  fontSize: 13.5,
+                  fontSize: FontSizes.body,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -649,7 +643,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
           Text(
             subtitle,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: FontSizes.caption,
               color: onSurface.withValues(alpha: 0.6),
             ),
           ),
@@ -657,7 +651,6 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
       ),
     );
   }
-
 }
 
 /// ---------------- SMS card ----------------
@@ -667,10 +660,10 @@ class _SmsCard extends StatelessWidget {
   final ParsedSms sms;
   final Color onSurface;
 
-  Color get _color => switch (sms.direction) {
-    SmsDirection.deposit => const Color(0xFF16A34A),
-    SmsDirection.withdraw => const Color(0xFFE11D48),
-    SmsDirection.unknown => const Color(0xFFF59E0B),
+  Color _colorOf(BuildContext context) => switch (sms.direction) {
+    SmsDirection.deposit => SemanticColors.of(context).revenue,
+    SmsDirection.withdraw => SemanticColors.of(context).expense,
+    SmsDirection.unknown => SemanticColors.of(context).warning,
   };
 
   @override
@@ -689,7 +682,7 @@ class _SmsCard extends StatelessWidget {
                 height: 36,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: _color.withValues(alpha: 0.12),
+                  color: _colorOf(context).withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: Icon(
@@ -697,7 +690,7 @@ class _SmsCard extends StatelessWidget {
                       ? Icons.call_received_rounded
                       : Icons.call_made_rounded,
                   size: 18,
-                  color: _color,
+                  color: _colorOf(context),
                 ),
               ),
               const SizedBox(width: 10),
@@ -710,7 +703,7 @@ class _SmsCard extends StatelessWidget {
                               (sms.manual ? 'Pasted message' : 'Unknown bank'))
                           .tr,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -718,7 +711,7 @@ class _SmsCard extends StatelessWidget {
                     Text(
                       '${J.d(sms.message.date)} · ${Fmt.clock(sms.message.date)}',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: FontSizes.caption,
                         color: onSurface.withValues(alpha: 0.6),
                       ),
                     ),
@@ -732,13 +725,17 @@ class _SmsCard extends StatelessWidget {
                     '${sms.direction == SmsDirection.deposit ? '+' : '−'}'
                     '${Money.text(sms.amount, currency: sms.currency)}',
                     style: TextStyle(
-                      fontSize: 14.5,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w700,
-                      color: _color,
+                      color: _colorOf(context),
                     ),
                   ),
                   const SizedBox(height: 3),
-                  TagChip(sms.direction.label, color: _color, dense: true),
+                  TagChip(
+                    sms.direction.label,
+                    color: _colorOf(context),
+                    dense: true,
+                  ),
                 ],
               ),
             ],
@@ -751,13 +748,13 @@ class _SmsCard extends StatelessWidget {
               if (sms.cardMask != null)
                 TagChip(
                   'Card {card}'.trArgs({'card': sms.cardMask}),
-                  color: const Color(0xFF7C3AED),
+                  color: SemanticColors.of(context).cash,
                   dense: true,
                 ),
               if (sms.reference != null)
                 TagChip(
                   'Reference {reference}'.trArgs({'reference': sms.reference}),
-                  color: const Color(0xFF0F766E),
+                  color: SemanticColors.of(context).receivable,
                   dense: true,
                 ),
               if (sms.balance != null)
@@ -765,20 +762,20 @@ class _SmsCard extends StatelessWidget {
                   'Balance {balance}'.trArgs({
                     'balance': Money.text(sms.balance!, compact: true),
                   }),
-                  color: const Color(0xFF2563EB),
+                  color: SemanticColors.of(context).info,
                   dense: true,
                 ),
               if (matched != null && sms.direction == SmsDirection.deposit)
                 if (repo.balanceOf(matched) > 0.5)
                   TagChip(
                     'Suggested: Debt settlement',
-                    color: const Color(0xFF0F766E),
+                    color: SemanticColors.of(context).receivable,
                     dense: true,
                   )
                 else if (repo.activeSubsOfCustomer(matched.id).isNotEmpty)
                   TagChip(
                     'Suggested: Subscription renewal',
-                    color: const Color(0xFF4F46E5),
+                    color: SemanticColors.of(context).payable,
                     dense: true,
                   ),
             ],
@@ -792,7 +789,7 @@ class _SmsCard extends StatelessWidget {
                 Text(
                   matched.name,
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: FontSizes.caption,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -800,8 +797,8 @@ class _SmsCard extends StatelessWidget {
                 Text(
                   '(Auto-matched)'.tr,
                   style: TextStyle(
-                    fontSize: 10.5,
-                    color: onSurface.withValues(alpha: 0.55),
+                    fontSize: FontSizes.caption,
+                    color: onSurface.withValues(alpha: 0.65),
                   ),
                 ),
               ],
@@ -813,7 +810,7 @@ class _SmsCard extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: FontSizes.caption,
               height: 1.6,
               color: onSurface.withValues(alpha: 0.6),
             ),
@@ -822,7 +819,10 @@ class _SmsCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               sms.note,
-              style: const TextStyle(fontSize: 10.5, color: Color(0xFFB45309)),
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                color: SemanticColors.of(context).warning,
+              ),
             ),
           ],
           if (sms.bankName == null) ...[
@@ -831,7 +831,6 @@ class _SmsCard extends StatelessWidget {
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
                 style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                 ),
                 onPressed: () => Navigator.push(
@@ -844,7 +843,7 @@ class _SmsCard extends StatelessWidget {
                 icon: const Icon(Icons.add_moderator_outlined, size: 16),
                 label: Text(
                   'Create recognition rule'.tr,
-                  style: const TextStyle(fontSize: 12),
+                  style: const TextStyle(fontSize: FontSizes.caption),
                 ),
               ),
             ),
@@ -920,11 +919,11 @@ class _SmsHistoryCard extends StatelessWidget {
     final repo = context.read<AppRepository>();
     final recorded = entry.wasRecorded;
     final statusColor = recorded
-        ? const Color(0xFF16A34A)
-        : const Color(0xFF64748B);
+        ? SemanticColors.of(context).revenue
+        : SemanticColors.of(context).muted;
     final directionColor = entry.direction == SmsDirection.deposit
-        ? const Color(0xFF16A34A)
-        : const Color(0xFFE11D48);
+        ? SemanticColors.of(context).revenue
+        : SemanticColors.of(context).expense;
     final title = entry.bankName?.isNotEmpty == true
         ? entry.bankName!.tr
         : entry.message.address.isNotEmpty
@@ -960,17 +959,19 @@ class _SmsHistoryCard extends StatelessWidget {
                     Text(
                       title.isEmpty ? 'Unknown sender'.tr : title,
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       'Received {received} · reviewed {reviewed}'.trArgs({
-                        'received': '${J.d(entry.message.date)} · ${Fmt.clock(entry.message.date)}',
-                        'reviewed': '${J.d(entry.reviewedAt)} · ${Fmt.clock(entry.reviewedAt)}',
+                        'received':
+                            '${J.d(entry.message.date)} · ${Fmt.clock(entry.message.date)}',
+                        'reviewed':
+                            '${J.d(entry.reviewedAt)} · ${Fmt.clock(entry.reviewedAt)}',
                       }),
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: FontSizes.caption,
                         color: Theme.of(context).colorScheme.onSurface
                             .withValues(alpha: 0.6),
                       ),
@@ -983,7 +984,7 @@ class _SmsHistoryCard extends StatelessWidget {
                   '${entry.direction == SmsDirection.deposit ? '+' : '−'}'
                   '${Money.text(entry.amount, currency: entry.currency)}',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w700,
                     color: directionColor,
                   ),
@@ -1010,14 +1011,14 @@ class _SmsHistoryCard extends StatelessWidget {
                   transactionToOpen.categoryId != null)
                 TagChip(
                   repo.categoryName(transactionToOpen.categoryId),
-                  color: const Color(0xFF4F46E5),
+                  color: SemanticColors.of(context).payable,
                   dense: true,
                 ),
               if (transactionToOpen != null &&
                   transactionToOpen.customerId != null)
                 TagChip(
                   repo.customerName(transactionToOpen.customerId),
-                  color: const Color(0xFF0F766E),
+                  color: SemanticColors.of(context).receivable,
                   dense: true,
                 ),
             ],
@@ -1030,7 +1031,7 @@ class _SmsHistoryCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w600,
                 color: Theme.of(context).colorScheme.onSurface,
               ),
@@ -1042,11 +1043,10 @@ class _SmsHistoryCard extends StatelessWidget {
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: FontSizes.caption,
               height: 1.55,
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: 0.68),
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.68),
             ),
           ),
           if (entry.wasRejected) ...[
@@ -1057,10 +1057,7 @@ class _SmsHistoryCard extends StatelessWidget {
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
                   await context.read<AppRepository>().restoreRejectedSms(entry);
-                  showMessengerSnack(
-                    messenger,
-                    'SMS returned to review queue',
-                  );
+                  showMessengerSnack(messenger, 'SMS returned to review queue');
                 },
                 icon: const Icon(Icons.restore_rounded, size: 16),
                 label: Text('Return to review queue'.tr),
@@ -1076,9 +1073,8 @@ class _SmsHistoryCard extends StatelessWidget {
                   onPressed: () => Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (_) => TransactionEditPage(
-                        existing: transactionToOpen,
-                      ),
+                      builder: (_) =>
+                          TransactionEditPage(existing: transactionToOpen),
                     ),
                   ),
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
@@ -1092,7 +1088,7 @@ class _SmsHistoryCard extends StatelessWidget {
                   const SizedBox(width: 5),
                   Text(
                     'Transaction recorded'.tr,
-                    style: const TextStyle(fontSize: 10.5),
+                    style: const TextStyle(fontSize: FontSizes.caption),
                   ),
                 ],
               ),
@@ -1102,6 +1098,7 @@ class _SmsHistoryCard extends StatelessWidget {
     );
   }
 }
+
 /// one message without syncing the device inbox.
 class _ImportSmsSheet extends StatefulWidget {
   const _ImportSmsSheet();
@@ -1148,14 +1145,17 @@ class _ImportSmsSheetState extends State<_ImportSmsSheet> {
             const SizedBox(height: 16),
             Text(
               'Add from SMS text'.tr,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                fontSize: FontSizes.title,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             const SizedBox(height: 6),
             Text(
               'Copy a bank SMS and paste it here. It is parsed on this device and only added to the review queue.'
                   .tr,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: FontSizes.caption,
                 height: 1.7,
                 color: onSurface.withValues(alpha: 0.65),
               ),

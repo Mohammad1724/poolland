@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../core/format_utils.dart';
@@ -98,7 +101,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Center(
               child: Text(
                 'Poolland Ledger'.tr,
-                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
+                style: TextStyle(
+                  fontSize: FontSizes.headline,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -109,7 +115,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     'Personal finances and VPN business in one private app'.tr,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: FontSizes.caption,
                       color: onSurface.withValues(alpha: 0.65),
                     ),
                   ),
@@ -119,7 +125,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                         .tr,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: FontSizes.caption,
                       height: 1.8,
                       color: onSurface.withValues(alpha: 0.65),
                     ),
@@ -140,13 +146,13 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   title: Text(
                     'Set up VPN business (optional)'.tr,
                     style: const TextStyle(
-                      fontSize: 13.5,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   subtitle: Text(
                     'You can also do this later in Settings.'.tr,
-                    style: const TextStyle(fontSize: 11.5),
+                    style: const TextStyle(fontSize: FontSizes.caption),
                   ),
                   tilePadding: const EdgeInsets.symmetric(horizontal: 14),
                   childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
@@ -207,17 +213,17 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     'All data stays on this device'.tr,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 11,
-                      color: onSurface.withValues(alpha: 0.5),
+                      fontSize: FontSizes.caption,
+                      color: onSurface.withValues(alpha: 0.65),
                     ),
                   ),
                   Text(
                     'No account and no internet required'.tr,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: FontSizes.caption,
                       height: 1.9,
-                      color: onSurface.withValues(alpha: 0.5),
+                      color: onSurface.withValues(alpha: 0.65),
                     ),
                   ),
                 ],
@@ -299,7 +305,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 Text(
                   title.tr,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -307,7 +313,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 Text(
                   sub.tr,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: FontSizes.caption,
                     color: onSurface.withValues(alpha: 0.6),
                   ),
                 ),

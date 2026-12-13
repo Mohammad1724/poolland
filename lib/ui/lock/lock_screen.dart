@@ -1,11 +1,16 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import '../design.dart';
+
 import 'package:provider/provider.dart';
 
 import '../../core/app_lock.dart';
 import '../../core/biometrics.dart';
 import '../../core/localization.dart';
+import '../../core/window_security.dart';
 import '../../data/repository.dart';
 import 'pin_pad.dart';
 
@@ -37,20 +42,32 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
   bool _unlocked = true;
   DateTime? _backgroundedAt;
+  late final AppRepository _repo;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _repo = context.read<AppRepository>();
     // Only start locked if a PIN already exists. Turning the lock on later,
     // from Settings, must not throw the user out of the session they are in.
-    _unlocked = !context.read<AppRepository>().hasAppLock;
+    _unlocked = !_repo.hasAppLock;
+    // FLAG_SECURE follows the PIN lock: secure while it is on, ordinary
+    // (screenshot-able) while it is off. The repository notifies on every
+    // settings change, so toggling the PIN or restoring a backup re-syncs.
+    _syncWindowSecurity();
+    _repo.addListener(_syncWindowSecurity);
   }
 
   @override
   void dispose() {
+    _repo.removeListener(_syncWindowSecurity);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _syncWindowSecurity() {
+    unawaited(WindowSecurity.sync(hasAppLock: _repo.hasAppLock));
   }
 
   @override
@@ -67,8 +84,7 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
     final leftAt = _backgroundedAt;
     _backgroundedAt = null;
     final awayLongEnough =
-        leftAt != null &&
-        DateTime.now().difference(leftAt) >= _backgroundGrace;
+        leftAt != null && DateTime.now().difference(leftAt) >= _backgroundGrace;
     if (awayLongEnough && _unlocked) {
       setState(() => _unlocked = false);
     }
@@ -111,11 +127,36 @@ class _LockScreenState extends State<LockScreen> {
   bool _wrong = false;
   bool _biometricsAvailable = false;
   bool _promptOpen = false;
+  bool _checking = false;
+  Timer? _lockoutTicker;
 
   @override
   void initState() {
     super.initState();
     _offerBiometrics();
+    _syncLockoutTicker();
+  }
+
+  @override
+  void dispose() {
+    _lockoutTicker?.cancel();
+    super.dispose();
+  }
+
+  /// While the PIN throttle is engaged, tick once a second so the
+  /// countdown is honest and the keypad re-enables by itself.
+  void _syncLockoutTicker() {
+    _lockoutTicker?.cancel();
+    _lockoutTicker = null;
+    if (context.read<AppRepository>().pinLockedUntil == null) return;
+    _lockoutTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (context.read<AppRepository>().pinLockedUntil == null) {
+        _lockoutTicker?.cancel();
+        _lockoutTicker = null;
+      }
+    });
   }
 
   /// Show the fingerprint sheet straight away when it is switched on, so the
@@ -136,6 +177,8 @@ class _LockScreenState extends State<LockScreen> {
     setState(() => _promptOpen = false);
 
     if (outcome == BiometricOutcome.success) {
+      await context.read<AppRepository>().clearPinAttempts();
+      if (!mounted) return;
       widget.onUnlocked();
     } else if (outcome == BiometricOutcome.failed) {
       // Hide the shortcut instead of nagging: the PIN still works, and a
@@ -147,7 +190,7 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   void _append(String digit) {
-    if (_entry.length >= AppLock.maxPinLength) return;
+    if (_checking || _entry.length >= AppLock.maxPinLength) return;
     setState(() {
       _entry += digit;
       _wrong = false;
@@ -162,21 +205,34 @@ class _LockScreenState extends State<LockScreen> {
     });
   }
 
-  void _submit() {
-    if (context.read<AppRepository>().verifyPin(_entry)) {
+  Future<void> _submit() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    // Throttled attempt: wrong PINs are counted on disk and entry
+    // locks for a growing interval, so the keypad cannot be used to
+    // guess a 4-digit PIN by brute force.
+    final result = await context.read<AppRepository>().attemptPin(_entry);
+    if (!mounted) return;
+    setState(() => _checking = false);
+    if (result == PinAttemptResult.success) {
       widget.onUnlocked();
       return;
     }
     setState(() {
       _entry = '';
-      _wrong = true;
+      _wrong = result == PinAttemptResult.wrong;
     });
+    _syncLockoutTicker();
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final canSubmit = _entry.length >= AppLock.minPinLength;
+    final repo = context.watch<AppRepository>();
+    final lockRemaining = repo.pinLockRemaining;
+    final lockedOut = lockRemaining > Duration.zero;
+    final canSubmit =
+        !_checking && !lockedOut && _entry.length >= AppLock.minPinLength;
 
     return Scaffold(
       body: SafeArea(
@@ -195,7 +251,7 @@ class _LockScreenState extends State<LockScreen> {
                 Text(
                   'Poolland is locked'.tr,
                   style: const TextStyle(
-                    fontSize: 17,
+                    fontSize: FontSizes.title,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -204,7 +260,7 @@ class _LockScreenState extends State<LockScreen> {
                   'Enter your PIN to continue'.tr,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: FontSizes.caption,
                     color: scheme.onSurface.withValues(alpha: 0.65),
                   ),
                 ),
@@ -217,10 +273,26 @@ class _LockScreenState extends State<LockScreen> {
                 const SizedBox(height: 14),
                 SizedBox(
                   height: 20,
-                  child: _wrong
+                  child: lockedOut
+                      ? Text(
+                          'Too many wrong PINs. Try again in {seconds} seconds.'
+                              .trArgs({
+                                'seconds': (lockRemaining.inMilliseconds / 1000)
+                                    .ceil(),
+                              }),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            color: scheme.error,
+                          ),
+                        )
+                      : _wrong
                       ? Text(
                           'Wrong PIN. Try again.'.tr,
-                          style: TextStyle(fontSize: 12, color: scheme.error),
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            color: scheme.error,
+                          ),
                         )
                       : null,
                 ),
@@ -228,7 +300,7 @@ class _LockScreenState extends State<LockScreen> {
                 PinPad(
                   onDigit: _append,
                   onBackspace: _backspace,
-                  enabled: !_promptOpen,
+                  enabled: !_promptOpen && !_checking && !lockedOut,
                   leading: _biometricsAvailable
                       ? IconButton(
                           onPressed: _promptOpen ? null : _runBiometricPrompt,

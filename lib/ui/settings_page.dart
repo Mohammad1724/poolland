@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_info.dart';
 import '../core/backup.dart';
+import '../core/backup_crypto.dart';
 import '../core/biometrics.dart';
 import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
@@ -19,14 +21,13 @@ import '../data/pdf_service.dart';
 import '../data/repository.dart';
 import 'customer_detail_page.dart';
 import 'design.dart';
+import 'forms/budget_recurring_sheets.dart';
 import 'forms/plan_edit_page.dart';
 import 'gesture_tour.dart';
 import 'lock/pin_setup_page.dart';
 import 'motion_kit.dart';
-import 'personal_page.dart';
 import 'sms_page.dart';
 import 'sms_rules_page.dart';
-import 'theme.dart';
 import 'widgets/widgets.dart';
 
 enum _NotificationSoundAction { systemDefault, phoneSound, audioFile }
@@ -136,7 +137,7 @@ Future<void> _testNotificationSound(
     }
     await reminder.showNow(
       title: 'Poolland reminder test'.tr,
-      body: 'If you can see this message, notifications are working ✓',
+      body: 'If you can see this message, notifications are working',
       soundUri: settings.notificationSoundUri,
       soundName: settings.notificationSoundName,
     );
@@ -182,20 +183,20 @@ class SettingsPage extends StatelessWidget {
                 children: [
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const _SettingIconBadge(
+                    leading: _SettingIconBadge(
                       icon: Icons.badge_outlined,
-                      color: AppTheme.primary,
+                      color: SemanticColors.of(context).primary,
                     ),
                     title: Text(
                       'Business name'.tr,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     subtitle: Text(
                       s.businessName,
-                      style: const TextStyle(fontSize: 12),
+                      style: const TextStyle(fontSize: FontSizes.caption),
                     ),
                     trailing: const Icon(Icons.edit_outlined, size: 18),
                     onTap: () => _editText(
@@ -210,14 +211,14 @@ class SettingsPage extends StatelessWidget {
                   Divider(color: Theme.of(context).dividerColor),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const _SettingIconBadge(
+                    leading: _SettingIconBadge(
                       icon: Icons.account_balance_wallet_outlined,
-                      color: AppTheme.revenue,
+                      color: SemanticColors.of(context).revenue,
                     ),
                     title: Text(
                       'Opening cash balance'.tr,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -225,7 +226,7 @@ class SettingsPage extends StatelessWidget {
                       '{amount} — cash or bank balance you already had'.trArgs({
                         'amount': Money.text(s.openingCash),
                       }),
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(fontSize: FontSizes.caption),
                     ),
                     trailing: const Icon(Icons.edit_outlined, size: 18),
                     onTap: () => _editAmount(
@@ -248,7 +249,7 @@ class SettingsPage extends StatelessWidget {
                   _navTile(
                     context,
                     icon: Icons.local_offer_outlined,
-                    iconColor: AppTheme.primary,
+                    iconColor: SemanticColors.of(context).primary,
                     title: 'Plans'.tr,
                     subtitle: '{count} plans'.trArgs({
                       'count': repo.plans.length,
@@ -259,7 +260,7 @@ class SettingsPage extends StatelessWidget {
                   _navTile(
                     context,
                     icon: Icons.category_outlined,
-                    iconColor: AppTheme.receivable,
+                    iconColor: SemanticColors.of(context).receivable,
                     title: 'Income and expense categories'.tr,
                     subtitle: '{count} categories (business and personal)'
                         .trArgs({'count': repo.categories.length}),
@@ -269,7 +270,7 @@ class SettingsPage extends StatelessWidget {
                   _navTile(
                     context,
                     icon: Icons.currency_exchange_rounded,
-                    iconColor: AppTheme.revenue,
+                    iconColor: SemanticColors.of(context).revenue,
                     title: 'Currencies and exchange rates'.tr,
                     subtitle: s.currencies
                         .map((c) => '${c.code} ${Fmt.number(c.rateToBase)}')
@@ -280,7 +281,7 @@ class SettingsPage extends StatelessWidget {
                   _navTile(
                     context,
                     icon: Icons.pie_chart_outline_rounded,
-                    iconColor: AppTheme.warning,
+                    iconColor: SemanticColors.of(context).warning,
                     title: 'Monthly budgets'.tr,
                     subtitle: '{count} monthly budgets'.trArgs({
                       'count': repo.budgets.length,
@@ -291,7 +292,7 @@ class SettingsPage extends StatelessWidget {
                   _navTile(
                     context,
                     icon: Icons.autorenew_rounded,
-                    iconColor: AppTheme.info,
+                    iconColor: SemanticColors.of(context).info,
                     title: 'Recurring transactions'.tr,
                     subtitle: '{count} recurring rules'.trArgs({
                       'count': repo.recurringRules.length,
@@ -321,28 +322,28 @@ class SettingsPage extends StatelessWidget {
                   children: [
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: const _SettingIconBadge(
+                      leading: _SettingIconBadge(
                         icon: Icons.shield_outlined,
-                        color: AppTheme.revenue,
+                        color: SemanticColors.of(context).revenue,
                       ),
                       title: Text(
                         'On-device SMS access'.tr,
                         style: const TextStyle(
-                          fontSize: 13.5,
+                          fontSize: FontSizes.body,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       subtitle: Text(
                         'Recent bank messages are read on this device when you sync. New messages are checked only if you enable arrival alerts. Nothing is recorded until you approve it.'
                             .tr,
-                        style: const TextStyle(fontSize: 11.5),
+                        style: const TextStyle(fontSize: FontSizes.caption),
                       ),
                     ),
                     Divider(color: Theme.of(context).dividerColor),
                     _navTile(
                       context,
                       icon: Icons.fact_check_outlined,
-                      iconColor: AppTheme.primary,
+                      iconColor: SemanticColors.of(context).primary,
                       title: 'Review SMS'.tr,
                       subtitle: repo.smsPendingCount > 0
                           ? '{count} transactions awaiting review'.trArgs({
@@ -355,7 +356,7 @@ class SettingsPage extends StatelessWidget {
                     _navTile(
                       context,
                       icon: Icons.tune_rounded,
-                      iconColor: AppTheme.info,
+                      iconColor: SemanticColors.of(context).info,
                       title: 'Recognition rules'.tr,
                       subtitle:
                           'Choose which banks and phrases a bank SMS can match.'
@@ -382,11 +383,10 @@ class SettingsPage extends StatelessWidget {
                       _actionTile(
                         context,
                         icon: Icons.notification_important_outlined,
-                        iconColor: AppTheme.warning,
+                        iconColor: SemanticColors.of(context).warning,
                         title: 'Notification permission not granted'.tr,
-                        subtitle:
-                            'Notifications are switched on but Android blocks them. Tap to request again.'
-                                .tr,
+                        subtitle: 'Notifications are switched on but Android blocks them. Tap to request again.'
+                            .tr,
                         onTap: () async {
                           final ok = await reminder.requestPermission();
                           await repo.refreshNotificationPermission();
@@ -404,14 +404,14 @@ class SettingsPage extends StatelessWidget {
                     if (isAndroidPlatform) ...[
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const _SettingIconBadge(
+                        leading: _SettingIconBadge(
                           icon: Icons.music_note_outlined,
-                          color: AppTheme.primary,
+                          color: SemanticColors.of(context).primary,
                         ),
                         title: Text(
                           'Notification sound'.tr,
                           style: const TextStyle(
-                            fontSize: 13.5,
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -419,7 +419,7 @@ class SettingsPage extends StatelessWidget {
                           s.notificationSoundName ?? 'System default'.tr,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: FontSizes.caption),
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -461,21 +461,21 @@ class SettingsPage extends StatelessWidget {
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       value: s.dailyReminder,
-                      secondary: const _SettingIconBadge(
+                      secondary: _SettingIconBadge(
                         icon: Icons.alarm_rounded,
-                        color: AppTheme.warning,
+                        color: SemanticColors.of(context).warning,
                       ),
                       title: Text(
                         'Expense reminder'.tr,
                         style: const TextStyle(
-                          fontSize: 13.5,
+                          fontSize: FontSizes.body,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       subtitle: Text(
                         'Reminds you every day at the selected time to record your expenses and income'
                             .tr,
-                        style: const TextStyle(fontSize: 11.5),
+                        style: const TextStyle(fontSize: FontSizes.caption),
                       ),
                       onChanged: (v) async {
                         if (v) {
@@ -498,20 +498,20 @@ class SettingsPage extends StatelessWidget {
                       Divider(color: Theme.of(context).dividerColor),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const _SettingIconBadge(
+                        leading: _SettingIconBadge(
                           icon: Icons.schedule_rounded,
-                          color: AppTheme.info,
+                          color: SemanticColors.of(context).info,
                         ),
                         title: Text(
                           'Reminder time'.tr,
                           style: const TextStyle(
-                            fontSize: 13.5,
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
                           '${s.reminderHour.toString().padLeft(2, '0')}:${s.reminderMinute.toString().padLeft(2, '0')}',
-                          style: const TextStyle(fontSize: 12),
+                          style: const TextStyle(fontSize: FontSizes.caption),
                         ),
                         onTap: () async {
                           final t = await showTimePicker(
@@ -533,27 +533,26 @@ class SettingsPage extends StatelessWidget {
                       Divider(color: Theme.of(context).dividerColor),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const _SettingIconBadge(
+                        leading: _SettingIconBadge(
                           icon: Icons.send_rounded,
-                          color: AppTheme.revenue,
+                          color: SemanticColors.of(context).revenue,
                         ),
                         title: Text(
                           'Send test notification'.tr,
                           style: const TextStyle(
-                            fontSize: 13.5,
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         subtitle: Text(
                           'Check that notifications are displayed'.tr,
-                          style: const TextStyle(fontSize: 11.5),
+                          style: const TextStyle(fontSize: FontSizes.caption),
                         ),
                         onTap: () async {
                           try {
                             await reminder.showNow(
                               title: 'Poolland reminder test'.tr,
-                              body:
-                                  'If you can see this message, notifications are working ✓',
+                              body: 'If you can see this message, notifications are working',
                               soundUri: s.notificationSoundUri,
                               soundName: s.notificationSoundName,
                             );
@@ -581,9 +580,9 @@ class SettingsPage extends StatelessWidget {
                 children: [
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    secondary: const _SettingIconBadge(
+                    secondary: _SettingIconBadge(
                       icon: Icons.onetwothree_rounded,
-                      color: AppTheme.primary,
+                      color: SemanticColors.of(context).primary,
                     ),
                     value: s.persianDigits,
                     onChanged: (v) =>
@@ -591,7 +590,7 @@ class SettingsPage extends StatelessWidget {
                     title: Text(
                       'Use Persian digits'.tr,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -599,14 +598,14 @@ class SettingsPage extends StatelessWidget {
                   Divider(color: Theme.of(context).dividerColor),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const _SettingIconBadge(
+                    leading: _SettingIconBadge(
                       icon: Icons.notifications_active_outlined,
-                      color: AppTheme.warning,
+                      color: SemanticColors.of(context).warning,
                     ),
                     title: Text(
                       'Expiry reminders'.tr,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -614,14 +613,13 @@ class SettingsPage extends StatelessWidget {
                       '{days} days before expiry'.trArgs({
                         'days': s.reminderDays,
                       }),
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(fontSize: FontSizes.caption),
                     ),
                     trailing: const Icon(Icons.edit_outlined, size: 18),
                     onTap: () => _editInt(
                       context,
-                      title:
-                          'How many days before expiry should we remind you?'
-                              .tr,
+                      title: 'How many days before expiry should we remind you?'
+                          .tr,
                       initial: s.reminderDays,
                       onSave: (v) =>
                           repo.updateSettings(s.copyWith(reminderDays: v)),
@@ -636,14 +634,14 @@ class SettingsPage extends StatelessWidget {
                         Text(
                           'Language'.tr,
                           style: const TextStyle(
-                            fontSize: 13.5,
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 8),
                         SizedBox(
                           width: double.infinity,
-                          child: SegmentedButton<String>(
+                          child: AppSegmented<String>(
                             segments: const [
                               ButtonSegment(value: 'fa', label: Text('فارسی')),
                               ButtonSegment(
@@ -661,14 +659,14 @@ class SettingsPage extends StatelessWidget {
                         Text(
                           'Appearance'.tr,
                           style: const TextStyle(
-                            fontSize: 13.5,
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 8),
                         SizedBox(
                           width: double.infinity,
-                          child: SegmentedButton<String>(
+                          child: AppSegmented<String>(
                             segments: [
                               ButtonSegment(
                                 value: 'system',
@@ -701,20 +699,20 @@ class SettingsPage extends StatelessWidget {
             CardBox(
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: const _SettingIconBadge(
+                leading: _SettingIconBadge(
                   icon: Icons.touch_app_outlined,
-                  color: AppTheme.info,
+                  color: SemanticColors.of(context).info,
                 ),
                 title: Text(
                   'Gesture guide'.tr,
                   style: const TextStyle(
-                    fontSize: 13.5,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
                   'See every swipe, hold and drag again'.tr,
-                  style: const TextStyle(fontSize: 11.5),
+                  style: const TextStyle(fontSize: FontSizes.caption),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded, size: 18),
                 onTap: () => showGestureTour(context),
@@ -731,14 +729,14 @@ class SettingsPage extends StatelessWidget {
                     value: repo.hasAppLock,
                     onChanged: (wantLock) =>
                         _toggleAppLock(context, wantLock: wantLock),
-                    secondary: const _SettingIconBadge(
+                    secondary: _SettingIconBadge(
                       icon: Icons.pin_outlined,
-                      color: AppTheme.primary,
+                      color: SemanticColors.of(context).primary,
                     ),
                     title: Text(
                       'App lock (PIN)'.tr,
                       style: const TextStyle(
-                        fontSize: 13.5,
+                        fontSize: FontSizes.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -747,7 +745,7 @@ class SettingsPage extends StatelessWidget {
                               ? 'Ask for a PIN when the app opens'
                               : 'Your bank SMS and customer debts are readable by anyone holding the phone')
                           .tr,
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(fontSize: FontSizes.caption),
                     ),
                   ),
                   if (repo.hasAppLock) ...[
@@ -756,7 +754,7 @@ class SettingsPage extends StatelessWidget {
                     _actionTile(
                       context,
                       icon: Icons.password_rounded,
-                      iconColor: AppTheme.warning,
+                      iconColor: SemanticColors.of(context).warning,
                       title: 'Change PIN'.tr,
                       subtitle: 'Enter the current PIN, then pick a new one',
                       onTap: () => _runPinSetup(
@@ -784,17 +782,16 @@ class SettingsPage extends StatelessWidget {
                   _actionTile(
                     context,
                     icon: Icons.share_rounded,
-                    iconColor: AppTheme.primary,
+                    iconColor: SemanticColors.of(context).primary,
                     title: 'Share backup'.tr,
-                    subtitle:
-                        'Export JSON to a messaging app or save it on your phone',
+                    subtitle: 'Export JSON to a messaging app or save it on your phone',
                     onTap: () => _backup(context, repo, share: true),
                   ),
                   Divider(color: Theme.of(context).dividerColor),
                   _actionTile(
                     context,
                     icon: Icons.download_rounded,
-                    iconColor: AppTheme.revenue,
+                    iconColor: SemanticColors.of(context).revenue,
                     title: 'Save backup to device'.tr,
                     subtitle: 'Choose where to save the JSON file',
                     onTap: () => _backup(context, repo, share: false),
@@ -803,20 +800,18 @@ class SettingsPage extends StatelessWidget {
                   _actionTile(
                     context,
                     icon: Icons.picture_as_pdf_outlined,
-                    iconColor: AppTheme.expense,
+                    iconColor: SemanticColors.of(context).expense,
                     title: 'Export full PDF report'.tr,
-                    subtitle:
-                        'Generate and share a complete PDF summary of your ledger',
+                    subtitle: 'Generate and share a complete PDF summary of your ledger',
                     onTap: () => _exportFullPdf(context, repo),
                   ),
                   Divider(color: Theme.of(context).dividerColor),
                   _actionTile(
                     context,
                     icon: Icons.restore_rounded,
-                    iconColor: AppTheme.warning,
+                    iconColor: SemanticColors.of(context).warning,
                     title: 'Restore from backup'.tr,
-                    subtitle:
-                        'All current data will be replaced with the selected file',
+                    subtitle: 'All current data will be replaced with the selected file',
                     onTap: () => _restore(context, repo),
                   ),
                 ],
@@ -831,7 +826,7 @@ class SettingsPage extends StatelessWidget {
                   _actionTile(
                     context,
                     icon: Icons.auto_awesome_outlined,
-                    iconColor: AppTheme.info,
+                    iconColor: SemanticColors.of(context).info,
                     title: 'Load sample data'.tr,
                     subtitle:
                         'For a quick app demo (current data will be erased)',
@@ -839,9 +834,8 @@ class SettingsPage extends StatelessWidget {
                       final ok = await confirmDialog(
                         context,
                         title: 'Sample data'.tr,
-                        message:
-                            'Current data will be erased and replaced with sample data. Continue?'
-                                .tr,
+                        message: 'Current data will be erased and replaced with sample data. Continue?'
+                            .tr,
                         okLabel: 'Continue'.tr,
                       );
                       if (!ok) return;
@@ -863,9 +857,8 @@ class SettingsPage extends StatelessWidget {
                       final ok = await confirmDialog(
                         context,
                         title: 'Erase all data'.tr,
-                        message:
-                            'All customers, subscriptions, and transactions will be deleted. Back up your data first.'
-                                .tr,
+                        message: 'All customers, subscriptions, and transactions will be deleted. Back up your data first.'
+                            .tr,
                         okLabel: 'Clear',
                         danger: true,
                       );
@@ -890,16 +883,16 @@ class SettingsPage extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const _SettingIconBadge(
+                      _SettingIconBadge(
                         icon: Icons.account_balance_rounded,
-                        color: AppTheme.primary,
+                        color: SemanticColors.of(context).primary,
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Poolland Ledger'.tr,
                           style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: FontSizes.body,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -910,7 +903,7 @@ class SettingsPage extends StatelessWidget {
                   Text(
                     aboutText,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: FontSizes.caption,
                       height: 1.9,
                       color: onSurface.withValues(alpha: 0.65),
                     ),
@@ -937,13 +930,16 @@ class SettingsPage extends StatelessWidget {
     leading: _SettingIconBadge(icon: icon, color: iconColor),
     title: Text(
       title.tr,
-      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+      style: const TextStyle(
+        fontSize: FontSizes.body,
+        fontWeight: FontWeight.w600,
+      ),
     ),
     subtitle: Text(
       subtitle.tr,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 11.5),
+      style: const TextStyle(fontSize: FontSizes.caption),
     ),
     trailing: const Icon(Icons.chevron_right_rounded, size: 18),
     onTap: () =>
@@ -966,14 +962,12 @@ class SettingsPage extends StatelessWidget {
 
   /// Turning the switch on or off both require going through the PIN flow:
   /// on needs a PIN to set, off needs the current PIN to prove it is you.
-  Future<void> _toggleAppLock(
-    BuildContext context, {
-    required bool wantLock,
-  }) => _runPinSetup(
-    context,
-    wantLock ? PinSetupMode.create : PinSetupMode.remove,
-    wantLock ? 'App lock is on' : 'App lock turned off',
-  );
+  Future<void> _toggleAppLock(BuildContext context, {required bool wantLock}) =>
+      _runPinSetup(
+        context,
+        wantLock ? PinSetupMode.create : PinSetupMode.remove,
+        wantLock ? 'App lock is on' : 'App lock turned off',
+      );
 
   Widget _actionTile(
     BuildContext context, {
@@ -984,7 +978,7 @@ class SettingsPage extends StatelessWidget {
     required VoidCallback onTap,
     bool danger = false,
   }) {
-    final color = danger ? const Color(0xFFE11D48) : iconColor;
+    final color = danger ? SemanticColors.of(context).expense : iconColor;
     return ListTile(
       contentPadding: EdgeInsets.zero,
       onTap: onTap,
@@ -992,12 +986,15 @@ class SettingsPage extends StatelessWidget {
       title: Text(
         title.tr,
         style: TextStyle(
-          fontSize: 13.5,
+          fontSize: FontSizes.body,
           fontWeight: FontWeight.w600,
-          color: danger ? const Color(0xFFE11D48) : null,
+          color: danger ? SemanticColors.of(context).expense : null,
         ),
       ),
-      subtitle: Text(subtitle.tr, style: const TextStyle(fontSize: 11.5)),
+      subtitle: Text(
+        subtitle.tr,
+        style: const TextStyle(fontSize: FontSizes.caption),
+      ),
     );
   }
 
@@ -1057,7 +1054,8 @@ class SettingsPage extends StatelessWidget {
         to: now,
       );
       await Backup.shareBytes(
-        fileName: 'poolland-report-${J.d(now, persian: false).replaceAll('/', '-')}.pdf',
+        fileName:
+            'poolland-report-${J.d(now, persian: false).replaceAll('/', '-')}.pdf',
         bytes: bytes,
         mimeType: 'application/pdf',
       );
@@ -1076,11 +1074,56 @@ class SettingsPage extends StatelessWidget {
     AppRepository repo, {
     required bool share,
   }) async {
-    final content = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(repo.exportData());
+    // Plain JSON stays available (interop, inspection), but the user
+    // is offered the encrypted envelope every time: a backup routinely
+    // travels through a messaging app, where plain JSON exposes every
+    // customer debt to anyone who obtains the file.
+    final encrypted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Backup format'.tr),
+        content: Text(
+          'An encrypted backup can only be restored with its passphrase. Keep the passphrase somewhere safe — it cannot be recovered.'
+              .tr,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text('Cancel'.tr),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text('Plain JSON'.tr),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text('Encrypted'.tr),
+          ),
+        ],
+      ),
+    );
+    if (encrypted == null || !context.mounted) return;
+
+    var data = repo.exportData();
+    var suffix = '';
+    if (encrypted) {
+      final passphrase = await showDialog<String>(
+        context: context,
+        builder: (_) => const _PassphraseDialog(confirm: true),
+      );
+      if (passphrase == null || !context.mounted) return;
+      // PBKDF2 runs off the UI isolate so the page does not freeze.
+      data = await compute(BackupCrypto.encryptBundle, {
+        'backup': data,
+        'passphrase': passphrase,
+      });
+      suffix = '-encrypted';
+      if (!context.mounted) return;
+    }
+
+    final content = const JsonEncoder.withIndent('  ').convert(data);
     final name =
-        'poolland-backup-${J.d(DateTime.now(), persian: false).replaceAll('/', '-')}.json';
+        'poolland-backup-${J.d(DateTime.now(), persian: false).replaceAll('/', '-')}$suffix.json';
     final ok = share
         ? await Backup.shareFile(fileName: name, content: content)
         : await Backup.saveToDevice(fileName: name, content: content);
@@ -1095,15 +1138,28 @@ class SettingsPage extends StatelessWidget {
 
   Future<void> _restore(BuildContext context, AppRepository repo) async {
     try {
-      final data = await Backup.pickJsonContent();
+      var data = await Backup.pickJsonContent();
       if (data == null) return;
       if (!context.mounted) return;
+      if (BackupCrypto.isEncrypted(data)) {
+        final passphrase = await showDialog<String>(
+          context: context,
+          builder: (_) => const _PassphraseDialog(confirm: false),
+        );
+        if (passphrase == null || !context.mounted) return;
+        // Throws FormatException on a wrong passphrase or tampering;
+        // the catch below reports it without touching current data.
+        data = await compute(BackupCrypto.decryptBundle, {
+          'envelope': data,
+          'passphrase': passphrase,
+        });
+        if (!context.mounted) return;
+      }
       final ok = await confirmDialog(
         context,
         title: 'Restore backup'.tr,
-        message:
-            'All current data will be replaced with the contents of this file. Continue?'
-                .tr,
+        message: 'All current data will be replaced with the contents of this file. Continue?'
+            .tr,
         okLabel: 'Restore',
       );
       if (!ok) return;
@@ -1152,7 +1208,7 @@ class _DataSummaryRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: FontSizes.body,
                 fontWeight: FontWeight.w800,
                 color: color,
               ),
@@ -1163,7 +1219,7 @@ class _DataSummaryRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w600,
                 color: onSurface.withValues(alpha: 0.65),
               ),
@@ -1175,13 +1231,112 @@ class _DataSummaryRow extends StatelessWidget {
 
     return Row(
       children: [
-        pill('Customers', repo.customers.length, AppTheme.primary),
+        pill(
+          'Customers',
+          repo.customers.length,
+          SemanticColors.of(context).primary,
+        ),
         const SizedBox(width: 6),
-        pill('Subscriptions', repo.subscriptions.length, AppTheme.revenue),
+        pill(
+          'Subscriptions',
+          repo.subscriptions.length,
+          SemanticColors.of(context).revenue,
+        ),
         const SizedBox(width: 6),
-        pill('Transactions', repo.transactions.length, AppTheme.info),
+        pill(
+          'Transactions',
+          repo.transactions.length,
+          SemanticColors.of(context).info,
+        ),
         const SizedBox(width: 6),
-        pill('Categories', repo.categories.length, AppTheme.receivable),
+        pill(
+          'Categories',
+          repo.categories.length,
+          SemanticColors.of(context).receivable,
+        ),
+      ],
+    );
+  }
+}
+
+/// Passphrase entry for encrypted backups. With [confirm] the user
+/// types it twice (export); without, once (restore). The passphrase
+/// itself is never stored anywhere.
+class _PassphraseDialog extends StatefulWidget {
+  const _PassphraseDialog({required this.confirm});
+
+  final bool confirm;
+
+  @override
+  State<_PassphraseDialog> createState() => _PassphraseDialogState();
+}
+
+class _PassphraseDialogState extends State<_PassphraseDialog> {
+  final _first = TextEditingController();
+  final _second = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _first.dispose();
+    _second.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final passphrase = _first.text;
+    if (widget.confirm &&
+        passphrase.length < BackupCrypto.minPassphraseLength) {
+      setState(() => _error = 'Passphrase is too short');
+      return;
+    }
+    if (widget.confirm && passphrase != _second.text) {
+      setState(() => _error = 'Passphrases do not match');
+      return;
+    }
+    Navigator.pop(context, passphrase);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Backup passphrase'.tr),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _first,
+            autofocus: true,
+            obscureText: true,
+            decoration: InputDecoration(
+              hintText:
+                  (widget.confirm
+                          ? 'Choose a passphrase (at least 8 characters)'
+                          : 'Enter the backup passphrase')
+                      .tr,
+              errorText: _error?.tr,
+            ),
+            onSubmitted: (_) {
+              if (!widget.confirm) _submit();
+            },
+          ),
+          if (widget.confirm) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _second,
+              obscureText: true,
+              decoration: InputDecoration(hintText: 'Repeat the passphrase'.tr),
+              onSubmitted: (_) => _submit(),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel'.tr),
+        ),
+        FilledButton(onPressed: _submit, child: Text('Continue'.tr)),
       ],
     );
   }
@@ -1372,11 +1527,10 @@ class RatesPage extends StatelessWidget {
                       'The base currency is Toman. Enter each currency’s rate in Toman to convert reports automatically.'
                           .tr,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: FontSizes.caption,
                         height: 1.8,
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withValues(alpha: 0.7),
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.7),
                       ),
                     ),
                   ),
@@ -1396,15 +1550,14 @@ class RatesPage extends StatelessWidget {
                       height: 42,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.primary.withValues(alpha: 0.12),
+                        color: Theme.of(context).colorScheme.primary
+                            .withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
                         c.symbol,
                         style: const TextStyle(
-                          fontSize: 13,
+                          fontSize: FontSizes.body,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1417,7 +1570,7 @@ class RatesPage extends StatelessWidget {
                           Text(
                             '${c.name.tr} (${c.code})',
                             style: const TextStyle(
-                              fontSize: 13.5,
+                              fontSize: FontSizes.body,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -1427,10 +1580,9 @@ class RatesPage extends StatelessWidget {
                                 ? 'Base currency'.tr
                                 : '1 ${c.name.tr} = ${Money.text(c.rateToBase)}',
                             style: TextStyle(
-                              fontSize: 11.5,
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurface.withValues(alpha: 0.6),
+                              fontSize: FontSizes.caption,
+                              color: Theme.of(context).colorScheme.onSurface
+                                  .withValues(alpha: 0.6),
                             ),
                           ),
                         ],
@@ -1444,16 +1596,35 @@ class RatesPage extends StatelessWidget {
                           size: 18,
                         ),
                         onPressed: () async {
+                          // A currency with records denominated in it
+                          // cannot be removed: those amounts would lose
+                          // their definition and silently re-rate.
+                          if (repo.currencyInUse(c.code)) {
+                            showSnack(
+                              context,
+                              'This currency is in use and cannot be removed.',
+                              error: true,
+                            );
+                            return;
+                          }
                           final ok = await confirmDialog(
                             context,
                             title: 'Remove currency'.tr,
-                            message:
-                                'Remove {currency}? Existing transactions will not be deleted.'
-                                    .trArgs({'currency': c.name.tr}),
+                            message: 'Remove {currency}? Existing transactions will not be deleted.'
+                                .trArgs({'currency': c.name.tr}),
                             okLabel: 'Delete'.tr,
                             danger: true,
                           );
-                          if (ok) await repo.removeCurrency(c.code);
+                          if (ok && context.mounted) {
+                            final removed = await repo.removeCurrency(c.code);
+                            if (!removed && context.mounted) {
+                              showSnack(
+                                context,
+                                'This currency is in use and cannot be removed.',
+                                error: true,
+                              );
+                            }
+                          }
                         },
                       )
                     else
@@ -1607,14 +1778,14 @@ class _AddCurrencyDialogState extends State<_AddCurrencyDialog> {
             Text(
               'Decimals'.tr,
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 6),
             SizedBox(
               width: double.infinity,
-              child: SegmentedButton<int>(
+              child: AppSegmented<int>(
                 segments: [
                   ButtonSegment(value: 0, label: Text('No decimals (0)'.tr)),
                   ButtonSegment(
@@ -1701,11 +1872,10 @@ class _CategoriesPageState extends State<CategoriesPage> {
                   Text(
                     'Scope'.tr,
                     style: TextStyle(
-                      fontSize: FontSizes.small,
+                      fontSize: FontSizes.body,
                       fontWeight: FontWeight.w700,
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.onSurface.withValues(alpha: 0.6),
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.6),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -1714,7 +1884,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                     runSpacing: Insets.sm,
                     children: [
                       for (final sc in TxnScope.values)
-                        ChoiceChip(
+                        AppChoiceChip(
                           label: Text(sc.label),
                           showCheckmark: false,
                           selected: _scope == sc,
@@ -1807,8 +1977,8 @@ class _CategoriesPageState extends State<CategoriesPage> {
                 : Icons.trending_down_rounded,
             size: 18,
             color: kind == TxnKind.income
-                ? const Color(0xFF16A34A)
-                : const Color(0xFFE11D48),
+                ? SemanticColors.of(context).revenue
+                : SemanticColors.of(context).expense,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -1817,7 +1987,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: child ? 13 : 13.5,
+                fontSize: FontSizes.body,
                 color: child ? onSurface.withValues(alpha: 0.8) : null,
               ),
             ),
@@ -1829,9 +1999,9 @@ class _CategoriesPageState extends State<CategoriesPage> {
               size: 18,
               color: c.isShortcut
                   ? (kind == TxnKind.income
-                        ? AppTheme.revenue
-                        : AppTheme.expense)
-                  : onSurface.withValues(alpha: 0.45),
+                        ? SemanticColors.of(context).revenue
+                        : SemanticColors.of(context).expense)
+                  : onSurface.withValues(alpha: 0.65),
             ),
             onPressed: () => repo.toggleCategoryShortcut(c.id),
           ),
@@ -1965,15 +2135,13 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
           children: [
             TextField(
               controller: _nameCtrl,
-              decoration: InputDecoration(
-                hintText: 'e.g. Server purchase'.tr,
-              ),
+              decoration: InputDecoration(hintText: 'e.g. Server purchase'.tr),
             ),
             const SizedBox(height: 14),
             Text(
               'Parent category'.tr,
               style: const TextStyle(
-                fontSize: 12.5,
+                fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1993,7 +2161,10 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
                   child: Text('Top-level category'.tr),
                 ),
                 for (final t in widget.tops)
-                  DropdownMenuItem<String?>(value: t.id, child: Text(t.name.tr)),
+                  DropdownMenuItem<String?>(
+                    value: t.id,
+                    child: Text(t.name.tr),
+                  ),
               ],
               onChanged: (v) => setState(() => _parentValue = v ?? ''),
             ),
@@ -2005,7 +2176,7 @@ class _CategoryEditDialogState extends State<_CategoryEditDialog> {
               onChanged: (v) => setState(() => _isShortcut = v ?? false),
               title: Text(
                 'Pin as shortcut on main sheet'.tr,
-                style: const TextStyle(fontSize: 12.5),
+                style: const TextStyle(fontSize: FontSizes.caption),
               ),
             ),
           ],
@@ -2076,9 +2247,8 @@ class ArchivedCustomersPage extends StatelessWidget {
           ? EmptyState(
               icon: Icons.inventory_2_outlined,
               title: 'No archived customers'.tr,
-              text:
-                  'Archived customers appear here so you can restore them anytime.'
-                      .tr,
+              text: 'Archived customers appear here so you can restore them anytime.'
+                  .tr,
             )
           : RepaintBoundary(
               child: ListView.separated(
@@ -2108,7 +2278,7 @@ class ArchivedCustomersPage extends StatelessWidget {
                           child: Text(
                             c.name.characters.first,
                             style: const TextStyle(
-                              fontSize: 15,
+                              fontSize: FontSizes.title,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
@@ -2123,7 +2293,7 @@ class ArchivedCustomersPage extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: FontSizes.body,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -2135,9 +2305,9 @@ class ArchivedCustomersPage extends StatelessWidget {
                                           ? '${'Creditor'.tr}: ${Money.text(-debt)}'
                                           : 'Settled'.tr),
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: FontSizes.caption,
                                   color: debt > 0
-                                      ? AppTheme.expense
+                                      ? SemanticColors.of(context).expense
                                       : onSurface.withValues(alpha: 0.6),
                                 ),
                               ),
@@ -2180,10 +2350,8 @@ class BudgetsManagePage extends StatelessWidget {
       resizeToAvoidBottomInset: false,
       appBar: AppBar(title: Text('Monthly budgets'.tr)),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showLedgerSheet(
-          context,
-          builder: (_) => const BudgetEditSheet(),
-        ),
+        onPressed: () =>
+            showLedgerSheet(context, builder: (_) => const BudgetEditSheet()),
         icon: const Icon(Icons.add_rounded),
         label: Text('New budget'.tr),
       ),
@@ -2191,9 +2359,8 @@ class BudgetsManagePage extends StatelessWidget {
           ? EmptyState(
               icon: Icons.pie_chart_outline_rounded,
               title: 'Monthly budgets'.tr,
-              text:
-                  'Set a monthly limit for each category (such as food or transport); this page will show how much of each limit remains.'
-                      .tr,
+              text: 'Set a monthly limit for each category (such as food or transport); this page will show how much of each limit remains.'
+                  .tr,
             )
           : RepaintBoundary(
               child: ListView.separated(
@@ -2204,8 +2371,10 @@ class BudgetsManagePage extends StatelessWidget {
                   final u = usages[index];
                   final pct = u.ratio;
                   final Color color = pct >= 1
-                      ? AppTheme.expense
-                      : (pct >= 0.8 ? AppTheme.warning : AppTheme.revenue);
+                      ? SemanticColors.of(context).expense
+                      : (pct >= 0.8
+                            ? SemanticColors.of(context).warning
+                            : SemanticColors.of(context).revenue);
                   return CardBox(
                     onTap: () => showLedgerSheet(
                       context,
@@ -2222,7 +2391,7 @@ class BudgetsManagePage extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: FontSizes.body,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -2230,7 +2399,7 @@ class BudgetsManagePage extends StatelessWidget {
                             Text(
                               '${Money.text(u.spent, compact: true)} / ${Money.text(u.budget.limit, compact: true)}',
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: FontSizes.caption,
                                 fontWeight: FontWeight.w700,
                                 color: color,
                               ),
@@ -2299,9 +2468,8 @@ class RecurringManagePage extends StatelessWidget {
           ? EmptyState(
               icon: Icons.autorenew_rounded,
               title: 'Recurring transactions'.tr,
-              text:
-                  'Set up rent, internet, subscriptions, and salary once; the app will record them automatically on schedule.'
-                      .tr,
+              text: 'Set up rent, internet, subscriptions, and salary once; the app will record them automatically on schedule.'
+                  .tr,
             )
           : RepaintBoundary(
               child: ListView.separated(
@@ -2311,7 +2479,9 @@ class RecurringManagePage extends StatelessWidget {
                 itemBuilder: (context, index) {
                   final rule = rules[index];
                   final isIncome = rule.kind == TxnKind.income;
-                  final color = isIncome ? AppTheme.revenue : AppTheme.expense;
+                  final color = isIncome
+                      ? SemanticColors.of(context).revenue
+                      : SemanticColors.of(context).expense;
                   final next = rule.nextDue(DateTime.now());
                   return CardBox(
                     onTap: () => showLedgerSheet(
@@ -2334,7 +2504,7 @@ class RecurringManagePage extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  fontSize: 13.5,
+                                  fontSize: FontSizes.body,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -2352,7 +2522,7 @@ class RecurringManagePage extends StatelessWidget {
                                             'date': J.d(next),
                                           }),
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: FontSizes.caption,
                                   color: onSurface.withValues(alpha: 0.6),
                                 ),
                               ),
@@ -2362,7 +2532,7 @@ class RecurringManagePage extends StatelessWidget {
                         if (!rule.enabled)
                           TagChip(
                             'Inactive',
-                            color: onSurface.withValues(alpha: 0.5),
+                            color: onSurface.withValues(alpha: 0.65),
                             dense: true,
                           ),
                         IconButton(
@@ -2417,17 +2587,20 @@ class _BiometricUnlockTileState extends State<_BiometricUnlockTile> {
           contentPadding: EdgeInsets.zero,
           value: repo.biometricUnlock,
           onChanged: repo.setBiometricUnlock,
-          secondary: const _SettingIconBadge(
+          secondary: _SettingIconBadge(
             icon: Icons.fingerprint_rounded,
-            color: AppTheme.revenue,
+            color: SemanticColors.of(context).revenue,
           ),
           title: Text(
             'Unlock with fingerprint'.tr,
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              fontSize: FontSizes.body,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           subtitle: Text(
             'The PIN still works if the sensor fails'.tr,
-            style: const TextStyle(fontSize: 11.5),
+            style: const TextStyle(fontSize: FontSizes.caption),
           ),
         ),
         Divider(color: Theme.of(context).dividerColor),

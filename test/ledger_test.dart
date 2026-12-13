@@ -85,15 +85,18 @@ void main() {
       expect(s.cashOut, 400000);
     });
 
-    test('Payable settlements reduce cash but do not change profit', () {
+    test('Cash-basis profit moves only when a payable is paid', () {
       final s = Ledger.summarize([
         txn(kind: TxnKind.expense, amount: 200000, credit: true),
         txn(kind: TxnKind.payablePayment, amount: 80000),
       ]);
+      // Recorded obligation stays visible separately from cash profit.
       expect(s.expense, 200000);
+      expect(s.expensePaid, 80000);
       expect(s.payablePayments, 80000);
-      expect(s.profit, -200000);
+      expect(s.profit, -80000);
       expect(s.cashOut, 80000);
+      expect(s.profit, s.netCash);
     });
 
     test('Currency conversion uses the recorded rate', () {
@@ -172,13 +175,48 @@ void main() {
       expect(s.netCash, 0);
     });
 
-    test('A refund does not move per-currency balances either', () {
+    test('A cash refund does not move per-currency balances either', () {
       final c = customer();
       final txns = [
         txn(kind: TxnKind.income, amount: 40, credit: true, currency: 'USD'),
         txn(kind: TxnKind.refund, amount: 40, currency: 'USD'),
       ];
       expect(Ledger.customerCurrencyTotals(c, txns), {'USD': 40.0});
+    });
+
+    test('Cancelling an unpaid credit sale clears the debt, not profit', () {
+      final c = customer();
+      final txns = [
+        txn(kind: TxnKind.income, amount: 500000, credit: true),
+        // Debt cancellation: no cash ever arrived, none leaves.
+        txn(kind: TxnKind.refund, amount: 500000, credit: true),
+      ];
+      expect(Ledger.customerBalance(c, txns), 0);
+      expect(Ledger.totals([c], txns).receivable, 0);
+      expect(Ledger.customerCurrencyTotals(c, txns), isEmpty);
+      final s = Ledger.summarize(txns);
+      expect(s.sales, 500000);
+      expect(s.income, 0);
+      expect(s.refunds, 0);
+      expect(s.creditRefunds, 500000);
+      expect(s.profit, 0);
+      expect(s.netCash, 0);
+    });
+
+    test('Partly paid cancellation: cash back plus debt cancelled', () {
+      final c = customer();
+      final txns = [
+        txn(kind: TxnKind.income, amount: 500000, credit: true),
+        txn(kind: TxnKind.receive, amount: 200000),
+        txn(kind: TxnKind.refund, amount: 200000), // cash handed back
+        txn(kind: TxnKind.refund, amount: 300000, credit: true), // debt off
+      ];
+      expect(Ledger.customerBalance(c, txns), 0);
+      final s = Ledger.summarize(txns);
+      expect(s.profit, 0);
+      expect(s.netCash, 0);
+      expect(s.refunds, 200000);
+      expect(s.creditRefunds, 300000);
     });
 
     test('Overpayment produces a negative balance (payable)', () {
@@ -290,16 +328,15 @@ void main() {
       expect(day.expense, 0);
     });
 
-    test('A refund is kept out of both bars, like the other two series', () {
+    test('A cash refund is a chart outflow, like the summary profit', () {
       final txns = [
         txn(kind: TxnKind.income, amount: 100000, date: now),
         txn(kind: TxnKind.refund, amount: 30000, date: now),
       ];
       final day = Ledger.dailySeries(txns, days: 1, endDay: now).single;
       expect(day.income, 100000);
-      expect(day.expense, 0);
-      // It still reduces profit where profit is computed.
-      expect(Ledger.summarize(txns).profit, 70000);
+      expect(day.expense, 30000);
+      expect(day.income - day.expense, Ledger.summarize(txns).profit);
     });
 
     test('The daily, weekly and monthly series agree about one period', () {
@@ -325,9 +362,10 @@ void main() {
       expect(day.income, Ledger.summarize(txns).income);
       expect(day.expense, week.expense);
       expect(day.expense, month.expense);
-      expect(day.expense, Ledger.summarize(txns).expense);
+      expect(day.expense, Ledger.summarize(txns).cashOut);
       expect(day.income, 320000); // 120000 cash + 200000 collected
-      expect(day.expense, 40000);
+      expect(day.expense, 50000); // 40000 cash expense + 10000 cash refund
+      expect(day.income - day.expense, Ledger.summarize(txns).profit);
     });
   });
 

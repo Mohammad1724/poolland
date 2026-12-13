@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/core/localization.dart';
+import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 
 /// Widget tests for the save-feedback and live-preview UX improvements.
@@ -201,7 +202,7 @@ void main() {
       expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
       final bar = tester.widget<SnackBar>(find.byType(SnackBar));
       expect(bar.duration, kSnackErrorDuration);
-      expect(bar.backgroundColor, const Color(0xFFB91C1C));
+      expect(bar.backgroundColor, SemanticColors.light.dangerFill);
     });
 
     testWidgets('an action keeps the bar long enough to be used', (
