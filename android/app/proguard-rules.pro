@@ -48,3 +48,4 @@
 -dontwarn org.checkerframework.**
 -dontwarn org.codehaus.mojo.animal_sniffer.**
 -dontwarn org.jspecify.annotations.**
+-dontwarn com.google.android.play.core.**
