@@ -22,10 +22,15 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.3'
           cache: true
 
       - name: Prepare Flutter project
         run: flutter pub get
+      - name: Analyze (publish gate)
+      run: flutter analyze --no-fatal-infos
+      - name: Run tests (publish gate)
+      run: flutter test --concurrency=1
 
       # --no-web-resources-cdn keeps the build free of Google's gstatic CDN,
       # so the web app also loads on networks where Google is unreachable.
