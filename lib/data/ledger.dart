@@ -150,6 +150,38 @@ class Balances {
   double get net => receivable - payable;
 }
 
+/// Customer counts for the business dashboard.
+///
+/// [active] and [expiring] are mutually exclusive per customer: a
+/// customer with any current subscription inside the reminder window
+/// counts as expiring, not active. [nearVolumeLimit] is about data
+/// volume only (used/limit >= [Ledger.nearVolumeThreshold]) and never
+/// inferred from expiry; subscriptions whose volume was not recorded
+/// are counted in [missingVolumeSubscriptions] so the UI can say so
+/// instead of presenting an undercount as fact.
+class CustomerStats {
+  final int total;
+  final int active;
+  final int expiring;
+  final int nearVolumeLimit;
+
+  /// Current, non-expired subscriptions of non-archived customers whose
+  /// total and/or used volume is not recorded (or not valid).
+  final int missingVolumeSubscriptions;
+
+  /// Distinct customers behind [missingVolumeSubscriptions].
+  final int missingVolumeCustomers;
+
+  const CustomerStats({
+    this.total = 0,
+    this.active = 0,
+    this.expiring = 0,
+    this.nearVolumeLimit = 0,
+    this.missingVolumeSubscriptions = 0,
+    this.missingVolumeCustomers = 0,
+  });
+}
+
 class Ledger {
   Ledger._();
 
@@ -688,6 +720,60 @@ class Ledger {
 
   static int activeCount(List<Subscription> subs, {DateTime? now}) =>
       subs.where((s) => subStatus(s, now: now) != SubStatus.expired).length;
+
+  /// Used/limit ratio at or above which a subscription counts as
+  /// «در حال محدود شدن» (volume near exhaustion).
+  static const double nearVolumeThreshold = 0.80;
+
+  /// Dashboard customer counts. Only current (non-superseded)
+  /// subscriptions of non-archived customers are considered; expired
+  /// subscriptions count for nothing here — in particular they are
+  /// never reported as near the volume limit.
+  static CustomerStats customerStats(
+    List<Customer> customers,
+    List<Subscription> subscriptions, {
+    DateTime? now,
+    int reminderDays = 3,
+  }) {
+    final live = customers.where((c) => !c.archived).toList();
+    final liveIds = live.map((c) => c.id).toSet();
+    final superseded = supersededIds(subscriptions);
+    final activeIds = <String>{};
+    final expiringIds = <String>{};
+    final nearVolumeIds = <String>{};
+    final missingVolumeCustomerIds = <String>{};
+    var missingVolumeSubscriptions = 0;
+
+    for (final sub in subscriptions) {
+      if (!liveIds.contains(sub.customerId)) continue;
+      if (superseded.contains(sub.id)) continue;
+      final status = subStatus(sub, now: now, reminderDays: reminderDays);
+      if (status == SubStatus.expired) continue;
+      if (status == SubStatus.expiringSoon) {
+        expiringIds.add(sub.customerId);
+      } else {
+        activeIds.add(sub.customerId);
+      }
+      final ratio = sub.volumeRatio;
+      if (ratio == null) {
+        missingVolumeSubscriptions++;
+        missingVolumeCustomerIds.add(sub.customerId);
+      } else if (ratio >= nearVolumeThreshold) {
+        nearVolumeIds.add(sub.customerId);
+      }
+    }
+    // Expiring wins over active for the same customer.
+    activeIds.removeAll(expiringIds);
+
+    return CustomerStats(
+      total: live.length,
+      active: activeIds.length,
+      expiring: expiringIds.length,
+      nearVolumeLimit: nearVolumeIds.length,
+      missingVolumeSubscriptions: missingVolumeSubscriptions,
+      missingVolumeCustomers: missingVolumeCustomerIds.length,
+    );
+  }
 
   /// Suggested renewal end date (using Jalali months).
   static DateTime suggestEnd(DateTime start, int months) =>

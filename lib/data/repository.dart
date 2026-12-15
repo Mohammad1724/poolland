@@ -17,6 +17,10 @@ import 'ledger.dart';
 import 'models.dart';
 import 'store.dart';
 
+/// Sentinel distinguishing an omitted volume argument (inherit from
+/// plan/previous period) from an explicit null (user cleared it).
+const Object _volumeUnset = Object();
+
 /// Core app repository: keeps data in memory, stores it in Hive,
 /// and notifies the UI of changes.
 class AppRepository extends ChangeNotifier {
@@ -660,6 +664,8 @@ class AppRepository extends ChangeNotifier {
     String note = '',
     String? categoryId,
     int deviceCount = 1,
+    Object? dataLimitGb = _volumeUnset,
+    Object? usedGb = _volumeUnset,
     String? operationId,
   }) {
     if (operationId == null) {
@@ -677,6 +683,8 @@ class AppRepository extends ChangeNotifier {
         note: note,
         categoryId: categoryId,
         deviceCount: deviceCount,
+        dataLimitGb: dataLimitGb,
+        usedGb: usedGb,
       );
     }
     final inFlight = _salesInFlight[operationId];
@@ -695,6 +703,8 @@ class AppRepository extends ChangeNotifier {
       note: note,
       categoryId: categoryId,
       deviceCount: deviceCount,
+      dataLimitGb: dataLimitGb,
+      usedGb: usedGb,
       operationId: operationId,
     );
     _salesInFlight[operationId] = future;
@@ -725,6 +735,8 @@ class AppRepository extends ChangeNotifier {
     String note = '',
     String? categoryId,
     int deviceCount = 1,
+    Object? dataLimitGb = _volumeUnset,
+    Object? usedGb = _volumeUnset,
     String? operationId,
   }) async {
     final saleCategoryId = (categoryId == null || categoryId.isEmpty)
@@ -752,6 +764,19 @@ class AppRepository extends ChangeNotifier {
             note: note,
             autoRenew: autoRenew,
             createdAt: DateTime.now(),
+            // Omitted limit inherits the plan's; an explicit null is
+            // the user clearing the field and stays unknown. Used
+            // volume starts unknown unless the form entered it.
+            dataLimitGb: identical(dataLimitGb, _volumeUnset)
+                ? plan?.dataLimitGb
+                : dataLimitGb as double?,
+            usedGb: identical(usedGb, _volumeUnset)
+                ? null
+                : usedGb as double?,
+            volumeUpdatedAt:
+                !identical(usedGb, _volumeUnset) && usedGb != null
+                ? DateTime.now()
+                : null,
           );
     if (existingRaw == null) await store.putSubscription(s);
 
@@ -824,6 +849,8 @@ class AppRepository extends ChangeNotifier {
     DateTime? start,
     String? categoryId,
     String? note,
+    Object? dataLimitGb = _volumeUnset,
+    Object? usedGb = _volumeUnset,
     String? operationId,
   }) async {
     final customer = customerById(old.customerId);
@@ -852,6 +879,13 @@ class AppRepository extends ChangeNotifier {
           : 'Renewal: {plan}'.trArgs({'plan': old.planName.tr}),
       categoryId: categoryId,
       deviceCount: old.deviceCount,
+      // A renewal starts a fresh volume period: the limit carries over
+      // from the old subscription (then the plan), used resets to
+      // unknown unless the caller entered a value.
+      dataLimitGb: identical(dataLimitGb, _volumeUnset)
+          ? (old.dataLimitGb ?? plan?.dataLimitGb)
+          : dataLimitGb,
+      usedGb: usedGb,
       operationId: operationId,
     );
   }
@@ -1318,6 +1352,7 @@ class AppRepository extends ChangeNotifier {
       durationValue: p.durationValue,
       durationUnit: p.durationUnit,
       note: p.note,
+      dataLimitGb: p.dataLimitGb,
     );
     await store.putPlan(created);
     plans = [...plans, created]..sort((a, b) => a.name.compareTo(b.name));
@@ -2365,6 +2400,7 @@ class AppRepository extends ChangeNotifier {
           currency: plan.currency,
           deviceCount: 1 + rnd.nextInt(2),
           createdAt: start,
+          dataLimitGb: plan.dataLimitGb,
         );
         await store.putSubscription(sub);
         await store.putTxn(

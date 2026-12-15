@@ -307,7 +307,7 @@ class LocalStore {
 
   /// Default sales plans.
   static List<Plan> defaultPlans() => [
-    Plan(id: newId(), name: '1 month, 50 GB', price: 250000),
+    Plan(id: newId(), name: '1 month, 50 GB', price: 250000, dataLimitGb: 50),
     Plan(id: newId(), name: '1 month, unlimited', price: 350000),
     Plan(
       id: newId(),
@@ -633,6 +633,7 @@ class LocalStore {
           throw const FormatException('A plan record has no name.');
         }
         checkAmount(r['price'], 'plan price');
+        checkAmount(r['dataLimitGb'], 'plan data volume', positive: true);
         checkCurrency(r['currency'], 'plan');
         checkEnum(r['durationUnit'], 'plan duration unit', [
           for (final u in PlanDurationUnit.values) u.name,
@@ -678,6 +679,18 @@ class LocalStore {
           );
         }
         checkAmount(r['amount'], 'subscription amount');
+        checkAmount(
+          r['dataLimitGb'],
+          'subscription data volume',
+          positive: true,
+        );
+        checkAmount(r['usedGb'], 'subscription used volume');
+        if (r['usedGb'] != null && r['dataLimitGb'] == null) {
+          throw const FormatException(
+            'A subscription records used volume without a total volume.',
+          );
+        }
+        checkDate(r['volumeUpdatedAt'], 'subscription volume update date');
         checkCurrency(r['currency'], 'subscription');
         final devices = r['deviceCount'];
         if (devices != null &&

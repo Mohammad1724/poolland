@@ -121,11 +121,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('This month'), findsOneWidget);
-    expect(find.text('Cash profit'), findsOneWidget);
-    expect(find.text('Month-end forecast'), findsOneWidget);
+    // Specified business dashboard: chart + customer counts.
+    expect(find.text('Income and expense chart'), findsWidgets);
+    expect(find.text('Total customers'), findsOneWidget);
+    expect(find.text('Customers near volume limit'), findsOneWidget);
+    expect(find.text('Cash profit'), findsNothing);
+    expect(find.text('Month-end forecast'), findsNothing);
     expect(find.text('Recorded expenses'), findsNothing);
-    expect(find.text('Recent transactions'), findsNothing);
   });
 
   testWidgets('Personal-only dashboard hides business-only balances', (
@@ -137,7 +139,9 @@ void main() {
     expect(find.text('Business receivables'), findsNothing);
     expect(find.text('Business payables'), findsNothing);
     expect(find.text('Business cash balance (today)'), findsNothing);
-    expect(find.text('Month-end forecast'), findsOneWidget);
+    expect(find.text('Month-end forecast'), findsNothing);
+    expect(find.text('Unregistered transactions'), findsOneWidget);
+    expect(find.text('10 recent transactions'), findsOneWidget);
     expect(find.text('Recorded expenses'), findsNothing);
     expect(find.text('Personal'), findsWidgets);
   });

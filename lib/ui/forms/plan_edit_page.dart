@@ -142,6 +142,7 @@ class _PlanEditPageState extends State<PlanEditPage> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _price = TextEditingController();
+  final _dataLimit = TextEditingController();
   final _note = TextEditingController();
   late String _currency;
   int _duration = 1;
@@ -162,6 +163,12 @@ class _PlanEditPageState extends State<PlanEditPage> {
         decimals: Money.decimals(p.currency),
       );
       _currency = p.currency;
+      if (p.dataLimitGb != null) {
+        _dataLimit.text = groupedNumber(
+          p.dataLimitGb!,
+          decimals: p.dataLimitGb! == p.dataLimitGb!.roundToDouble() ? 0 : 2,
+        );
+      }
       _duration = p.durationValue;
       _unit = p.durationUnit;
       _note.text = p.note;
@@ -173,6 +180,7 @@ class _PlanEditPageState extends State<PlanEditPage> {
   void dispose() {
     _name.dispose();
     _price.dispose();
+    _dataLimit.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -181,6 +189,9 @@ class _PlanEditPageState extends State<PlanEditPage> {
     if (_formKey.currentState?.validate() != true) return;
     final repo = context.read<AppRepository>();
     final price = parseAmount(_price.text);
+    final dataLimit = _dataLimit.text.trim().isEmpty
+        ? null
+        : tryParseAmount(_dataLimit.text);
     final base = Plan(
       id: widget.existing?.id ?? '',
       name: _name.text.trim(),
@@ -190,6 +201,7 @@ class _PlanEditPageState extends State<PlanEditPage> {
       durationUnit: _unit,
       note: _note.text.trim(),
       archived: _archived,
+      dataLimitGb: dataLimit,
     );
     // Resolved before the write: the page pops itself right after it, and
     // the confirmation has to outlive the page.
@@ -341,6 +353,23 @@ class _PlanEditPageState extends State<PlanEditPage> {
                 ],
                 selected: {_unit},
                 onSelectionChanged: (s) => setState(() => _unit = s.first),
+              ),
+              const SizedBox(height: 14),
+              AppTextField(
+                controller: _dataLimit,
+                label: 'Total volume (GB, optional)',
+                hint: 'e.g. 50',
+                icon: Icons.data_usage_rounded,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return null;
+                  final parsed = tryParseAmount(v);
+                  return parsed == null || !parsed.isFinite || parsed <= 0
+                      ? 'Enter a valid volume in GB'
+                      : null;
+                },
               ),
               const SizedBox(height: 16),
               AppTextField(

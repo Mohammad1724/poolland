@@ -4,6 +4,32 @@ import 'package:shamsi_date/shamsi_date.dart';
 import '../core/jalali_utils.dart';
 import '../core/localization.dart';
 
+/// Sentinel for nullable copyWith fields: distinguishes "leave as is"
+/// (argument omitted) from "clear it" (argument explicitly null).
+const Object _unset = Object();
+
+/// Best-effort total volume, in GB, mentioned in a plan/subscription name
+/// such as `1 month, 50 GB` or `۱ ماه، ۵۰ گیگ`. Used only to prefill the
+/// volume field in the subscription form — never saved silently, because
+/// a name is a label, not a measurement. Returns null when the name does
+/// not state a volume (unlimited plans included).
+double? planVolumeGbFromName(String name) {
+  var text = name;
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    text = text.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  text = text.replaceAll('٫', '.');
+  final match = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*(?:gb|gigabytes?|گیگابایت|گیگ)',
+    caseSensitive: false,
+  ).firstMatch(text);
+  if (match == null) return null;
+  final value = double.tryParse(match.group(1)!.replaceAll(',', '.'));
+  return value != null && value.isFinite && value > 0 ? value : null;
+}
+
 /// ============================================================
 ///  Data models for the VPN ledger.
 ///  All models are stored as Maps (compatible with Hive and JSON).
@@ -498,6 +524,17 @@ class Subscription {
   final bool autoRenew;
   final DateTime createdAt;
 
+  /// Optional data volume, in GB. poolland has no panel sync, so these
+  /// are entered by hand (or inherited from the plan/previous period);
+  /// null means "not recorded", never zero. The dashboard's
+  /// near-volume-limit count only uses subscriptions where both are
+  /// known — it never guesses volume from the expiry date.
+  final double? dataLimitGb;
+  final double? usedGb;
+
+  /// When [usedGb] was last entered/changed, if known.
+  final DateTime? volumeUpdatedAt;
+
   const Subscription({
     required this.id,
     required this.customerId,
@@ -511,7 +548,22 @@ class Subscription {
     this.note = '',
     this.autoRenew = false,
     required this.createdAt,
+    this.dataLimitGb,
+    this.usedGb,
+    this.volumeUpdatedAt,
   });
+
+  /// Used share of the volume limit, or null when either side is unknown
+  /// (or the limit is not a positive finite number). Can exceed 1.
+  double? get volumeRatio {
+    final limit = dataLimitGb;
+    final used = usedGb;
+    if (limit == null || used == null) return null;
+    if (!limit.isFinite || !used.isFinite || limit <= 0 || used < 0) {
+      return null;
+    }
+    return used / limit;
+  }
 
   int get durationDays => endDate.difference(startDate).inDays + 1;
 
@@ -526,6 +578,9 @@ class Subscription {
     int? deviceCount,
     String? note,
     bool? autoRenew,
+    Object? dataLimitGb = _unset,
+    Object? usedGb = _unset,
+    Object? volumeUpdatedAt = _unset,
   }) => Subscription(
     id: id,
     customerId: customerId ?? this.customerId,
@@ -539,6 +594,13 @@ class Subscription {
     note: note ?? this.note,
     autoRenew: autoRenew ?? this.autoRenew,
     createdAt: createdAt,
+    dataLimitGb: identical(dataLimitGb, _unset)
+        ? this.dataLimitGb
+        : dataLimitGb as double?,
+    usedGb: identical(usedGb, _unset) ? this.usedGb : usedGb as double?,
+    volumeUpdatedAt: identical(volumeUpdatedAt, _unset)
+        ? this.volumeUpdatedAt
+        : volumeUpdatedAt as DateTime?,
   );
 
   Map<String, dynamic> toMap() => {
@@ -554,6 +616,9 @@ class Subscription {
     'note': note,
     'autoRenew': autoRenew,
     'createdAt': createdAt.millisecondsSinceEpoch,
+    'dataLimitGb': dataLimitGb,
+    'usedGb': usedGb,
+    'volumeUpdatedAt': volumeUpdatedAt?.millisecondsSinceEpoch,
   };
 
   factory Subscription.fromMap(Map map) => Subscription(
@@ -576,6 +641,14 @@ class Subscription {
       (map['createdAt'] as num?)?.toInt() ??
           DateTime.now().millisecondsSinceEpoch,
     ),
+    // Older records have no volume keys: unknown, not zero.
+    dataLimitGb: (map['dataLimitGb'] as num?)?.toDouble(),
+    usedGb: (map['usedGb'] as num?)?.toDouble(),
+    volumeUpdatedAt: map['volumeUpdatedAt'] is num
+        ? DateTime.fromMillisecondsSinceEpoch(
+            (map['volumeUpdatedAt'] as num).toInt(),
+          )
+        : null,
   );
 }
 
@@ -592,6 +665,11 @@ class Plan {
   final String note;
   final bool archived;
 
+  /// Optional total data volume of this plan, in GB. New sales and
+  /// renewals inherit it as the subscription's limit; null = unknown /
+  /// unlimited, never zero.
+  final double? dataLimitGb;
+
   const Plan({
     required this.id,
     required this.name,
@@ -601,6 +679,7 @@ class Plan {
     this.durationUnit = PlanDurationUnit.month,
     this.note = '',
     this.archived = false,
+    this.dataLimitGb,
   });
 
   int get durationDays =>
@@ -635,6 +714,7 @@ class Plan {
     PlanDurationUnit? durationUnit,
     String? note,
     bool? archived,
+    Object? dataLimitGb = _unset,
   }) => Plan(
     id: id,
     name: name ?? this.name,
@@ -644,6 +724,9 @@ class Plan {
     durationUnit: durationUnit ?? this.durationUnit,
     note: note ?? this.note,
     archived: archived ?? this.archived,
+    dataLimitGb: identical(dataLimitGb, _unset)
+        ? this.dataLimitGb
+        : dataLimitGb as double?,
   );
 
   Map<String, dynamic> toMap() => {
@@ -655,6 +738,7 @@ class Plan {
     'durationUnit': durationUnit.name,
     'note': note,
     'archived': archived,
+    'dataLimitGb': dataLimitGb,
   };
 
   factory Plan.fromMap(Map map) => Plan(
@@ -669,6 +753,7 @@ class Plan {
     ),
     note: '${map['note'] ?? ''}',
     archived: map['archived'] as bool? ?? false,
+    dataLimitGb: (map['dataLimitGb'] as num?)?.toDouble(),
   );
 }
 

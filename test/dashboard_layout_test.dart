@@ -10,70 +10,95 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('DashboardLayout model', () {
-    test('quiet default: profit, forecast, upcoming shown', () {
-      for (final scope in TxnScope.values) {
-        final layout = DashboardLayout.defaults(scope);
-        expect(layout.shown, [
-          DashboardSection.profit,
-          DashboardSection.forecast,
-          DashboardSection.upcoming,
-        ]);
-      }
+    test('specified defaults per scope, in order', () {
+      expect(DashboardLayout.defaults(TxnScope.personal).shown, [
+        DashboardSection.trend,
+        DashboardSection.pending,
+        DashboardSection.recent,
+      ]);
+      expect(DashboardLayout.defaults(TxnScope.business).shown, [
+        DashboardSection.trend,
+        DashboardSection.customers,
+      ]);
+      // Scope-bound sections never leak across.
+      expect(
+        DashboardLayout.defaults(TxnScope.personal).order,
+        isNot(contains(DashboardSection.customers)),
+      );
+      expect(
+        DashboardLayout.defaults(TxnScope.business).order,
+        isNot(contains(DashboardSection.pending)),
+      );
     });
 
-    test('encode/parse round-trips order and visibility per scope', () {
+    test('encode writes v3 and round-trips order and visibility', () {
       final layout = DashboardLayout.defaults(TxnScope.business)
-          .toggled(DashboardSection.recent, true)
-          .shifted(DashboardSection.recent, -5)
-          .toggled(DashboardSection.forecast, false);
+          .toggled(DashboardSection.profit, true)
+          .shifted(DashboardSection.customers, -1)
+          .toggled(DashboardSection.trend, false);
+      expect(layout.encode(), startsWith('v3:'));
       final parsed = DashboardLayout.parse(
         layout.encode(),
         TxnScope.business,
       );
       expect(parsed.order, layout.order);
       expect(parsed.visible, layout.visible);
-      expect(parsed.shown.first, DashboardSection.recent);
     });
 
-    test('legacy visible|hidden encoding still parses', () {
+    test('pre-spec layouts reset once to the specified defaults', () {
+      for (final encoded in [
+        'profit,upcoming|forecast', // legacy visible|hidden
+        'v2:profit,forecast,upcoming,trend,recent|profit,forecast,upcoming',
+        'v2:cash,profit|profit',
+      ]) {
+        expect(
+          DashboardLayout.parse(encoded, TxnScope.personal).shown,
+          DashboardLayout.defaults(TxnScope.personal).shown,
+          reason: encoded,
+        );
+        expect(
+          DashboardLayout.parse(encoded, TxnScope.business).shown,
+          DashboardLayout.defaults(TxnScope.business).shown,
+          reason: encoded,
+        );
+      }
+    });
+
+    test('v3 unknown ids dropped, missing sections appended hidden', () {
       final parsed = DashboardLayout.parse(
-        'profit,upcoming|forecast',
+        'v3:trend,from_the_future,pending|trend,pending',
         TxnScope.personal,
       );
       expect(parsed.shown, [
-        DashboardSection.profit,
-        DashboardSection.upcoming,
+        DashboardSection.trend,
+        DashboardSection.pending,
       ]);
-      expect(parsed.order[2], DashboardSection.forecast);
-    });
-
-    test('unknown ids dropped, missing sections appended hidden', () {
-      final parsed = DashboardLayout.parse(
-        'profit,from_the_future|forecast',
-        TxnScope.personal,
-      );
-      expect(parsed.shown, [DashboardSection.profit]);
       expect(parsed.order, contains(DashboardSection.budgets));
       expect(parsed.visible, isNot(contains(DashboardSection.budgets)));
-      // Business-only sections never leak into the personal layout.
-      expect(parsed.order, isNot(contains(DashboardSection.cash)));
+      expect(parsed.order, isNot(contains(DashboardSection.customers)));
     });
 
     test('moved uses ReorderableListView index semantics', () {
       final layout = DashboardLayout.defaults(TxnScope.personal);
       final moved = layout.moved(0, 3);
-      expect(moved.order[2], DashboardSection.profit);
+      expect(moved.order[2], DashboardSection.trend);
       expect(layout.moved(0, 0).order, layout.order);
     });
 
     test('settings map round-trips both layouts', () {
       const settings = AppSettings(
-        dashboardLayoutPersonal: 'profit|forecast',
-        dashboardLayoutBusiness: 'cash,profit|forecast',
+        dashboardLayoutPersonal: 'v3:trend,pending,recent|trend,pending',
+        dashboardLayoutBusiness: 'v3:trend,customers|trend,customers',
       );
       final restored = AppSettings.fromMap(settings.toMap());
-      expect(restored.dashboardLayoutPersonal, 'profit|forecast');
-      expect(restored.dashboardLayoutBusiness, 'cash,profit|forecast');
+      expect(
+        restored.dashboardLayoutPersonal,
+        'v3:trend,pending,recent|trend,pending',
+      );
+      expect(
+        restored.dashboardLayoutBusiness,
+        'v3:trend,customers|trend,customers',
+      );
     });
   });
 
@@ -102,7 +127,7 @@ void main() {
     // pending timer / hang store.close() in tearDown (Release #98).
     test('toggle + move up persist, reset restores default', () async {
       final layout = DashboardLayout.defaults(TxnScope.personal)
-          .toggled(DashboardSection.recent, true)
+          .toggled(DashboardSection.pending, false)
           .shifted(DashboardSection.recent, -1);
       await repo.updateSettings(
         repo.settings.copyWith(dashboardLayoutPersonal: layout.encode()),
@@ -114,6 +139,7 @@ void main() {
         TxnScope.personal,
       );
       expect(saved.visible, contains(DashboardSection.recent));
+      expect(saved.visible, isNot(contains(DashboardSection.pending)));
       expect(
         saved.order.indexOf(DashboardSection.recent),
         DashboardLayout.defaults(

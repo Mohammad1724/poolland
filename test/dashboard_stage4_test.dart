@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:poolland/core/jalali_utils.dart';
 import 'package:poolland/core/localization.dart';
+import 'package:poolland/data/dashboard_layout.dart';
 import 'package:poolland/data/ledger.dart';
 import 'package:poolland/data/models.dart';
 import 'package:poolland/data/repository.dart';
@@ -16,9 +17,11 @@ import 'package:poolland/ui/motion_kit.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 
-/// Dashboard redesign (timeline + month-end forecast): small cash-profit
-/// row, forecast card extrapolated from the month so far, upcoming-events
-/// timeline, and no recent-transactions list (that lives in its own tab).
+/// The dashboard Mohammadreza specified on 2026-12-15: personal =
+/// income/expense chart, unregistered transactions (collapsible), 10
+/// recent transactions (collapsible); business = income/expense chart
+/// and customer counts. Older sections (cash profit, forecast,
+/// timeline) remain available through Arrange.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -64,68 +67,50 @@ void main() {
     );
   }
 
-  testWidgets('business: small cash profit, forecast, timeline', (
-    tester,
-  ) async {
+  testWidgets('business: chart and customer counts only', (tester) async {
     await tester.pumpWidget(
       wrap(DashboardPage(onNavigate: (_) {}, initialScope: TxnScope.business)),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Cash profit'), findsOneWidget);
-    expect(find.text('This month'), findsOneWidget);
-    expect(find.text('Profit this month (cash)'), findsNothing);
-    expect(find.text('Received this month'), findsNothing);
-
-    // Cash profit is deliberately small now (headline, not hero); the
-    // forecast below it carries the display-size number.
-    final profits = tester
-        .widgetList<OdometerMoney>(find.byType(OdometerMoney))
-        .where((w) => w.style?.fontSize == FontSizes.headline)
-        .toList();
-    expect(profits, hasLength(1), reason: 'exactly one small profit row');
-    final now = DateTime.now();
-    final expected = repo
-        .summary(
-          from: J.startOfMonth(now),
-          to: J.endOfMonth(now),
-          scope: TxnScope.business,
-        )
-        .profit;
-    expect(profits.single.amount, expected);
-    expect(
-      tester
-          .widgetList<OdometerMoney>(find.byType(OdometerMoney))
-          .where((w) => w.style?.fontSize == FontSizes.hero),
-      isEmpty,
-    );
-
-    // Forecast card, honestly labelled with its basis.
-    expect(find.text('Month-end forecast'), findsOneWidget);
-    expect(find.text('If this pace continues'), findsOneWidget);
-    expect(find.text('Projected income'), findsOneWidget);
-    expect(find.text('Projected expenses'), findsOneWidget);
-
-    // Timeline instead of recent transactions / metric cards.
+    // Chart first (both scope pages are mounted, so the title exists
+    // twice), then the four customer counts.
+    expect(find.text('Income and expense chart'), findsWidgets);
+    expect(find.text('Last 6 months'), findsWidgets);
     await tester.scrollUntilVisible(
-      find.text('Upcoming'),
+      find.text('Total customers'),
       200,
       scrollable: find.byType(Scrollable).first,
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Upcoming'), findsOneWidget);
-    expect(find.text('Recent transactions'), findsNothing);
-    expect(find.byType(TxnTile), findsNothing);
-    expect(find.text('Business payables'), findsNothing);
+    expect(find.text('Total customers'), findsOneWidget);
+    expect(find.text('Active customers'), findsOneWidget);
+    expect(find.text('Customers expiring soon'), findsOneWidget);
+    expect(find.text('Customers near volume limit'), findsOneWidget);
+    expect(find.text('80% or more used'), findsOneWidget);
+
+    // The old default sections are hidden until arranged back in.
+    expect(find.text('Cash profit'), findsNothing);
+    expect(find.text('Month-end forecast'), findsNothing);
+    expect(find.text('Upcoming'), findsNothing);
     expect(find.text('Business cash balance (today)'), findsNothing);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('period change keeps the hero label correct', (tester) async {
+    // Cash profit is an optional section now; arrange it back in.
+    await tester.runAsync(() async {
+      final layout = DashboardLayout.defaults(TxnScope.business)
+          .toggled(DashboardSection.profit, true)
+          .shifted(DashboardSection.profit, -2);
+      await repo.updateSettings(
+        repo.settings.copyWith(dashboardLayoutBusiness: layout.encode()),
+      );
+    });
     await tester.pumpWidget(
       wrap(DashboardPage(onNavigate: (_) {}, initialScope: TxnScope.business)),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.tap(find.text('This month'));
     await tester.pumpAndSettle();
@@ -138,58 +123,50 @@ void main() {
     expect(find.text('This month'), findsNothing);
   });
 
-  testWidgets('personal: no duplicate Personal chip, scope switch intact', (
-    tester,
-  ) async {
+  testWidgets('personal: chart, unregistered, recent; scope switch intact',
+      (tester) async {
     await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
 
     // Only the scope-switcher tab says Personal now.
     expect(find.text('Personal'), findsOneWidget);
     expect(find.text('Business'), findsOneWidget);
-    expect(find.text('Cash profit'), findsOneWidget);
-    expect(find.text('Month-end forecast'), findsOneWidget);
-    expect(find.text('Business receivables'), findsNothing);
-    // Income/expense detail rows are whole labels, never ellipsised
-    // fragments squeezed beside the profit figure.
-    for (final label in ['Income received', 'Expenses paid']) {
-      final text = tester.widget<Text>(find.text(label));
-      expect(text.overflow, isNot(TextOverflow.ellipsis), reason: label);
-    }
-    // Month progress fills from the start edge.
-    final fill = tester.widget<FractionallySizedBox>(
-      find.byKey(const ValueKey('forecast_progress_fill')),
-    );
-    expect(fill.widthFactor, inInclusiveRange(0, 1));
-    final align = tester.widget<Align>(
-      find.ancestor(
-        of: find.byKey(const ValueKey('forecast_progress_fill')),
-        matching: find.byType(Align),
-      ),
-    );
-    expect(align.alignment, AlignmentDirectional.centerStart);
-  });
-
-  testWidgets('no greeting, no recent transactions, timeline present', (
-    tester,
-  ) async {
-    await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
-    await tester.pumpAndSettle();
-
-    // Month header only — the greeting is gone.
-    expect(find.text('Hello'), findsNothing);
-    expect(find.text(J.mLabel(DateTime.now())), findsOneWidget);
-    // Recent transactions moved to their own tab.
-    expect(find.text('Recent transactions'), findsNothing);
-    expect(find.byType(TxnTile), findsNothing);
+    expect(find.text('Income and expense chart'), findsWidgets);
     await tester.scrollUntilVisible(
-      find.text('Upcoming'),
+      find.text('Unregistered transactions'),
       200,
       scrollable: find.byType(Scrollable).first,
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('Unregistered transactions'), findsOneWidget);
+    expect(find.text('10 recent transactions'), findsOneWidget);
+    // Collapsed by default: no transaction rows until expanded.
+    expect(find.byType(TxnTile), findsNothing);
+    expect(find.text('Cash profit'), findsNothing);
+    expect(find.text('Month-end forecast'), findsNothing);
+    expect(find.text('Business receivables'), findsNothing);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('no greeting; collapsible lists present and closed',
+      (tester) async {
+    await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    // Month header only — the greeting is gone.
+    expect(find.text('Hello'), findsNothing);
+    expect(find.text(J.mLabel(DateTime.now())), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('10 recent transactions'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 20,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Unregistered transactions'), findsOneWidget);
+    expect(find.text('10 recent transactions'), findsOneWidget);
+    expect(find.byType(TxnTile), findsNothing);
+    expect(find.text('Upcoming'), findsNothing);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('forecast extrapolates month-to-date cash flow at daily pace', () {
@@ -224,6 +201,12 @@ void main() {
     // Seeding writes to Hive (real file IO). Awaiting that directly in
     // the testWidgets body deadlocks under FakeAsync — runAsync only.
     await tester.runAsync(() async {
+      // The timeline is an optional section now; arrange it back in.
+      final layout = DashboardLayout.defaults(TxnScope.personal)
+          .toggled(DashboardSection.upcoming, true);
+      await repo.updateSettings(
+        repo.settings.copyWith(dashboardLayoutPersonal: layout.encode()),
+      );
       final cat = await repo.addCategory(
         'TimelineBudgetCat',
         TxnKind.expense,
@@ -287,20 +270,20 @@ void main() {
     expect(tester.widget<Text>(sub).maxLines, 1);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  testWidgets('personal: no breakdown or 6-month card on dashboard', (
-    tester,
-  ) async {
+  testWidgets('personal: chart shown, breakdown and budgets hidden',
+      (tester) async {
     await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
     await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Income and expense chart'), findsWidgets);
     await tester.scrollUntilVisible(
-      find.text('Upcoming'),
+      find.text('10 recent transactions'),
       200,
       scrollable: find.byType(Scrollable).first,
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Monthly budgets'), findsNothing);
-    expect(find.text('Last 6 months'), findsNothing);
+    expect(find.text('Category breakdown'), findsNothing);
     expect(find.text('Recorded expenses'), findsNothing);
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

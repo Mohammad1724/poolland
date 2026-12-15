@@ -8,6 +8,7 @@ import '../core/jalali_utils.dart';
 import '../core/localization.dart';
 import '../core/money.dart';
 import '../core/platform_info.dart';
+import '../core/sms/sms_models.dart';
 import '../data/dashboard_layout.dart';
 import '../data/ledger.dart';
 import '../data/models.dart';
@@ -29,8 +30,10 @@ enum _DashboardPeriod { thisMonth, today, thisWeek, thisYear, all, custom }
 /// Unified home dashboard with Personal (`شخصی`) first and Business (`کسب‌وکار`)
 /// second, connected by a 1:1 finger-tracking magnetic horizontal slider.
 /// Sections are user-arrangeable per scope (show/hide + reorder, saved in
-/// settings); the quiet default is cash profit, month-end forecast, and
-/// the upcoming-events timeline.
+/// settings). The default is the exact dashboard Mohammadreza specified
+/// on 2026-12-15: personal = income/expense chart, unregistered bank-SMS
+/// transactions (collapsible), 10 recent transactions (collapsible);
+/// business = income/expense chart and the customer counts card.
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
@@ -530,7 +533,7 @@ class _DashboardPageState extends State<DashboardPage>
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
               children: [
                 // -------- Month header --------
-                _topHeader(context, repo),
+                _topHeader(context),
                 const SizedBox(height: 12),
 
                 // -------- Magnetic Scope Switcher (Personal first, Business second)
@@ -547,7 +550,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  Widget _topHeader(BuildContext context, AppRepository repo) {
+  Widget _topHeader(BuildContext context) {
     return Wrap(
       spacing: Insets.sm,
       runSpacing: Insets.sm,
@@ -568,35 +571,14 @@ class _DashboardPageState extends State<DashboardPage>
             ),
           ),
         ),
-        // Only the business side carries a header chip: the active
-        // subscription count is new information, while a «Personal» chip
-        // merely repeated the scope switcher directly below.
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedBuilder(
-              animation: _pos,
-              builder: (context, _) {
-                if (_pos.value < 0.5) return const SizedBox.shrink();
-                return TagChip(
-                  '{count} active subscriptions'.trArgs({
-                    'count': repo.activeSubsCount,
-                  }),
-                  color: SemanticColors.of(context).revenue,
-                  icon: Icons.check_circle_rounded,
-                );
-              },
-            ),
-            IconButton(
-              key: const ValueKey('dashboard_layout_edit'),
-              tooltip: 'Arrange dashboard'.tr,
-              style: IconButton.styleFrom(
-                minimumSize: const Size(Taps.icon, Taps.icon),
-              ),
-              onPressed: () => _showLayoutEditor(context, repo),
-              icon: const Icon(Icons.dashboard_customize_outlined, size: 20),
-            ),
-          ],
+        IconButton(
+          key: const ValueKey('dashboard_layout_edit'),
+          tooltip: 'Arrange dashboard'.tr,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(Taps.icon, Taps.icon),
+          ),
+          onPressed: () => _showLayoutEditor(context, repo),
+          icon: const Icon(Icons.dashboard_customize_outlined, size: 20),
         ),
       ],
     );
@@ -774,10 +756,12 @@ class _DashboardPageState extends State<DashboardPage>
     DashboardSection.upcoming => 'Upcoming'.tr,
     DashboardSection.breakdown => 'Category breakdown'.tr,
     DashboardSection.budgets => 'Monthly budgets'.tr,
-    DashboardSection.trend => 'Last 6 months'.tr,
-    DashboardSection.recent => 'Recent transactions'.tr,
+    DashboardSection.trend => 'Income and expense chart'.tr,
+    DashboardSection.recent => '10 recent transactions'.tr,
     DashboardSection.receivables => 'Receivables and payables'.tr,
     DashboardSection.cash => 'Business cash balance (today)'.tr,
+    DashboardSection.pending => 'Unregistered transactions'.tr,
+    DashboardSection.customers => 'Customers'.tr,
   };
 
   IconData _sectionIcon(DashboardSection section) => switch (section) {
@@ -790,6 +774,8 @@ class _DashboardPageState extends State<DashboardPage>
     DashboardSection.recent => Icons.receipt_long_outlined,
     DashboardSection.receivables => Icons.account_balance_wallet_outlined,
     DashboardSection.cash => Icons.wallet_outlined,
+    DashboardSection.pending => Icons.sms_outlined,
+    DashboardSection.customers => Icons.people_outline_rounded,
   };
 
   /// Arrange mode for the current scope: every section with a show/hide
@@ -1069,6 +1055,8 @@ class _DashboardPageState extends State<DashboardPage>
         onSurface: onSurface,
         compactLayout: compactLayout,
       ),
+      DashboardSection.pending => _pendingSection(context, repo),
+      DashboardSection.customers => _customersSection(context, repo),
     };
   }
 
@@ -1101,24 +1089,301 @@ class _DashboardPageState extends State<DashboardPage>
     TxnScope pageScope,
   ) {
     final series = repo.series(months: 6, scope: pageScope);
-    final total = series.fold<double>(0, (sum, p) => sum + p.profit);
+    final onSurface = Theme.of(context).colorScheme.onSurface;
     return CollapsibleCard(
-      title: 'Last 6 months',
+      title: 'Income and expense chart',
       icon: Icons.bar_chart_rounded,
-      summary: CopyMoney(
-        value: total,
-        child: OdometerMoney(
-          total,
-          compact: true,
-          signed: true,
-          style: const TextStyle(
-            fontSize: FontSizes.body,
-            fontWeight: FontWeight.w700,
-          ),
+      // The chart is the headline of the specified dashboard: open by
+      // default, unlike the collapsible lists under it.
+      initiallyExpanded: true,
+      summary: Text(
+        'Last 6 months'.tr,
+        style: TextStyle(
+          fontSize: FontSizes.caption,
+          fontWeight: FontWeight.w700,
+          color: onSurface.withValues(alpha: 0.65),
         ),
       ),
       bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
       child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
+    );
+  }
+
+  Widget _countSummary(BuildContext context, int count) => Text(
+    Fmt.number(count),
+    style: TextStyle(
+      fontSize: FontSizes.body,
+      fontWeight: FontWeight.w800,
+      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.8),
+    ),
+  );
+
+  /// Unregistered bank-SMS transactions awaiting review, as a
+  /// collapsible menu on the personal dashboard. The queue itself is
+  /// unscoped (personal/business is chosen during review); it is shown
+  /// here only, per the specified dashboard.
+  Widget _pendingSection(BuildContext context, AppRepository repo) {
+    final pending = repo.smsSuggestions;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final semantic = SemanticColors.of(context);
+    return CollapsibleCard(
+      title: 'Unregistered transactions',
+      icon: Icons.sms_outlined,
+      summary: _countSummary(context, pending.length),
+      bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+      child: pending.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.check_circle_outline_rounded,
+                    size: 18,
+                    color: semantic.revenue,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'No unregistered transactions'.tr,
+                      style: const TextStyle(
+                        fontSize: FontSizes.body,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < pending.length; i++) ...[
+                  _pendingRow(context, pending[i], onSurface, semantic),
+                  if (i != pending.length - 1)
+                    Divider(height: 1, color: Theme.of(context).dividerColor),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _pendingRow(
+    BuildContext context,
+    ParsedSms sms,
+    Color onSurface,
+    SemanticColors semantic,
+  ) {
+    final deposit = sms.direction == SmsDirection.deposit;
+    final color = deposit
+        ? semantic.revenue
+        : sms.direction == SmsDirection.withdraw
+        ? semantic.expense
+        : semantic.warning;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SmsPage(openReviewKey: sms.key),
+        ),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: Taps.minHeight),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                deposit
+                    ? Icons.arrow_downward_rounded
+                    : Icons.arrow_upward_rounded,
+                size: 18,
+                color: color,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      sms.bankName?.tr ?? sms.direction.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: FontSizes.body,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '${sms.direction.label} • ${J.d(sms.message.date)} • '
+                      '${Fmt.clock(sms.message.date)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        color: onSurface.withValues(alpha: 0.6),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                Money.text(
+                  sms.direction == SmsDirection.withdraw
+                      ? -sms.amount
+                      : sms.amount,
+                  currency: sms.currency,
+                  signed: sms.direction != SmsDirection.unknown,
+                  compact: true,
+                ),
+                style: TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Business customer counts: total, active, expiring, and near the
+  /// volume limit. Near-limit is volume-based only; subscriptions
+  /// without recorded volume are footnoted, never guessed.
+  Widget _customersSection(BuildContext context, AppRepository repo) {
+    final stats = Ledger.customerStats(
+      repo.customers,
+      repo.subscriptions,
+      reminderDays: repo.settings.reminderDays,
+    );
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final semantic = SemanticColors.of(context);
+    return CardBox(
+      onTap: () => widget.onNavigate(1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _customerMetric(
+                  context,
+                  label: 'Total customers',
+                  count: stats.total,
+                  color: onSurface,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _customerMetric(
+                  context,
+                  label: 'Active customers',
+                  count: stats.active,
+                  color: semantic.revenue,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _customerMetric(
+                  context,
+                  label: 'Customers expiring soon',
+                  count: stats.expiring,
+                  color: semantic.warning,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _customerMetric(
+                  context,
+                  label: 'Customers near volume limit',
+                  count: stats.nearVolumeLimit,
+                  color: semantic.expense,
+                  detail: '80% or more used'.tr,
+                ),
+              ),
+            ],
+          ),
+          if (stats.missingVolumeSubscriptions > 0) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: onSurface.withValues(alpha: 0.55),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Volume not recorded for {count} subscriptions'.trArgs({
+                      'count': stats.missingVolumeSubscriptions,
+                    }),
+                    style: TextStyle(
+                      fontSize: FontSizes.caption,
+                      color: onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _customerMetric(
+    BuildContext context, {
+    required String label,
+    required int count,
+    required Color color,
+    String? detail,
+  }) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+      label: '${label.tr}: ${Fmt.number(count)}',
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label.tr,
+              maxLines: 2,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                fontWeight: FontWeight.w700,
+                color: onSurface.withValues(alpha: 0.65),
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              Fmt.number(count),
+              style: TextStyle(
+                fontSize: FontSizes.headline,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            if (detail != null)
+              Text(
+                detail,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: onSurface.withValues(alpha: 0.55),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1127,65 +1392,64 @@ class _DashboardPageState extends State<DashboardPage>
     AppRepository repo,
     TxnScope pageScope,
   ) {
-    final recent = repo.scopeTxns(pageScope).take(5).toList();
-    final hasNoTransactions = repo.transactions.isEmpty;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SectionTitle(
-          'Recent transactions',
-          icon: Icons.receipt_long_outlined,
-          action: 'All'.tr,
-          onAction: () {
-            repo.setScopeFilter(pageScope);
-            widget.onNavigate(3);
-          },
-        ),
-        if (recent.isEmpty)
-          EmptyState(
-            icon: Icons.receipt_long_outlined,
-            title: hasNoTransactions
-                ? 'No transactions yet'
-                : 'No transactions in this view',
-            text: hasNoTransactions
-                ? 'Tap + to record your first sale or expense.'
-                : 'Change the account filter or show all transactions.',
-            actionLabel: hasNoTransactions ? null : 'Show all transactions',
-            onAction: hasNoTransactions
-                ? null
-                : () {
-                    repo.setScopeFilter(null);
-                    widget.onNavigate(3);
-                  },
-          )
-        else
-          Card(
-            child: Column(
-              children: [
-                for (var i = 0; i < recent.length; i++) ...[
-                  SwipeActions(
-                    actions: txnSwipeActions(context, recent[i], repo),
-                    child: TxnTile(
-                      txn: recent[i],
-                      categoryName: repo.categoryName(recent[i].categoryId),
-                      customerName: repo.customerName(recent[i].customerId),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              TransactionEditPage(existing: recent[i]),
-                        ),
-                      ),
+    final recent = repo.scopeTxns(pageScope).take(10).toList();
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return CollapsibleCard(
+      title: '10 recent transactions',
+      icon: Icons.receipt_long_outlined,
+      summary: _countSummary(context, recent.length),
+      bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (recent.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+              child: Text(
+                'No transactions yet'.tr,
+                style: TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w600,
+                  color: onSurface.withValues(alpha: 0.7),
+                ),
+              ),
+            )
+          else
+            for (var i = 0; i < recent.length; i++) ...[
+              SwipeActions(
+                actions: txnSwipeActions(context, recent[i], repo),
+                child: TxnTile(
+                  txn: recent[i],
+                  categoryName: repo.categoryName(recent[i].categoryId),
+                  customerName: repo.customerName(recent[i].customerId),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          TransactionEditPage(existing: recent[i]),
                     ),
                   ),
-                  if (i != recent.length - 1)
-                    Divider(height: 1, color: Theme.of(context).dividerColor),
-                ],
-              ],
+                ),
+              ),
+              if (i != recent.length - 1)
+                Divider(height: 1, color: Theme.of(context).dividerColor),
+            ],
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, Taps.minHeight),
+              ),
+              onPressed: () {
+                repo.setScopeFilter(pageScope);
+                widget.onNavigate(3);
+              },
+              child: Text('All'.tr),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 

@@ -41,6 +41,8 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
   final _title = TextEditingController();
   final _price = TextEditingController();
   final _received = TextEditingController();
+  final _dataLimit = TextEditingController();
+  final _usedVolume = TextEditingController();
   final _note = TextEditingController();
 
   Customer? _contact;
@@ -62,6 +64,18 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
 
   bool get isRenew => widget.renewFrom != null;
   bool get isEdit => widget.existing != null;
+
+  static String _volumeText(double? value) => value == null
+      ? ''
+      : groupedNumber(
+          value,
+          decimals: value == value.roundToDouble() ? 0 : 2,
+        );
+
+  void _prefillVolume({double? limit, double? used}) {
+    _dataLimit.text = _volumeText(limit);
+    _usedVolume.text = _volumeText(used);
+  }
 
   @override
   void initState() {
@@ -100,6 +114,15 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       _manualEnd = true;
       _autoRenew = editSub.autoRenew;
       _note.text = editSub.note;
+      // A limit mentioned only in the name is a prefill for the user to
+      // confirm, not silently saved data.
+      _prefillVolume(
+        limit:
+            editSub.dataLimitGb ??
+            _plan?.dataLimitGb ??
+            planVolumeGbFromName(editSub.planName),
+        used: editSub.usedGb,
+      );
       final days = editSub.durationDays;
       _durationValue = days > 25
           ? (days / 30).round().clamp(1, 60)
@@ -120,6 +143,14 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       _start = nextDay.isBefore(today) ? today : nextDay;
       _autoRenew = old.autoRenew;
       _note.text = old.note;
+      // Renewal carries the total volume over and starts used volume
+      // blank for the new period.
+      _prefillVolume(
+        limit:
+            old.dataLimitGb ??
+            _plan?.dataLimitGb ??
+            planVolumeGbFromName(old.planName),
+      );
       final plan = _plan;
       if (plan != null) {
         _durationValue = plan.durationValue;
@@ -151,6 +182,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
           plan.price,
           decimals: Money.decimals(_receiveCurrency),
         );
+        _prefillVolume(
+          limit: plan.dataLimitGb ?? planVolumeGbFromName(plan.name),
+        );
       }
     }
     _end = editSub?.endDate ?? _computeEnd();
@@ -161,6 +195,8 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
     _title.dispose();
     _price.dispose();
     _received.dispose();
+    _dataLimit.dispose();
+    _usedVolume.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -196,6 +232,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
           plan.price,
           decimals: Money.decimals(_receiveCurrency),
         );
+        _dataLimit.text = _volumeText(
+          plan.dataLimitGb ?? planVolumeGbFromName(plan.name),
+        );
       }
     });
   }
@@ -223,6 +262,12 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
     final navigator = Navigator.of(context);
     final price = parseAmount(_price.text);
     final received = parseAmount(_received.text);
+    final dataLimit = _dataLimit.text.trim().isEmpty
+        ? null
+        : tryParseAmount(_dataLimit.text);
+    final usedVolume = _usedVolume.text.trim().isEmpty
+        ? null
+        : tryParseAmount(_usedVolume.text);
     final titleText = _title.text.trim().isEmpty
         ? 'Subscription'.tr
         : _title.text.trim();
@@ -242,6 +287,14 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
           note: _note.text.trim(),
           autoRenew: _autoRenew,
           createdAt: editSub.createdAt,
+          dataLimitGb: dataLimit,
+          usedGb: usedVolume,
+          volumeUpdatedAt: usedVolume == null
+              ? null
+              : (usedVolume != editSub.usedGb ||
+                        dataLimit != editSub.dataLimitGb)
+              ? DateTime.now()
+              : editSub.volumeUpdatedAt,
         ),
       );
       if (!mounted) return;
@@ -262,6 +315,10 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       autoRenew: _autoRenew,
       note: _note.text.trim(),
       categoryId: _categoryId,
+      // Explicit values (null included): clearing the field must not
+      // silently re-inherit the plan/old limit in the repository.
+      dataLimitGb: dataLimit,
+      usedGb: usedVolume,
       operationId: _operationId,
     );
     if (!mounted) return;
@@ -504,6 +561,60 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 14),
+
+              // ---------- Data volume (optional) ----------
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: AppTextField(
+                      controller: _dataLimit,
+                      label: 'Total volume (GB, optional)',
+                      hint: 'e.g. 50',
+                      icon: Icons.data_usage_rounded,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) {
+                          return _usedVolume.text.trim().isEmpty
+                              ? null
+                              : 'Enter the total volume first';
+                        }
+                        final parsed = tryParseAmount(v);
+                        return parsed == null ||
+                                !parsed.isFinite ||
+                                parsed <= 0
+                            ? 'Enter a valid volume in GB'
+                            : null;
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: AppTextField(
+                      controller: _usedVolume,
+                      label: 'Used volume (GB, optional)',
+                      hint: 'e.g. 42.5',
+                      icon: Icons.speed_rounded,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return null;
+                        final parsed = tryParseAmount(v);
+                        if (parsed == null || !parsed.isFinite || parsed < 0) {
+                          return 'Enter a valid volume in GB';
+                        }
+                        return _dataLimit.text.trim().isEmpty
+                            ? 'Enter the total volume first'
+                            : null;
+                      },
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 14),
 

@@ -11,7 +11,9 @@ enum DashboardSection {
   trend('trend'),
   recent('recent'),
   receivables('receivables'),
-  cash('cash');
+  cash('cash'),
+  pending('pending'),
+  customers('customers');
 
   const DashboardSection(this.id);
   final String id;
@@ -23,26 +25,36 @@ enum DashboardSection {
     return null;
   }
 
-  /// Budgets are personal categories; receivables/payables and the cash
-  /// balance are business figures. Offering them on the other scope would
-  /// show numbers that do not belong to that side.
+  /// Scope-bound sections: budgets and the unregistered bank-SMS queue
+  /// belong to the personal dashboard Mohammadreza specified; customer
+  /// counts, receivables/payables and the cash balance are business
+  /// figures. Offering them on the other scope would show numbers that
+  /// do not belong to that side.
   bool availableIn(TxnScope scope) => switch (this) {
-    DashboardSection.budgets => scope == TxnScope.personal,
+    DashboardSection.budgets ||
+    DashboardSection.pending => scope == TxnScope.personal,
     DashboardSection.receivables ||
-    DashboardSection.cash => scope == TxnScope.business,
+    DashboardSection.cash ||
+    DashboardSection.customers => scope == TxnScope.business,
     _ => true,
   };
 }
 
 /// Order + visibility of the dashboard sections for one scope.
 ///
-/// Encoded as `v2:order,ids|visible,ids` in settings: one string,
+/// Encoded as `v3:order,ids|visible,ids` in settings: one string,
 /// trivially backed up and restored with the rest of [AppSettings], and
 /// tolerant of unknown ids from a newer version (dropped) and missing
-/// ids from an older one (appended hidden, so an upgrade never
-/// reshuffles a layout the user arranged). The full order is stored
+/// ids from an older one (appended hidden). The full order is stored
 /// separately from visibility because hidden and shown sections
-/// interleave; the legacy `visible|hidden` form is still parsed.
+/// interleave.
+///
+/// Layouts encoded before the 2026-12-15 dashboard spec (legacy
+/// `visible|hidden` and `v2:`) deliberately reset once to [defaults]:
+/// Mohammadreza specified the exact personal/business dashboards, and
+/// honouring his previously saved arrangement would hide that spec on
+/// his phone. Anything he arranges afterwards is written as `v3:` and
+/// is never reset again.
 class DashboardLayout {
   const DashboardLayout({required this.order, required this.visible});
 
@@ -58,15 +70,28 @@ class DashboardLayout {
   static List<DashboardSection> available(TxnScope scope) =>
       DashboardSection.values.where((s) => s.availableIn(scope)).toList();
 
-  /// Quiet by default: cash profit, month-end forecast, upcoming.
-  static DashboardLayout defaults(TxnScope scope) => DashboardLayout(
-    order: available(scope),
-    visible: const {
-      DashboardSection.profit,
-      DashboardSection.forecast,
-      DashboardSection.upcoming,
-    },
-  );
+  /// The exact dashboards Mohammadreza specified on 2026-12-15.
+  /// Personal: income/expense chart, unregistered transactions, recent
+  /// transactions. Business: income/expense chart, then the customer
+  /// counts card. Every older optional section stays available in
+  /// Arrange, after the specified ones and hidden.
+  static DashboardLayout defaults(TxnScope scope) {
+    final shown = scope == TxnScope.personal
+        ? const [
+            DashboardSection.trend,
+            DashboardSection.pending,
+            DashboardSection.recent,
+          ]
+        : const [DashboardSection.trend, DashboardSection.customers];
+    return DashboardLayout(
+      order: [
+        ...shown,
+        for (final section in available(scope))
+          if (!shown.contains(section)) section,
+      ],
+      visible: shown.toSet(),
+    );
+  }
 
   static DashboardLayout parse(String? encoded, TxnScope scope) {
     final fallback = defaults(scope);
@@ -83,35 +108,24 @@ class DashboardLayout {
       return out;
     }
 
-    if (encoded.startsWith('v2:')) {
-      final order = read(parts.first.substring(3));
-      final shown = parts.length > 1 ? read(parts[1]) : <DashboardSection>[];
-      for (final s in available(scope)) {
-        if (!order.contains(s)) order.add(s);
-      }
-      return DashboardLayout(
-        order: order,
-        visible: shown.where(order.contains).toSet(),
-      );
-    }
-    // Legacy `visible|hidden`: shown first, then hidden.
-    final shown = read(parts.first);
-    final hidden = parts.length > 1 ? read(parts[1]) : <DashboardSection>[];
-    final order = <DashboardSection>[...shown];
-    for (final s in hidden) {
-      if (!order.contains(s)) order.add(s);
-    }
-    // Sections the stored string predates join at the end, hidden.
+    // One-time migration to the specified dashboard (see class doc):
+    // anything that is not a v3 layout predates the spec.
+    if (!encoded.startsWith('v3:')) return fallback;
+    final order = read(parts.first.substring(3));
+    final shown = parts.length > 1 ? read(parts[1]) : <DashboardSection>[];
     for (final s in available(scope)) {
       if (!order.contains(s)) order.add(s);
     }
-    return DashboardLayout(order: order, visible: shown.toSet());
+    return DashboardLayout(
+      order: order,
+      visible: shown.where(order.contains).toSet(),
+    );
   }
 
   String encode() {
     final all = order.map((s) => s.id).join(',');
     final shown = order.where(visible.contains).map((s) => s.id).join(',');
-    return 'v2:$all|$shown';
+    return 'v3:$all|$shown';
   }
 
   DashboardLayout copyWith({

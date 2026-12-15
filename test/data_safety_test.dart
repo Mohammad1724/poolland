@@ -295,6 +295,15 @@ void main() {
         sub['endDate'] = (sub['startDate'] as num) - 86400000;
       }, 'subscription ends before it starts');
       await expectRejected((b) {
+        ((b['subscriptions'] as List).first as Map)['dataLimitGb'] = -50;
+      }, 'negative subscription data volume');
+      await expectRejected((b) {
+        ((b['subscriptions'] as List).first as Map)['usedGb'] = 10;
+      }, 'used volume without a total volume');
+      await expectRejected((b) {
+        ((b['plans'] as List).first as Map)['dataLimitGb'] = 0;
+      }, 'zero plan data volume');
+      await expectRejected((b) {
         final currencies = (b['settings'] as Map)['currencies'] as List;
         (currencies.firstWhere((c) => (c as Map)['code'] == 'USD')
                 as Map)['rateToBase'] =
