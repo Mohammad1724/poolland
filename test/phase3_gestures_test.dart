@@ -185,7 +185,9 @@ void main() {
       await tester.pumpWidget(wrap(const TransactionsPage()));
       await tester.pumpAndSettle();
 
-      final probe = find.text('Swipe probe');
+      // The note rides inside the row's single info line now
+      // («Swipe probe • date • Cash»), so match by containment.
+      final probe = find.textContaining('Swipe probe');
       expect(probe, findsOneWidget);
       await tester.ensureVisible(probe);
       await tester.pumpAndSettle();
@@ -196,7 +198,7 @@ void main() {
       // Scoped to the swiped row: every other row carries the same three
       // action buttons, folded behind an opacity of zero.
       return find.ancestor(
-        of: find.text('Swipe probe'),
+        of: find.textContaining('Swipe probe'),
         matching: find.byType(SwipeActions),
       );
     }
