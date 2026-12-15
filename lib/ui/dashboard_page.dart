@@ -1660,11 +1660,15 @@ class _BreakdownBlock extends StatelessWidget {
           children: [
             Icon(icon, size: 16, color: accent),
             const SizedBox(width: 6),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: FontSizes.body,
-                fontWeight: FontWeight.w800,
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
           ],

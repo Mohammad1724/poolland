@@ -30,6 +30,10 @@ void main() {
     store = await LocalStore.openAt(tmp.path);
     repo = AppRepository(store: store);
     await repo.loadDemoData();
+    // English harness: pin Latin digits too. The app default is now
+    // Persian digits, and Money.sync would otherwise leak them into
+    // these English expectations (amounts, counters).
+    await repo.updateSettings(repo.settings.copyWith(persianDigits: false));
   });
 
   tearDown(() async {

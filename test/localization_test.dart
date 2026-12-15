@@ -21,7 +21,7 @@ void main() {
     );
     expect('Add personal entry'.tr, 'ثبت مورد شخصی');
     expect('Monthly net'.tr, 'ماندهٔ خالص ماه');
-    expect('{count} customers'.trArgs({'count': 3}), '3 مشتری');
+    expect('{count} customers'.trArgs({'count': 3}), '۳ مشتری');
     expect(Fmt.monthName(1), 'فروردین');
     expect(Fmt.weekDayName(1), 'شنبه');
   });

@@ -47,6 +47,9 @@ void main() {
     tmp = await Directory.systemTemp.createTemp('poolland_correctness');
     store = await LocalStore.openAt(tmp.path);
     repo = AppRepository(store: store);
+    // English harness: pin Latin digits too (app default is Persian
+    // digits now; Money.sync would leak them into English amounts).
+    await repo.updateSettings(repo.settings.copyWith(persianDigits: false));
   }
 
   Future<void> closeStore() async {
