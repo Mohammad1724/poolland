@@ -150,8 +150,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('donut_legend_2')));
       await tester.pump(const Duration(seconds: 2));
       // Four seconds after the first tap, two after the second: the
-      // second category is still showing.
-      expect(find.text('Transport'), findsWidgets);
+      // second category is still showing. Legend order is Home, Loan,
+      // Food, Other (Transport is aggregated into Other).
+      expect(find.text('Food'), findsWidgets);
       expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
