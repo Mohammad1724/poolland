@@ -122,10 +122,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('This month'), findsOneWidget);
-    expect(find.text('Recorded expenses'), findsOneWidget);
-    expect(find.text('Income by category'), findsOneWidget);
-    expect(find.text('Business receivables'), findsOneWidget);
-    expect(find.text('Business cash balance (today)'), findsOneWidget);
+    expect(find.text('Cash profit'), findsOneWidget);
+    expect(find.text('Month-end forecast'), findsOneWidget);
+    expect(find.text('Recorded expenses'), findsNothing);
+    expect(find.text('Recent transactions'), findsNothing);
   });
 
   testWidgets('Personal-only dashboard hides business-only balances', (
@@ -137,8 +137,8 @@ void main() {
     expect(find.text('Business receivables'), findsNothing);
     expect(find.text('Business payables'), findsNothing);
     expect(find.text('Business cash balance (today)'), findsNothing);
-    expect(find.text('Recorded expenses'), findsOneWidget);
-    expect(find.text('Income by category'), findsOneWidget);
+    expect(find.text('Month-end forecast'), findsOneWidget);
+    expect(find.text('Recorded expenses'), findsNothing);
     expect(find.text('Personal'), findsWidgets);
   });
 

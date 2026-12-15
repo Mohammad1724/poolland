@@ -15,19 +15,17 @@ import 'customer_detail_page.dart';
 import 'design.dart';
 import 'forms/budget_recurring_sheets.dart';
 import 'forms/sell_subscription_page.dart';
-import 'forms/transaction_edit_page.dart';
 import 'motion_kit.dart';
 import 'sms_page.dart';
-import 'widgets/common_charts.dart';
 import 'widgets/date_picker.dart';
-import 'widgets/txn_actions.dart';
 import 'widgets/widgets.dart';
 
 enum _DashboardPeriod { thisMonth, today, thisWeek, thisYear, all, custom }
 
 /// Unified home dashboard with Personal (`شخصی`) first and Business (`کسب‌وکار`)
-/// second, connected by a 1:1 finger-tracking magnetic horizontal slider and
-/// with one compact category breakdown under the hero number.
+/// second, connected by a 1:1 finger-tracking magnetic horizontal slider.
+/// Each scope shows a small cash-profit row, a month-end forecast, and an
+/// upcoming-events timeline — nothing else.
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
@@ -504,8 +502,6 @@ class _DashboardPageState extends State<DashboardPage>
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-
     return Stack(
       children: [
         const Positioned(
@@ -535,14 +531,6 @@ class _DashboardPageState extends State<DashboardPage>
                 // -------- Magnetic Scope Switcher (Personal first, Business second)
                 _scopeSwitchBar(repo),
                 const SizedBox(height: 12),
-
-                // -------- Bank SMS: only when something awaits review.
-                // The always-on sync entry lives in Settings, so the
-                // dashboard stays quiet when the queue is empty. --------
-                if (isAndroidPlatform && repo.smsPendingCount > 0) ...[
-                  _bankSmsBanner(context, repo, onSurface),
-                  const SizedBox(height: 12),
-                ],
 
                 // -------- Magnetic 2-Page Scope Content --------
                 _buildMagneticScopeBody(context, repo),
@@ -669,72 +657,6 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  Widget _bankSmsBanner(
-    BuildContext context,
-    AppRepository repo,
-    Color onSurface,
-  ) {
-    return CardBox(
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const SmsPage()),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color:
-                  (repo.smsPendingCount > 0
-                          ? SemanticColors.of(context).revenue
-                          : SemanticColors.of(context).cash)
-                      .withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(
-              Icons.sms_rounded,
-              size: 19,
-              color: repo.smsPendingCount > 0
-                  ? SemanticColors.of(context).revenue
-                  : SemanticColors.of(context).cash,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Bank SMS'.tr,
-                  style: const TextStyle(
-                    fontSize: FontSizes.body,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  repo.smsPendingCount > 0
-                      ? '{count} transactions awaiting review'.trArgs({
-                          'count': repo.smsPendingCount,
-                        })
-                      : 'Sync bank SMS to review transactions'.tr,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.6),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          // No count chip: the subtitle already states the pending count.
-          const Icon(Icons.chevron_right_rounded, size: 18),
-        ],
-      ),
-    );
-  }
-
   Widget _buildMagneticScopeBody(BuildContext context, AppRepository repo) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -809,651 +731,197 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
+  /// Dashboard = small cash profit, month-end forecast, upcoming
+  /// timeline. Recent transactions live in the Transactions tab, the
+  /// category breakdown and 6-month trend in Reports — repeating them
+  /// here only made the page long.
   List<Widget> _buildScopeChildren(
     BuildContext context,
     AppRepository repo,
     TxnScope pageScope,
   ) {
     final (rangeFrom, rangeTo) = _dashboardBounds();
-    final monthSummary = repo.summary(
+    final summary = repo.summary(
       from: rangeFrom,
       to: rangeTo,
       scope: pageScope,
     );
-    final expenseByCategory = repo.byCategory(
-      from: rangeFrom,
-      to: rangeTo,
-      kind: TxnKind.expense,
-      scope: pageScope,
+    final now = DateTime.now();
+    final forecast = Ledger.forecastMonth(
+      repo.summary(from: J.startOfMonth(now), to: now, scope: pageScope),
+      now: now,
     );
-    final incomeByCategory = repo.byCategory(
-      from: rangeFrom,
-      to: rangeTo,
-      kind: TxnKind.income,
-      scope: pageScope,
-    );
-    final series = repo.series(months: 6, scope: pageScope);
-    final recent = repo.scopeTxns(pageScope).take(5).toList();
-    final hasNoTransactions = repo.transactions.isEmpty;
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final compactLayout = MediaQuery.sizeOf(context).width < 360;
 
     return <Widget>[
-      // -------- 1. Hero Monthly Summary Card --------
-      _monthlyHeroCard(
+      _smallProfitCard(
         context: context,
-        monthSummary: monthSummary,
+        summary: summary,
         onSurface: onSurface,
         compactLayout: compactLayout,
       ),
       const SizedBox(height: 12),
-
-      // -------- 2. Compact category breakdown (no repeated totals) --------
-      _DualDonutSection(
-        expenseData: expenseByCategory,
-        incomeData: incomeByCategory,
+      _forecastCard(
+        context: context,
+        forecast: forecast,
+        onSurface: onSurface,
+        compactLayout: compactLayout,
       ),
-      const SizedBox(height: 12),
-
-      // -------- 3. Scope-Specific Cards --------
-      if (pageScope == TxnScope.business)
-        _businessMetricsSection(
-          context: context,
-          repo: repo,
-          onSurface: onSurface,
-          compactLayout: compactLayout,
-        )
-      else
-        _personalBudgetsSection(
-          context: context,
-          repo: repo,
-          onSurface: onSurface,
-          compactLayout: compactLayout,
-          series: series,
-        ),
-
-      // -------- 4. Six-Month Trend (business; personal merges it into
-      // the budget card above so the two rows share one card) --------
-      if (pageScope == TxnScope.business) ...[
-        const SizedBox(height: 14),
-        CollapsibleCard(
-        title: 'Last 6 months',
-        icon: Icons.bar_chart_rounded,
-        summary: CopyMoney(
-          value: series.fold<double>(0, (sum, p) => sum + p.profit),
-          child: OdometerMoney(
-            series.fold<double>(0, (sum, p) => sum + p.profit),
-            compact: true,
-            signed: true,
-            style: const TextStyle(
-              fontSize: FontSizes.body,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-          bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-          child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
-        ),
-      ],
-
-      // -------- 5. Recent Transactions --------
-      SectionTitle(
-        'Recent transactions',
-        icon: Icons.receipt_long_outlined,
-        action: 'All'.tr,
-        onAction: () {
-          repo.setScopeFilter(pageScope);
-          widget.onNavigate(3);
-        },
-      ),
-      if (recent.isEmpty)
-        EmptyState(
-          icon: Icons.receipt_long_outlined,
-          title: hasNoTransactions
-              ? 'No transactions yet'
-              : 'No transactions in this view',
-          text: hasNoTransactions
-              ? 'Tap + to record your first sale or expense.'
-              : 'Change the account filter or show all transactions.',
-          actionLabel: hasNoTransactions ? null : 'Show all transactions',
-          onAction: hasNoTransactions
-              ? null
-              : () {
-                  repo.setScopeFilter(null);
-                  widget.onNavigate(3);
-                },
-        )
-      else
-        Card(
-          child: Column(
-            children: [
-              for (var i = 0; i < recent.length; i++) ...[
-                SwipeActions(
-                  actions: txnSwipeActions(context, recent[i], repo),
-                  child: TxnTile(
-                    txn: recent[i],
-                    categoryName: repo.categoryName(recent[i].categoryId),
-                    customerName: repo.customerName(recent[i].customerId),
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) =>
-                            TransactionEditPage(existing: recent[i]),
-                      ),
-                    ),
-                  ),
-                ),
-                if (i != recent.length - 1)
-                  Divider(height: 1, color: Theme.of(context).dividerColor),
-              ],
-            ],
-          ),
-        ),
+      const SizedBox(height: 6),
+      SectionTitle('Upcoming', icon: Icons.timeline_rounded),
+      _timelineCard(context, repo, pageScope, onSurface),
     ];
   }
 
-  /// The one hero number of the dashboard: cash profit for the selected
-  /// period, at [FontSizes.hero]. Income received and expenses paid sit
-  /// under it as one compact row — the same two figures the donut cards
-  /// break down by category, so nothing else on the page repeats them.
-  Widget _monthlyHeroCard({
+  /// Cash profit for the selected period, deliberately small: the
+  /// forecast below is the headline now, this row is the fact it is
+  /// extrapolated from.
+  Widget _smallProfitCard({
     required BuildContext context,
-    required Summary monthSummary,
+    required Summary summary,
     required Color onSurface,
     required bool compactLayout,
   }) {
-    final profitColor = monthSummary.profit >= 0
+    final profitColor = summary.profit >= 0
         ? SemanticColors.of(context).revenue
         : SemanticColors.of(context).expense;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(Radii.card),
-      child: Stack(
+    return CardBox(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CardBox(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Caption + period selector on one line: the selector is
-                // the period label for the hero number, so the caption
-                // itself stays period-neutral and can never claim
-                // «this month» while another period is selected.
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Cash profit'.tr,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Cash profit'.tr,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    fontWeight: FontWeight.w700,
+                    color: onSurface.withValues(alpha: 0.7),
+                  ),
+                ),
+              ),
+              InkWell(
+                onTap: () => _showDashboardPeriodSheet(context),
+                borderRadius: BorderRadius.circular(10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: Taps.minHeight),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.calendar_month_rounded,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _periodLabel(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w700,
-                          color: onSurface.withValues(alpha: 0.7),
+                          color: onSurface.withValues(alpha: 0.78),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    InkWell(
-                      onTap: () => _showDashboardPeriodSheet(context),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: 4,
-                          horizontal: 2,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.calendar_month_rounded,
-                              size: 16,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                _periodLabel(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: FontSizes.caption,
-                                  fontWeight: FontWeight.w700,
-                                  color: onSurface.withValues(alpha: 0.78),
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              Icons.expand_more_rounded,
-                              size: 18,
-                              color: onSurface.withValues(alpha: 0.65),
-                            ),
-                          ],
-                        ),
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 18,
+                        color: onSurface.withValues(alpha: 0.65),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
-                FittedBox(
+              ),
+            ],
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Flexible(
+                child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: AlignmentDirectional.centerStart,
                   child: CopyMoney(
-                    value: monthSummary.profit,
+                    value: summary.profit,
                     child: OdometerMoney(
-                      monthSummary.profit,
+                      summary.profit,
                       compact: compactLayout,
                       maxLines: 1,
                       softWrap: false,
                       style: TextStyle(
-                        fontSize: FontSizes.hero,
+                        fontSize: FontSizes.headline,
                         fontWeight: FontWeight.w800,
                         color: profitColor,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
-                Divider(color: Theme.of(context).dividerColor),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _miniStat(
-                        context,
-                        'Income received',
-                        monthSummary.income,
-                        SemanticColors.of(context).revenue,
-                        Icons.trending_up_rounded,
-                      ),
-                    ),
-                    Container(
-                      width: 1,
-                      height: 36,
-                      color: Theme.of(context).dividerColor,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _miniStat(
-                        context,
-                        'Expenses paid',
-                        monthSummary.expensePaid,
-                        SemanticColors.of(context).expense,
-                        Icons.trending_down_rounded,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      SemanticColors.of(context).primary
-                          .withValues(alpha: 0.045),
-                      SemanticColors.of(context).cash.withValues(alpha: 0.025),
-                    ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '${'Income received'.tr} ${Money.text(summary.income, compact: true)}'
+                  ' • ${'Expenses paid'.tr} ${Money.text(summary.expensePaid, compact: true)}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    color: onSurface.withValues(alpha: 0.65),
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _personalBudgetsSection({
+  /// Month-end forecast at the current daily pace, labelled as a
+  /// forecast with its basis (elapsed days) so it never reads as a
+  /// recorded fact.
+  Widget _forecastCard({
     required BuildContext context,
-    required AppRepository repo,
+    required MonthForecast forecast,
     required Color onSurface,
     required bool compactLayout,
-    required List<MonthPoint> series,
   }) {
-    final usages = repo.budgetUsages();
-    // Budget + 6-month trend share ONE card: two compact rows divided by
-    // a hairline, each expanding in place.
-    final trend = CollapsibleCard(
-      embedded: true,
-      title: 'Last 6 months',
-      icon: Icons.bar_chart_rounded,
-      summary: CopyMoney(
-        value: series.fold<double>(0, (sum, p) => sum + p.profit),
-        child: OdometerMoney(
-          series.fold<double>(0, (sum, p) => sum + p.profit),
-          compact: true,
-          signed: true,
-          style: const TextStyle(
-            fontSize: FontSizes.body,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-      bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-      child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
-    );
-    if (usages.isEmpty) {
-      return Card(
-        child: Column(
-          children: [
-            InkWell(
-              onTap: () => showLedgerSheet<void>(
-                context,
-                builder: (_) => const BudgetEditSheet(),
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary
-                    .withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                Icons.pie_chart_outline_rounded,
-                size: 18,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Monthly budgets'.tr,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: FontSizes.body,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-                  const Icon(Icons.add_rounded, size: 20),
-                ],
-                ),
-              ),
-            ),
-            Divider(height: 1, color: Theme.of(context).dividerColor),
-            trend,
-          ],
-        ),
-      );
-    }
-
-    // Compact collapsible row like «Last 6 months»: the header carries
-    // the tightest budget's usage, details unfold on tap.
-    final tightest = usages
-        .map((u) => u.ratio)
-        .fold<double>(0, (a, b) => a > b ? a : b);
-    return Card(
-      child: Column(
-        children: [
-          CollapsibleCard(
-            embedded: true,
-            title: 'Monthly budgets',
-      icon: Icons.pie_chart_outline_rounded,
-      summary: Text(
-        Fmt.percent(tightest.clamp(0.0, 1.0)),
-        style: TextStyle(
-          fontSize: FontSizes.body,
-          fontWeight: FontWeight.w700,
-          color: tightest >= 1
-              ? SemanticColors.of(context).expense
-              : onSurface.withValues(alpha: 0.85),
-        ),
-      ),
-      bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+    final projected = forecast.projectedProfit;
+    final color = projected >= 0
+        ? SemanticColors.of(context).revenue
+        : SemanticColors.of(context).expense;
+    return CardBox(
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final u in usages.take(4))
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (compactLayout) ...[
-                    Text(
-                      u.categoryName.tr,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: FontSizes.caption,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${Money.text(u.spent, compact: true)} / ${Money.text(u.budget.limit, compact: true)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: FontSizes.caption,
-                        color: onSurface.withValues(alpha: 0.65),
-                      ),
-                    ),
-                  ] else
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            u.categoryName.tr,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: FontSizes.caption,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            '${Money.text(u.spent, compact: true)} / ${Money.text(u.budget.limit, compact: true)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              color: onSurface.withValues(alpha: 0.65),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  const SizedBox(height: 5),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      minHeight: 6,
-                      value: u.ratio.clamp(0.0, 1.0),
-                      backgroundColor: onSurface.withValues(alpha: 0.08),
-                      color: switch (u.level) {
-                        2 => SemanticColors.of(context).expense,
-                        1 => SemanticColors.of(context).warning,
-                        _ => SemanticColors.of(context).revenue,
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => showLedgerSheet<void>(
-                context,
-                builder: (_) => const BudgetEditSheet(),
-              ),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-              ),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: Text('New budget'.tr),
-            ),
-          ),
-        ],
-            ),
-          ),
-          Divider(height: 1, color: Theme.of(context).dividerColor),
-          trend,
-        ],
-      ),
-    );
-  }
-
-  Widget _businessMetricsSection({
-    required BuildContext context,
-    required AppRepository repo,
-    required Color onSurface,
-    required bool compactLayout,
-  }) {
-    final totals = repo.totals;
-    final alerts = repo.alerts;
-
-    Widget responsivePair(Widget first, Widget second) => LayoutBuilder(
-      builder: (context, constraints) {
-        final cardWidth = compactLayout
-            ? constraints.maxWidth
-            : (constraints.maxWidth - 10) / 2;
-        return Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            SizedBox(width: cardWidth, child: first),
-            SizedBox(width: cardWidth, child: second),
-          ],
-        );
-      },
-    );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        responsivePair(
-          CardBox(
-            onTap: () => widget.onNavigate(1),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Business receivables'.tr,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                CopyMoney(
-                  value: totals.receivable,
-                  child: OdometerMoney(
-                    totals.receivable,
-                    compact: compactLayout,
-                    style: TextStyle(
-                      fontSize: FontSizes.title,
-                      fontWeight: FontWeight.w700,
-                      color: SemanticColors.of(context).receivable,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '{count} debtors'.trArgs({'count': totals.debtorsCount}),
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          CardBox(
-            onTap: () => widget.onNavigate(1),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Business payables'.tr,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                CopyMoney(
-                  value: totals.payable,
-                  child: OdometerMoney(
-                    totals.payable,
-                    compact: compactLayout,
-                    style: TextStyle(
-                      fontSize: FontSizes.title,
-                      fontWeight: FontWeight.w700,
-                      color: SemanticColors.of(context).info,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '{count} creditors'.trArgs({'count': totals.creditorsCount}),
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        // Cash balance stands alone: the old «Received this month»
-        // card repeated the hero income figure (and mislabeled the
-        // period whenever it was not this month).
-        CardBox(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          Row(
             children: [
-              Text(
-                'Business cash balance (today)'.tr,
-                style: TextStyle(
-                  fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.65),
-                ),
-              ),
-              const SizedBox(height: 6),
-              CopyMoney(
-                value: repo.cashBalance,
-                child: OdometerMoney(
-                  repo.cashBalance,
-                  compact: compactLayout,
-                  style: TextStyle(
-                    fontSize: FontSizes.title,
-                    fontWeight: FontWeight.w700,
-                    color: SemanticColors.of(context).cash,
+              Icon(Icons.insights_rounded, size: 18, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Month-end forecast'.tr,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: FontSizes.body,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-              const SizedBox(height: 3),
               Text(
-                // Future-dated entries are not in this balance; when
-                // they exist, say so instead of excluding them silently.
-                repo.futureNetCash.abs() > 0.5
-                    ? 'Excludes future-dated net cash: {amount}'.trArgs({
-                        'amount': Money.text(
-                          repo.futureNetCash,
-                          compact: true,
-                          signed: true,
-                        ),
-                      })
-                    : 'Cash + bank'.tr,
+                '{elapsed} of {total} days'.trArgs({
+                  'elapsed': forecast.elapsedDays,
+                  'total': forecast.totalDays,
+                }),
                 style: TextStyle(
                   fontSize: FontSizes.caption,
                   color: onSurface.withValues(alpha: 0.65),
@@ -1461,54 +929,144 @@ class _DashboardPageState extends State<DashboardPage>
               ),
             ],
           ),
-        ),
-        if (alerts.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          SectionTitle(
-            'Subscriptions expiring soon or expired',
-            icon: Icons.notification_important_outlined,
-            action: 'All'.tr,
-            onAction: () => widget.onNavigate(2),
+          const SizedBox(height: 4),
+          Text(
+            'If this pace continues'.tr,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              color: onSurface.withValues(alpha: 0.65),
+            ),
           ),
-          ...alerts.take(4).map((s) {
-            final customer = repo.customerById(s.customerId);
-            final status = Ledger.subStatus(
-              s,
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: CopyMoney(
+              value: projected,
+              child: OdometerMoney(
+                projected,
+                compact: compactLayout,
+                signed: true,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: FontSizes.display,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              minHeight: 6,
+              value: forecast.progress.clamp(0.0, 1.0),
+              backgroundColor: onSurface.withValues(alpha: 0.08),
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _miniStat(
+                  context,
+                  'Projected income',
+                  forecast.projectedIncome,
+                  SemanticColors.of(context).revenue,
+                  Icons.trending_up_rounded,
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 36,
+                color: Theme.of(context).dividerColor,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _miniStat(
+                  context,
+                  'Projected expenses',
+                  forecast.projectedExpense,
+                  SemanticColors.of(context).expense,
+                  Icons.trending_down_rounded,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Based on the first {days} days of the month'.trArgs({
+              'days': forecast.elapsedDays,
+            }),
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              color: onSurface.withValues(alpha: 0.55),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Upcoming events for the scope, soonest first, capped at five so
+  /// the dashboard stays one glance. Business: bank SMS awaiting
+  /// review, subscriptions expiring soon or expired, receivables, and
+  /// recurring rules. Personal: recurring rules (rent, installments)
+  /// and budgets near or over their limit.
+  List<_TimelineEvent> _timelineEvents(
+    BuildContext context,
+    AppRepository repo,
+    TxnScope pageScope,
+  ) {
+    final now = DateTime.now();
+    final events = <_TimelineEvent>[];
+    final semantic = SemanticColors.of(context);
+
+    if (pageScope == TxnScope.business) {
+      if (isAndroidPlatform && repo.smsPendingCount > 0) {
+        events.add(
+          _TimelineEvent(
+            date: now,
+            icon: Icons.sms_rounded,
+            color: semantic.warning,
+            title: 'Bank SMS'.tr,
+            subtitle: '{count} transactions awaiting review'.trArgs({
+              'count': repo.smsPendingCount,
+            }),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const SmsPage()),
+            ),
+          ),
+        );
+      }
+      for (final sub in repo.alerts) {
+        final customer = repo.customerById(sub.customerId);
+        final days = Ledger.daysLeft(sub, now: now);
+        events.add(
+          _TimelineEvent(
+            date: sub.endDate,
+            icon: Icons.event_busy_rounded,
+            color: Ledger.subStatus(
+              sub,
+              now: now,
               reminderDays: repo.settings.reminderDays,
-            );
-            final days = Ledger.daysLeft(s);
-            final compact = MediaQuery.sizeOf(context).width < 360;
-            final info = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  customer?.name ?? 'No customer'.tr,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: FontSizes.body,
-                    fontWeight: FontWeight.w700,
+            ).colorIn(semantic),
+            title: customer?.name ?? 'No customer'.tr,
+            subtitle:
+                '${sub.planName.tr} • ${Fmt.expiryLabel(days)} • ${J.d(sub.endDate)}',
+            onTap: customer == null
+                ? () => widget.onNavigate(2)
+                : () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => CustomerDetailPage(customer: customer),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '${s.planName.tr} • ${J.d(s.endDate)}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.6),
-                  ),
-                ),
-              ],
-            );
-            final expiryTag = TagChip(
-              Fmt.expiryLabel(days),
-              color: status.colorIn(SemanticColors.of(context)),
-              dense: true,
-              maxWidth: compact ? 140 : null,
-            );
-            final renewButton = IconButton(
+            trailing: IconButton(
               tooltip: 'Renew'.tr,
               style: IconButton.styleFrom(
                 minimumSize: const Size(Taps.icon, Taps.icon),
@@ -1516,51 +1074,229 @@ class _DashboardPageState extends State<DashboardPage>
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => SellSubscriptionPage(renewFrom: s),
+                  builder: (_) => SellSubscriptionPage(renewFrom: sub),
                 ),
               ),
               icon: const Icon(Icons.autorenew_rounded, size: 19),
-            );
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: CardBox(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                onTap: customer == null
-                    ? null
-                    : () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              CustomerDetailPage(customer: customer),
-                        ),
-                      ),
-                child: compact
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          info,
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [expiryTag, const Spacer(), renewButton],
-                          ),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          Expanded(child: info),
-                          expiryTag,
-                          const SizedBox(width: 6),
-                          renewButton,
-                        ],
-                      ),
+            ),
+          ),
+        );
+      }
+      final totals = repo.totals;
+      if (totals.receivable > 0.5) {
+        events.add(
+          _TimelineEvent(
+            date: now,
+            icon: Icons.account_balance_wallet_outlined,
+            color: semantic.receivable,
+            title: 'Business receivables'.tr,
+            subtitle:
+                '${Money.text(totals.receivable, compact: true)} • '
+                '${'{count} debtors'.trArgs({'count': totals.debtorsCount})}',
+            onTap: () => widget.onNavigate(1),
+          ),
+        );
+      }
+    } else {
+      for (final usage in repo.budgetUsages(now: now)) {
+        if (usage.ratio < 0.8) continue;
+        events.add(
+          _TimelineEvent(
+            date: J.endOfMonth(now),
+            icon: Icons.pie_chart_outline_rounded,
+            color: usage.isOver ? semantic.expense : semantic.warning,
+            title: usage.categoryName.tr,
+            subtitle:
+                '${(usage.isOver ? 'Budget over its limit' : 'Budget near its limit').tr}'
+                ' • ${Fmt.percent(usage.ratio)}'
+                ' • ${Money.text(usage.spent, compact: true)} / ${Money.text(usage.budget.limit, compact: true)}',
+            onTap: () => showLedgerSheet<void>(
+              context,
+              builder: (_) => BudgetEditSheet(initial: usage.budget),
+            ),
+          ),
+        );
+      }
+    }
+
+    for (final rule in repo.recurringRules) {
+      if (!rule.enabled || rule.scope != pageScope) continue;
+      final due = rule.nextDue(now);
+      if (due == null) continue;
+      events.add(
+        _TimelineEvent(
+          date: due,
+          icon: Icons.autorenew_rounded,
+          color: rule.kind == TxnKind.income
+              ? semantic.revenue
+              : semantic.expense,
+          title: rule.title,
+          subtitle:
+              '${rule.period.label} • ${Money.text(rule.amount, currency: rule.currency)}'
+              ' • ${Fmt.expiryLabel(J.daysBetween(now, due))} • ${J.d(due)}',
+          onTap: () => showLedgerSheet<void>(
+            context,
+            builder: (_) => RecurringEditSheet(initial: rule),
+          ),
+        ),
+      );
+    }
+
+    events.sort((a, b) => a.date.compareTo(b.date));
+    return events.take(5).toList();
+  }
+
+  Widget _timelineCard(
+    BuildContext context,
+    AppRepository repo,
+    TxnScope pageScope,
+    Color onSurface,
+  ) {
+    final events = _timelineEvents(context, repo, pageScope);
+    if (events.isEmpty) {
+      return CardBox(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Icon(
+              Icons.check_circle_outline_rounded,
+              size: 20,
+              color: SemanticColors.of(context).revenue,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No upcoming events'.tr,
+                    style: const TextStyle(
+                      fontSize: FontSizes.body,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Nothing needs your attention right now.'.tr,
+                    style: TextStyle(
+                      fontSize: FontSizes.caption,
+                      color: onSurface.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ],
               ),
-            );
-          }),
-        ],
-      ],
+            ),
+          ],
+        ),
+      );
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          children: [
+            for (var i = 0; i < events.length; i++)
+              _timelineRow(
+                context,
+                events[i],
+                isLast: i == events.length - 1,
+                onSurface: onSurface,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _timelineRow(
+    BuildContext context,
+    _TimelineEvent event, {
+    required bool isLast,
+    required Color onSurface,
+  }) {
+    return InkWell(
+      onTap: event.onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 28,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 14),
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: event.color.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(event.icon, size: 15, color: event.color),
+                      ),
+                      if (!isLast)
+                        Expanded(
+                          child: Container(
+                            width: 2,
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            color: onSurface.withValues(alpha: 0.10),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          event.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: FontSizes.body,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          event.subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            color: onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (event.trailing != null) ...[
+                  const SizedBox(width: 4),
+                  Center(child: event.trailing),
+                ] else
+                  Center(
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: onSurface.withValues(alpha: 0.45),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1610,229 +1346,27 @@ class _DashboardPageState extends State<DashboardPage>
   }
 }
 
-/// Compact category breakdown under the hero card. The hero already
-/// shows income/expense totals, so this section never repeats them and
-/// never draws a large donut: top categories as slim share bars only.
-/// A single-category side (e.g. salary = 100% of income) collapses to
-/// one line instead of an empty-looking ring card.
-class _DualDonutSection extends StatelessWidget {
-  const _DualDonutSection({
-    required this.expenseData,
-    required this.incomeData,
-  });
-
-  final Map<String, double> expenseData;
-  final Map<String, double> incomeData;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = SemanticColors.of(context).chartPalette;
-    final expense = _entries(expenseData);
-    final income = _entries(incomeData);
-    if (expense.isEmpty && income.isEmpty) return const SizedBox.shrink();
-    return CardBox(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (expense.isNotEmpty)
-            _BreakdownBlock(
-              key: const ValueKey('expense_breakdown'),
-              title: 'Recorded expenses'.tr,
-              icon: Icons.trending_down_rounded,
-              accent: SemanticColors.of(context).expense,
-              entries: expense,
-              palette: palette,
-            ),
-          if (expense.isNotEmpty && income.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Divider(height: 1, color: Theme.of(context).dividerColor),
-            const SizedBox(height: 12),
-          ],
-          if (income.isNotEmpty)
-            _BreakdownBlock(
-              title: 'Income by category'.tr,
-              icon: Icons.trending_up_rounded,
-              accent: SemanticColors.of(context).revenue,
-              entries: income,
-              palette: [...palette.sublist(5), ...palette.sublist(0, 5)],
-            ),
-        ],
-      ),
-    );
-  }
-
-  static List<MapEntry<String, double>> _entries(Map<String, double> data) =>
-      data.entries.where((e) => e.value > 0).toList()
-        ..sort((a, b) => b.value.compareTo(a.value));
-}
-
-class _BreakdownBlock extends StatefulWidget {
-  const _BreakdownBlock({
-    super.key,
-    required this.title,
+/// One upcoming event on the dashboard timeline, built only from real
+/// repository data (alerts, receivables, SMS queue, recurring rules,
+/// budget usage) — never placeholder entries.
+class _TimelineEvent {
+  const _TimelineEvent({
+    required this.date,
     required this.icon,
-    required this.accent,
-    required this.entries,
-    required this.palette,
-  });
-
-  final String title;
-  final IconData icon;
-  final Color accent;
-  final List<MapEntry<String, double>> entries;
-  final List<Color> palette;
-
-  @override
-  State<_BreakdownBlock> createState() => _BreakdownBlockState();
-}
-
-class _BreakdownBlockState extends State<_BreakdownBlock> {
-  /// Collapsed by default: only the top 3 categories per side, so the
-  /// breakdown never pushes the rest of the dashboard off screen.
-  bool _expanded = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = widget.title;
-    final icon = widget.icon;
-    final accent = widget.accent;
-    final entries = widget.entries;
-    final palette = widget.palette;
-    final total = entries.fold<double>(0, (sum, e) => sum + e.value);
-    final shown = (_expanded ? entries : entries.take(3)).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Icon(icon, size: 16, color: accent),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: FontSizes.body,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        for (var i = 0; i < shown.length; i++) ...[
-          _DonutLegendRow(
-            color: palette[i % palette.length],
-            label: shown[i].key.tr,
-            amount: shown[i].value,
-            share: total <= 0 ? 0 : shown[i].value / total,
-          ),
-          if (i != shown.length - 1) const SizedBox(height: 7),
-        ],
-        if (entries.length > 3)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => setState(() => _expanded = !_expanded),
-              style: TextButton.styleFrom(
-                minimumSize: const Size(48, 48),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              icon: Icon(
-                _expanded
-                    ? Icons.expand_less_rounded
-                    : Icons.expand_more_rounded,
-                size: 18,
-              ),
-              label: Text((_expanded ? 'Show less' : 'More').tr),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _DonutLegendRow extends StatelessWidget {
-  const _DonutLegendRow({
     required this.color,
-    required this.label,
-    required this.amount,
-    required this.share,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailing,
   });
 
+  final DateTime date;
+  final IconData icon;
   final Color color;
-  final String label;
-  final double amount;
-  final double share;
-
-  @override
-  Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
-            const SizedBox(width: 7),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: FontSizes.caption,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              Fmt.percent(share),
-              textDirection: TextDirection.ltr,
-              style: TextStyle(
-                fontSize: FontSizes.caption,
-                fontWeight: FontWeight.w700,
-                color: color,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                Money.text(amount, compact: true, withSymbol: false),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: FontSizes.caption,
-                  fontWeight: FontWeight.w700,
-                  color: onSurface.withValues(alpha: 0.82),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 3),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(99),
-          child: LinearProgressIndicator(
-            minHeight: 3.5,
-            value: share.clamp(0.0, 1.0),
-            backgroundColor: onSurface.withValues(alpha: 0.06),
-            color: color.withValues(alpha: 0.85),
-          ),
-        ),
-      ],
-    );
-  }
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final Widget? trailing;
 }
 
 class _DashboardScopeTab extends StatelessWidget {

@@ -102,6 +102,37 @@ class Summary {
   };
 }
 
+/// Month-end forecast extrapolated from the cash flow recorded so far
+/// this Jalali month. It is a pace projection, not a promise: a salary
+/// that lands on the 1st or rent paid on the 28th will bend it, which is
+/// why the UI labels it as a forecast and states how many days it is
+/// based on.
+class MonthForecast {
+  /// Days of the month already elapsed, today included (1..[totalDays]).
+  final int elapsedDays;
+  final int totalDays;
+
+  /// Cash in / out from the 1st of the month through today.
+  final double incomeSoFar;
+  final double expenseSoFar;
+
+  const MonthForecast({
+    required this.elapsedDays,
+    required this.totalDays,
+    required this.incomeSoFar,
+    required this.expenseSoFar,
+  });
+
+  int get remainingDays => totalDays - elapsedDays;
+  double get progress => totalDays <= 0 ? 0 : elapsedDays / totalDays;
+  double get _factor => elapsedDays <= 0 ? 1 : totalDays / elapsedDays;
+
+  double get profitSoFar => incomeSoFar - expenseSoFar;
+  double get projectedIncome => incomeSoFar * _factor;
+  double get projectedExpense => expenseSoFar * _factor;
+  double get projectedProfit => profitSoFar * _factor;
+}
+
 /// Totals across all accounts (current balance).
 class Balances {
   final double receivable; // Total receivables from customers.
@@ -275,6 +306,20 @@ class Ledger {
       incomeCash: incomeCash,
       expenseCash: expenseCash,
       txnCount: count,
+    );
+  }
+
+  /// Extrapolate [monthToDate] (the summary from the 1st of the current
+  /// Jalali month through today) to the whole month at the same daily
+  /// pace. Cash in/out are used so the projected profit stays on the
+  /// same cash basis as [Summary.profit], refunds included.
+  static MonthForecast forecastMonth(Summary monthToDate, {DateTime? now}) {
+    final j = J.of(now ?? DateTime.now());
+    return MonthForecast(
+      elapsedDays: j.day,
+      totalDays: j.monthLength,
+      incomeSoFar: monthToDate.cashIn,
+      expenseSoFar: monthToDate.cashOut,
     );
   }
 

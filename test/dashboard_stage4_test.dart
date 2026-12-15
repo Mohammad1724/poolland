@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:poolland/core/jalali_utils.dart';
 import 'package:poolland/core/localization.dart';
+import 'package:poolland/data/ledger.dart';
 import 'package:poolland/data/models.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
@@ -15,10 +16,9 @@ import 'package:poolland/ui/motion_kit.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 
-/// Stage 4 dashboard declutter: one hero number (cash profit for the
-/// selected period), a compact income/expense row, no third repetition of
-/// the income figure, no duplicate chips, receivables/payables kept clear,
-/// and the personal/business scope switch preserved.
+/// Dashboard redesign (timeline + month-end forecast): small cash-profit
+/// row, forecast card extrapolated from the month so far, upcoming-events
+/// timeline, and no recent-transactions list (that lives in its own tab).
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -64,7 +64,7 @@ void main() {
     );
   }
 
-  testWidgets('business: hero is cash profit at FontSizes.hero', (
+  testWidgets('business: small cash profit, forecast, timeline', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -74,15 +74,16 @@ void main() {
 
     expect(find.text('Cash profit'), findsOneWidget);
     expect(find.text('This month'), findsOneWidget);
-    // The old period-hardcoded labels are gone.
     expect(find.text('Profit this month (cash)'), findsNothing);
     expect(find.text('Received this month'), findsNothing);
 
-    final heroes = tester
+    // Cash profit is deliberately small now (headline, not hero); the
+    // forecast below it carries the display-size number.
+    final profits = tester
         .widgetList<OdometerMoney>(find.byType(OdometerMoney))
-        .where((w) => w.style?.fontSize == FontSizes.hero)
+        .where((w) => w.style?.fontSize == FontSizes.headline)
         .toList();
-    expect(heroes, hasLength(1), reason: 'exactly one hero number');
+    expect(profits, hasLength(1), reason: 'exactly one small profit row');
     final now = DateTime.now();
     final expected = repo
         .summary(
@@ -91,17 +92,34 @@ void main() {
           scope: TxnScope.business,
         )
         .profit;
-    expect(heroes.single.amount, expected);
+    expect(profits.single.amount, expected);
+    expect(
+      tester
+          .widgetList<OdometerMoney>(find.byType(OdometerMoney))
+          .where((w) => w.style?.fontSize == FontSizes.hero),
+      isEmpty,
+    );
 
-    // Compact income/expense row under the hero, once each.
-    expect(find.text('Income received'), findsOneWidget);
-    expect(find.text('Expenses paid'), findsOneWidget);
+    // Forecast card, honestly labelled with its basis.
+    expect(find.text('Month-end forecast'), findsOneWidget);
+    expect(find.text('If this pace continues'), findsOneWidget);
+    expect(find.text('Projected income'), findsOneWidget);
+    expect(find.text('Projected expenses'), findsOneWidget);
 
-    // Receivables/payables and cash balance stay clear.
-    expect(find.text('Business receivables'), findsOneWidget);
-    expect(find.text('Business payables'), findsOneWidget);
-    expect(find.text('Business cash balance (today)'), findsOneWidget);
-  });
+    // Timeline instead of recent transactions / metric cards.
+    await tester.scrollUntilVisible(
+      find.text('Upcoming'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 20,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('Recent transactions'), findsNothing);
+    expect(find.byType(TxnTile), findsNothing);
+    expect(find.text('Business payables'), findsNothing);
+    expect(find.text('Business cash balance (today)'), findsNothing);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('period change keeps the hero label correct', (tester) async {
     await tester.pumpWidget(
@@ -130,10 +148,11 @@ void main() {
     expect(find.text('Personal'), findsOneWidget);
     expect(find.text('Business'), findsOneWidget);
     expect(find.text('Cash profit'), findsOneWidget);
+    expect(find.text('Month-end forecast'), findsOneWidget);
     expect(find.text('Business receivables'), findsNothing);
   });
 
-  testWidgets('no greeting, no idle SMS card, recent capped at 5', (
+  testWidgets('no greeting, no recent transactions, timeline present', (
     tester,
   ) async {
     await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
@@ -142,83 +161,82 @@ void main() {
     // Month header only — the greeting is gone.
     expect(find.text('Hello'), findsNothing);
     expect(find.text(J.mLabel(DateTime.now())), findsOneWidget);
-    // SMS card appears only with a pending review queue.
-    if (repo.smsPendingCount == 0) {
-      expect(find.text('Bank SMS'), findsNothing);
-    }
-    // Recent transactions: at most 5 rows plus the «All» action.
+    // Recent transactions moved to their own tab.
+    expect(find.text('Recent transactions'), findsNothing);
+    expect(find.byType(TxnTile), findsNothing);
     await tester.scrollUntilVisible(
-      find.text('Recent transactions'),
+      find.text('Upcoming'),
       200,
       scrollable: find.byType(Scrollable).first,
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(TxnTile).evaluate().length, lessThanOrEqualTo(5));
-    expect(find.text('All'), findsWidgets);
+    expect(find.text('Upcoming'), findsOneWidget);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  testWidgets('breakdown collapsed to top 3, More expands', (tester) async {
-    // Five personal expense categories with huge amounts so they top
-    // the breakdown regardless of demo data.
+  test('forecast extrapolates month-to-date cash flow at daily pace', () {
+    // 15 Azar: 15 of 30 days elapsed, so the projection doubles the
+    // cash flow recorded so far. Refunds count as cash out.
+    final forecast = Ledger.forecastMonth(
+      const Summary(incomeCash: 100, received: 50, expenseCash: 40, refunds: 10),
+      now: J.toDate(1405, 9, 15),
+    );
+    expect(forecast.elapsedDays, 15);
+    expect(forecast.totalDays, 30);
+    expect(forecast.remainingDays, 15);
+    expect(forecast.incomeSoFar, 150);
+    expect(forecast.expenseSoFar, 50);
+    expect(forecast.projectedIncome, 300);
+    expect(forecast.projectedExpense, 100);
+    expect(forecast.projectedProfit, 200);
+
+    // Last day of the month: forecast equals what actually happened.
+    final done = Ledger.forecastMonth(
+      const Summary(incomeCash: 100, expenseCash: 40),
+      now: J.toDate(1405, 9, 30),
+    );
+    expect(done.projectedProfit, 60);
+    expect(done.progress, 1);
+  });
+
+  testWidgets('personal timeline: budget near limit becomes an event', (
+    tester,
+  ) async {
     final now = DateTime.now();
     // Seeding writes to Hive (real file IO). Awaiting that directly in
-    // the testWidgets body deadlocks under FakeAsync — the future never
-    // completes and the suite hangs with no log. runAsync is the only
-    // safe way (same rule as app_smoke/subcategory tests).
+    // the testWidgets body deadlocks under FakeAsync — runAsync only.
     await tester.runAsync(() async {
-      for (var i = 1; i <= 5; i++) {
-        final cat = await repo.addCategory(
-          'ZetaCat$i',
-          TxnKind.expense,
+      final cat = await repo.addCategory(
+        'TimelineBudgetCat',
+        TxnKind.expense,
+        scope: TxnScope.personal,
+      );
+      await repo.addBudget(
+        Budget(id: 'timeline-budget', categoryId: cat.id, limit: 100000),
+      );
+      await repo.addTxn(
+        Txn(
+          id: 'timeline-budget-txn',
+          kind: TxnKind.expense,
+          amount: 90000,
+          date: now,
+          categoryId: cat.id,
           scope: TxnScope.personal,
-        );
-        await repo.addTxn(
-          Txn(
-            id: 'zeta-$i',
-            kind: TxnKind.expense,
-            amount: (6 - i) * 100000000.0,
-            date: now,
-            categoryId: cat.id,
-            scope: TxnScope.personal,
-            createdAt: now,
-          ),
-        );
-      }
+          createdAt: now,
+        ),
+      );
     });
     await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
-    // Bounded pumps, never pumpAndSettle: a stray repeating animation
-    // must fail this test fast, not hang the whole CI run.
     await tester.pump(const Duration(milliseconds: 500));
-
     await tester.scrollUntilVisible(
-      find.text('Recorded expenses'),
+      find.text('TimelineBudgetCat'),
       200,
       scrollable: find.byType(Scrollable).first,
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    Finder breakdownCat(String n) => find.descendant(
-      of: find.byKey(const ValueKey('expense_breakdown')),
-      matching: find.text(n),
-    );
-    expect(breakdownCat('ZetaCat1'), findsOneWidget);
-    expect(breakdownCat('ZetaCat3'), findsOneWidget);
-    expect(breakdownCat('ZetaCat4'), findsNothing);
-    expect(breakdownCat('ZetaCat5'), findsNothing);
-
-    await tester.scrollUntilVisible(
-      find.text('More').first,
-      200,
-      scrollable: find.byType(Scrollable).first,
-      maxScrolls: 20,
-    );
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('More').first);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(breakdownCat('ZetaCat4'), findsOneWidget);
-    expect(breakdownCat('ZetaCat5'), findsOneWidget);
-    expect(find.text('Show less'), findsWidgets);
+    expect(find.text('TimelineBudgetCat'), findsOneWidget);
+    expect(find.textContaining('Budget near its limit'), findsOneWidget);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('txn row: no duplicate title, no No customer, one info line',
@@ -251,31 +269,20 @@ void main() {
     expect(tester.widget<Text>(sub).maxLines, 1);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  testWidgets('personal: budget and 6 months share one card', (tester) async {
+  testWidgets('personal: no breakdown or 6-month card on dashboard', (
+    tester,
+  ) async {
     await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.scrollUntilVisible(
-      find.text('Monthly budgets'),
+      find.text('Upcoming'),
       200,
       scrollable: find.byType(Scrollable).first,
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Monthly budgets'), findsOneWidget);
-    expect(find.text('Last 6 months'), findsOneWidget);
-    // Both headers live under the same Card ancestor.
-    final budgetCard = find.ancestor(
-      of: find.text('Monthly budgets'),
-      matching: find.byType(Card),
-    );
-    final trendCard = find.ancestor(
-      of: find.text('Last 6 months'),
-      matching: find.byType(Card),
-    );
-    expect(budgetCard, findsWidgets);
-    expect(
-      tester.element(budgetCard.first),
-      same(tester.element(trendCard.first)),
-    );
+    expect(find.text('Monthly budgets'), findsNothing);
+    expect(find.text('Last 6 months'), findsNothing);
+    expect(find.text('Recorded expenses'), findsNothing);
   }, timeout: const Timeout(Duration(minutes: 2)));
 }
