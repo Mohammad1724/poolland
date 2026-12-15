@@ -291,6 +291,26 @@ class _SlipInState extends State<SlipIn> with SingleTickerProviderStateMixin {
   }
 }
 
+/// Category-donut palette (approved mockup colours, in slice order:
+/// purple, blue, green, orange, then pink/teal for extra slices) and
+/// the percent pill that sits on the largest slice. Kept here so the
+/// donut widget carries no literal colours.
+class DonutColors {
+  DonutColors._();
+
+  static const List<Color> palette = [
+    Color(0xFF8A5CF6), // purple
+    Color(0xFF1597E5), // blue
+    Color(0xFF20B26B), // green
+    Color(0xFFFF7A00), // orange
+    Color(0xFFEC4899), // pink
+    Color(0xFF14B8A6), // teal
+  ];
+
+  /// Near-black percent pill background; white text on it is AA.
+  static const Color percentPill = Color(0xFF15121F);
+}
+
 /// Semantic colors with a light and a dark value per role.
 ///
 /// Every foreground role is AA (≥4.5:1) for normal text on its theme's card

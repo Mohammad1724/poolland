@@ -1090,7 +1090,6 @@ class _DashboardPageState extends State<DashboardPage>
     final now = DateTime.now();
     final from = J.startOfMonth(now);
     final to = J.endOfMonth(now);
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     return CollapsibleCard(
       title: 'Income and expense chart',
       icon: Icons.donut_large_rounded,
@@ -1098,14 +1097,9 @@ class _DashboardPageState extends State<DashboardPage>
       // open by default, unlike the collapsible lists under it.
       initiallyExpanded: true,
       headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
-      summary: Text(
-        J.mLabel(now),
-        style: TextStyle(
-          fontSize: FontSizes.caption,
-          fontWeight: FontWeight.w700,
-          color: onSurface.withValues(alpha: 0.65),
-        ),
-      ),
+      // No month summary here: the dashboard header already shows the
+      // current month, and repeating it in the card is clutter (and
+      // overflowed the header row on narrow phones).
       bodyPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       child: CategoryDonutChart(
         expenseData: repo.byCategory(

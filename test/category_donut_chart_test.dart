@@ -32,6 +32,8 @@ void main() {
         data.slices.map((s) => s.color),
         CategoryDonutData.palette.take(4),
       );
+      // Palette lives in the design tokens, not the widget file.
+      expect(CategoryDonutData.palette, DonutColors.palette);
     });
 
     test('three or fewer categories get no Other slice', () {
@@ -106,6 +108,40 @@ void main() {
       expect(find.text('Total incomes'), findsOneWidget);
       expect(find.text('Salary'), findsOneWidget);
       expect(find.text('100%'), findsWidgets);
+    });
+
+    testWidgets('fits a narrow width at larger text without overflow',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(
+                textScaler: TextScaler.linear(1.25),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: const CategoryDonutChart(
+                  expenseData: {
+                    'Home expenses': 398,
+                    'Bank loan': 355,
+                    'Transport': 87,
+                    'Food': 160,
+                  },
+                  incomeData: {'Salary': 400},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byKey(const ValueKey('category_donut')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('empty state keeps the toggle working', (tester) async {

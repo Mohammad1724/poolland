@@ -644,7 +644,9 @@ void main() {
     // disabled the aurora freezes on a static frame.
     await tester.pumpAndSettle();
     expect(find.byType(AmbientAurora), findsOneWidget);
-    expect(find.byType(Icon), findsNWidgets(4)); // the four sparks
+    // No star sparks anymore: one landed under the dashboard month
+    // label and read as a stray mark, so the aurora is blobs only.
+    expect(find.byType(Icon), findsNothing);
   });
 
   testWidgets('SheetHandle stays centered inside stretch columns', (

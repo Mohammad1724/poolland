@@ -39,14 +39,8 @@ class CategoryDonutData {
   /// null when there is nothing to show.
   int? get largestIndex => isEmpty ? null : 0;
 
-  static const List<Color> palette = [
-    Color(0xFF8A5CF6), // purple
-    Color(0xFF1597E5), // blue
-    Color(0xFF20B26B), // green
-    Color(0xFFFF7A00), // orange
-    Color(0xFFEC4899), // pink
-    Color(0xFF14B8A6), // teal
-  ];
+  /// Slice colours live in the design tokens ([DonutColors]).
+  static const List<Color> palette = DonutColors.palette;
 
   /// Aggregates [amountsByCategory] into the top [topCount] categories
   /// plus one «Other» slice for the rest, so the donut normally shows
@@ -125,8 +119,10 @@ class CategoryDonutChart extends StatefulWidget {
 
 class _CategoryDonutChartState extends State<CategoryDonutChart>
     with SingleTickerProviderStateMixin {
-  static const double _donutSize = 138;
-  static const double _boxSize = 150;
+  /// Approved size on normal phones: 138dp donut in a 150dp box.
+  /// On very narrow screens the box shrinks (see build) so the legend
+  /// keeps room instead of overflowing the card.
+  static const double _maxBoxSize = 150;
 
   _DonutKind _kind = _DonutKind.expenses;
   int? _selected;
@@ -184,13 +180,17 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     setState(() => _selected = _selected == index ? null : index);
   }
 
-  void _onDonutTap(TapDownDetails details, CategoryDonutData data) {
+  void _onDonutTap(
+    TapDownDetails details,
+    CategoryDonutData data,
+    double boxSize,
+  ) {
     if (data.isEmpty) return;
-    const center = Offset(_boxSize / 2, _boxSize / 2);
+    final center = Offset(boxSize / 2, boxSize / 2);
     final delta = details.localPosition - center;
     final radius = delta.distance;
-    const outer = _donutSize / 2;
-    const inner = outer - 26;
+    final outer = (boxSize - 12) / 2;
+    final inner = outer - 26;
     if (radius < inner - 10 || radius > outer + 10) return;
     // Fraction clockwise from the top, matching the painter.
     var fraction = (math.atan2(delta.dy, delta.dx) + math.pi / 2) / (2 * math.pi);
@@ -238,13 +238,30 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         Semantics(
           container: true,
           label: summary,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _donut(context, data, pillIndex, centerLabel, centerAmount),
-              const SizedBox(width: 10),
-              Expanded(child: _legend(context, data, selected)),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Full approved size when there is room; shrink the
+              // donut (never below 112dp box) on narrow phones so
+              // donut + legend fit without overflow at large text.
+              final boxSize = constraints.maxWidth >= 340
+                  ? _maxBoxSize
+                  : (constraints.maxWidth * 0.44).clamp(112.0, _maxBoxSize);
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  _donut(
+                    context,
+                    data,
+                    pillIndex,
+                    centerLabel,
+                    centerAmount,
+                    boxSize,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: _legend(context, data, selected)),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -318,22 +335,24 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     int? pillIndex,
     String centerLabel,
     double centerAmount,
+    double boxSize,
   ) {
     final scheme = Theme.of(context).colorScheme;
     return SizedBox(
-      width: _boxSize,
-      height: _boxSize,
+      width: boxSize,
+      height: boxSize,
       child: Stack(
         children: [
           Positioned.fill(
             child: GestureDetector(
               key: const ValueKey('category_donut'),
               behavior: HitTestBehavior.opaque,
-              onTapDown: (details) => _onDonutTap(details, data),
+              onTapDown: (details) => _onDonutTap(details, data, boxSize),
               child: AnimatedBuilder(
                 animation: _sweep,
                 builder: (context, _) => CustomPaint(
                   painter: _DonutPainter(
+                    donutSize: boxSize - 12,
                     data: data,
                     progress: Curves.easeOutCubic.transform(_sweep.value),
                     emptyColor: scheme.surfaceContainerHighest,
@@ -344,7 +363,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
           ),
           Center(
             child: SizedBox(
-              width: 84,
+              width: (boxSize * 0.56).clamp(64.0, 84.0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -373,29 +392,29 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               ),
             ),
           ),
-          if (pillIndex != null) _percentPill(data, pillIndex),
+          if (pillIndex != null) _percentPill(data, pillIndex, boxSize),
         ],
       ),
     );
   }
 
-  Widget _percentPill(CategoryDonutData data, int index) {
+  Widget _percentPill(CategoryDonutData data, int index, double boxSize) {
     var startFraction = 0.0;
     for (var i = 0; i < index; i++) {
       startFraction += data.slices[i].share;
     }
     final midFraction = startFraction + data.slices[index].share / 2;
     final angle = -math.pi / 2 + midFraction * 2 * math.pi;
-    const radius = _donutSize / 2 + 1;
-    final x = _boxSize / 2 + radius * math.cos(angle);
-    final y = _boxSize / 2 + radius * math.sin(angle);
+    final radius = (boxSize - 12) / 2 + 1;
+    final x = boxSize / 2 + radius * math.cos(angle);
+    final y = boxSize / 2 + radius * math.sin(angle);
     return Positioned(
-      left: (x - 25).clamp(0.0, _boxSize - 50),
-      top: (y - 11).clamp(0.0, _boxSize - 22),
+      left: (x - 25).clamp(0.0, boxSize - 50),
+      top: (y - 11).clamp(0.0, boxSize - 22),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
         decoration: BoxDecoration(
-          color: const Color(0xFF15121F),
+          color: DonutColors.percentPill,
           borderRadius: BorderRadius.circular(99),
           boxShadow: [
             BoxShadow(
@@ -499,24 +518,26 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
 
 class _DonutPainter extends CustomPainter {
   const _DonutPainter({
+    required this.donutSize,
     required this.data,
     required this.progress,
     required this.emptyColor,
   });
 
+  final double donutSize;
   final CategoryDonutData data;
   final double progress;
   final Color emptyColor;
 
-  static const double _thickness = 26;
+  double get _thickness => (donutSize * 26 / 138).clamp(20.0, 26.0);
   static const double _gapAngle = 0.045; // narrow white gap between slices
   static const double _cornerRadius = 6;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    const outer = _CategoryDonutChartState._donutSize / 2;
-    const inner = outer - _thickness;
+    final outer = donutSize / 2;
+    final inner = outer - _thickness;
     if (data.isEmpty) {
       final paint = Paint()
         ..style = PaintingStyle.stroke
@@ -643,6 +664,7 @@ class _DonutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_DonutPainter old) =>
+      old.donutSize != donutSize ||
       old.data != data ||
       old.progress != progress ||
       old.emptyColor != emptyColor;
