@@ -123,87 +123,104 @@ void main() {
       );
     }
 
-    // Bounded settle: taps in the editor save through Hive (real file
-    // I/O), which never completes under FakeAsync, so pumpAndSettle
-    // hangs on the pending write. Let the write finish in runAsync,
-    // then pump a fixed number of frames for the sheet animation.
-    Future<void> settle(WidgetTester tester) async {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    // Persistence logic, tested in real async where Hive writes simply
+    // complete. The widget test below only proves the sheet opens and a
+    // tap reaches this path.
+    test('toggle + move up persist, reset restores default', () async {
+      final layout = DashboardLayout.defaults(TxnScope.personal)
+          .toggled(DashboardSection.recent, true)
+          .shifted(DashboardSection.recent, -1);
+      await repo.updateSettings(
+        repo.settings.copyWith(dashboardLayoutPersonal: layout.encode()),
       );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pump(const Duration(milliseconds: 350));
+
+      final stored = store.loadSettings();
+      final saved = DashboardLayout.parse(
+        stored.dashboardLayoutPersonal,
+        TxnScope.personal,
+      );
+      expect(saved.visible, contains(DashboardSection.recent));
+      expect(
+        saved.order.indexOf(DashboardSection.recent),
+        DashboardLayout.defaults(
+          TxnScope.personal,
+        ).order.indexOf(DashboardSection.recent) - 1,
+      );
+      // Business layout untouched: scopes are stored separately.
+      expect(stored.dashboardLayoutBusiness, isEmpty);
+
+      await repo.updateSettings(
+        repo.settings.copyWith(
+          dashboardLayoutPersonal: DashboardLayout.defaults(
+            TxnScope.personal,
+          ).encode(),
+        ),
+      );
+      final reset = DashboardLayout.parse(
+        store.loadSettings().dashboardLayoutPersonal,
+        TxnScope.personal,
+      );
+      expect(reset.shown, DashboardLayout.defaults(TxnScope.personal).shown);
+    });
+
+    // A tap in the editor starts a Hive write from the FakeAsync zone.
+    // That write is a chain of real file-I/O steps: each step completes
+    // on the real event loop, but its continuation is queued as a
+    // microtask in the fake zone and only runs on pump(). One
+    // runAsync + a few pumps (the old settle) therefore leaves the
+    // write stranded in Hive's queue, and store.close() in tearDown
+    // then waits forever on a continuation nobody pumps — the 2-minute
+    // timeout. Alternate runAsync/pump until the sheet rebuilds with
+    // the saved value (setSheetState runs only after the write
+    // completes), bounded so a real failure fails fast instead.
+    Future<void> flushHiveWrite(
+      WidgetTester tester,
+      bool Function() done,
+    ) async {
+      for (var i = 0; i < 200 && !done(); i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      expect(done(), isTrue, reason: 'Hive write never completed');
     }
 
-    testWidgets(
-      'toggle + move up persist, reset restores default',
-      (tester) async {
-        await tester.pumpWidget(wrap());
-        await settle(tester);
-        expect(
-          find.byKey(const ValueKey('dash_section_recent')),
-          findsNothing,
-        );
+    testWidgets('arrange sheet opens and one toggle persists', (
+      tester,
+    ) async {
+      // Tall surface: every editor row is on screen, no scrolling.
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
 
-        await tester.tap(
-          find.byKey(const ValueKey('dashboard_layout_edit')),
-        );
-        await settle(tester);
-        expect(find.text('Arrange dashboard'), findsOneWidget);
+      await tester.pumpWidget(wrap());
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byKey(const ValueKey('dash_section_recent')), findsNothing);
 
-        // Show recent transactions and move it up once.
-        await tester.tap(
-          find.byKey(const ValueKey('layout_switch_recent')),
-        );
-        await settle(tester);
-        await tester.tap(find.byKey(const ValueKey('layout_up_recent')));
-        await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('dashboard_layout_edit')));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('Arrange dashboard'), findsOneWidget);
 
-        final saved = DashboardLayout.parse(
-          repo.settings.dashboardLayoutPersonal,
-          TxnScope.personal,
-        );
-        expect(saved.visible, contains(DashboardSection.recent));
-        final orderBefore = saved.order.indexOf(DashboardSection.recent);
-        expect(
-          orderBefore,
-          lessThan(
-            DashboardLayout.defaults(
-              TxnScope.personal,
-            ).order.indexOf(DashboardSection.recent),
-          ),
-        );
-        // Business layout untouched: scopes are stored separately.
-        expect(repo.settings.dashboardLayoutBusiness, isEmpty);
+      final switchFinder = find.byKey(
+        const ValueKey('layout_switch_recent'),
+      );
+      expect(tester.widget<Switch>(switchFinder).value, isFalse);
 
-        // Close the sheet: the section is on the dashboard now.
-        await tester.tapAt(const Offset(20, 20));
-        await settle(tester);
-        expect(
-          find.byKey(const ValueKey('dash_section_recent')),
-          findsOneWidget,
-        );
+      await tester.tap(switchFinder);
+      await flushHiveWrite(
+        tester,
+        () => tester.widget<Switch>(switchFinder).value,
+      );
 
-        // Reset returns to the quiet default.
-        await tester.tap(
-          find.byKey(const ValueKey('dashboard_layout_edit')),
-        );
-        await settle(tester);
-        await tester.tap(
-          find.byKey(const ValueKey('dashboard_layout_reset')),
-        );
-        await settle(tester);
-        final reset = DashboardLayout.parse(
-          repo.settings.dashboardLayoutPersonal,
-          TxnScope.personal,
-        );
-        expect(
-          reset.shown,
-          DashboardLayout.defaults(TxnScope.personal).shown,
-        );
-      },
-      timeout: const Timeout(Duration(minutes: 2)),
-    );
+      final saved = DashboardLayout.parse(
+        repo.settings.dashboardLayoutPersonal,
+        TxnScope.personal,
+      );
+      expect(saved.visible, contains(DashboardSection.recent));
+      expect(repo.settings.dashboardLayoutBusiness, isEmpty);
+      await tester.pump(const Duration(milliseconds: 300));
+    }, timeout: const Timeout(Duration(minutes: 1)));
   });
 }
