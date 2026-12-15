@@ -151,53 +151,69 @@ void main() {
       find.text('Recent transactions'),
       200,
       scrollable: find.byType(Scrollable).first,
+      maxScrolls: 20,
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(TxnTile).evaluate().length, lessThanOrEqualTo(5));
     expect(find.text('All'), findsWidgets);
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('breakdown collapsed to top 3, More expands', (tester) async {
     // Five personal expense categories with huge amounts so they top
     // the breakdown regardless of demo data.
     final now = DateTime.now();
-    for (var i = 1; i <= 5; i++) {
-      final cat = await repo.addCategory(
-        'ZetaCat$i',
-        TxnKind.expense,
-        scope: TxnScope.personal,
-      );
-      await repo.addTxn(
-        Txn(
-          id: 'zeta-$i',
-          kind: TxnKind.expense,
-          amount: (6 - i) * 100000000.0,
-          date: now,
-          categoryId: cat.id,
+    // Seeding writes to Hive (real file IO). Awaiting that directly in
+    // the testWidgets body deadlocks under FakeAsync — the future never
+    // completes and the suite hangs with no log. runAsync is the only
+    // safe way (same rule as app_smoke/subcategory tests).
+    await tester.runAsync(() async {
+      for (var i = 1; i <= 5; i++) {
+        final cat = await repo.addCategory(
+          'ZetaCat$i',
+          TxnKind.expense,
           scope: TxnScope.personal,
-          createdAt: now,
-        ),
-      );
-    }
+        );
+        await repo.addTxn(
+          Txn(
+            id: 'zeta-$i',
+            kind: TxnKind.expense,
+            amount: (6 - i) * 100000000.0,
+            date: now,
+            categoryId: cat.id,
+            scope: TxnScope.personal,
+            createdAt: now,
+          ),
+        );
+      }
+    });
     await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
-    await tester.pumpAndSettle();
+    // Bounded pumps, never pumpAndSettle: a stray repeating animation
+    // must fail this test fast, not hang the whole CI run.
+    await tester.pump(const Duration(milliseconds: 500));
 
     await tester.scrollUntilVisible(
       find.text('Recorded expenses'),
       200,
       scrollable: find.byType(Scrollable).first,
+      maxScrolls: 20,
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('ZetaCat1'), findsOneWidget);
     expect(find.text('ZetaCat3'), findsOneWidget);
     expect(find.text('ZetaCat4'), findsNothing);
     expect(find.text('ZetaCat5'), findsNothing);
 
-    await tester.ensureVisible(find.text('More').first);
+    await tester.scrollUntilVisible(
+      find.text('More').first,
+      200,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 20,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('More').first);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('ZetaCat4'), findsOneWidget);
     expect(find.text('ZetaCat5'), findsOneWidget);
     expect(find.text('Show less'), findsWidgets);
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
