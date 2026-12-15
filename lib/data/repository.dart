@@ -243,7 +243,12 @@ class AppRepository extends ChangeNotifier {
     final c = categoryById(id);
     if (c == null) return 'Uncategorized'.tr;
     final parent = c.parentId == null ? null : categoryById(c.parentId);
-    return parent == null ? c.name.tr : '${parent.name.tr} › ${c.name.tr}';
+    // A subcategory named like its parent («سوپرمارکت › سوپرمارکت») reads
+    // as a stutter; show the name once.
+    if (parent == null || parent.name.trim() == c.name.trim()) {
+      return c.name.tr;
+    }
+    return '${parent.name.tr} › ${c.name.tr}';
   }
 
   /// Categories or subcategories pinned as 1-tap shortcuts for a given

@@ -1358,14 +1358,29 @@ class TxnTile extends StatelessWidget {
     final compactAmounts = MediaQuery.sizeOf(context).width < 360;
     final hasNote = txn.note.trim().isNotEmpty;
     final noteText = hasNote ? txn.note.trim().tr : '';
-    final catText = categoryName.trim().tr;
+    // Collapse repeated path segments («سوپرمارکت › سوپرمارکت» → one name)
+    // wherever the category label came from.
+    final catText = categoryName
+        .split('›')
+        .map((e) => e.trim().tr)
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .join(' › ');
     final title = catText.isNotEmpty ? catText : (hasNote ? noteText : '—');
-    final showSeparateNote = hasNote && noteText != title;
     final hasTime = txn.date.hour != 0 || txn.date.minute != 0;
+    // Personal rows have no customer concept, and «No customer» is noise
+    // everywhere; cash/credit and the note ride in the same subtitle line
+    // so a row is title + one info line, never three stacked lines.
+    final showCust =
+        showCustomer &&
+        txn.scope != TxnScope.personal &&
+        customerName != null &&
+        customerName != 'No customer'.tr;
     final sub = <String>[
+      if (hasNote && noteText != title) noteText,
       J.d(txn.date),
       if (hasTime) Fmt.clock(txn.date),
-      if (showCustomer && customerName != null) customerName!,
+      if (showCust) customerName!,
       if (txn.kind.isProfitKind) (txn.credit ? 'Credit'.tr : 'Cash'.tr),
       if (txn.kind == TxnKind.refund)
         (txn.credit ? 'Debt cancellation' : 'Cash refund').tr,
@@ -1384,63 +1399,22 @@ class TxnTile extends StatelessWidget {
       ),
       title: Text(
         title,
-        maxLines: 2,
+        maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           fontSize: FontSizes.body,
           fontWeight: FontWeight.w700,
         ),
       ),
-      subtitle: showSeparateNote
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.notes_rounded,
-                      size: 12,
-                      color: _colorOf(context).withValues(alpha: 0.8),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        noteText,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: FontSizes.caption,
-                          fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.onSurface
-                              .withValues(alpha: 0.82),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  sub,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurfaceVariant,
-                  ),
-                ),
-              ],
-            )
-          : Text(
-              sub,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: FontSizes.caption,
-                color: onSurfaceVariant,
-              ),
-            ),
+      subtitle: Text(
+        sub,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: FontSizes.caption,
+          color: onSurfaceVariant,
+        ),
+      ),
       trailing: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: compactAmounts ? 104 : 136),
         child: Column(
@@ -1528,6 +1502,7 @@ class CollapsibleCard extends StatefulWidget {
     this.summary,
     this.bodyPadding = const EdgeInsets.fromLTRB(14, 0, 14, 14),
     this.initiallyExpanded = false,
+    this.embedded = false,
   });
 
   final String title;
@@ -1538,6 +1513,10 @@ class CollapsibleCard extends StatefulWidget {
   final Widget? summary;
   final EdgeInsets bodyPadding;
   final bool initiallyExpanded;
+
+  /// Render without the outer Card, for stacking several collapsible
+  /// rows inside one shared card (dashboard budget + trend).
+  final bool embedded;
 
   @override
   State<CollapsibleCard> createState() => _CollapsibleCardState();
@@ -1554,8 +1533,7 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
   @override
   Widget build(BuildContext context) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    return Card(
-      child: Column(
+    final content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Semantics(
@@ -1627,8 +1605,8 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
                 : const SizedBox(width: double.infinity),
           ),
         ],
-      ),
-    );
+      );
+    return widget.embedded ? content : Card(child: content);
   }
 }
 

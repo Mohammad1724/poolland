@@ -220,4 +220,62 @@ void main() {
     expect(breakdownCat('ZetaCat5'), findsOneWidget);
     expect(find.text('Show less'), findsWidgets);
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('txn row: no duplicate title, no No customer, one info line',
+      (tester) async {
+    final now = DateTime(2026, 12, 15, 11, 19);
+    await tester.pumpWidget(
+      wrap(
+        TxnTile(
+          txn: Txn(
+            id: 'x1',
+            kind: TxnKind.expense,
+            amount: 180000,
+            date: now,
+            scope: TxnScope.personal,
+            note: 'Blue Bank',
+            createdAt: now,
+          ),
+          categoryName: 'Supermarket › Supermarket',
+          customerName: 'No customer',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Supermarket'), findsOneWidget);
+    expect(find.textContaining('No customer'), findsNothing);
+    // Note, date and Cash share the single subtitle line.
+    final sub = find.textContaining('Blue Bank');
+    expect(sub, findsOneWidget);
+    expect(tester.widget<Text>(sub).data, contains('Cash'));
+    expect(tester.widget<Text>(sub).maxLines, 1);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('personal: budget and 6 months share one card', (tester) async {
+    await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.scrollUntilVisible(
+      find.text('Monthly budgets'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 20,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Monthly budgets'), findsOneWidget);
+    expect(find.text('Last 6 months'), findsOneWidget);
+    // Both headers live under the same Card ancestor.
+    final budgetCard = find.ancestor(
+      of: find.text('Monthly budgets'),
+      matching: find.byType(Card),
+    );
+    final trendCard = find.ancestor(
+      of: find.text('Last 6 months'),
+      matching: find.byType(Card),
+    );
+    expect(budgetCard, findsWidgets);
+    expect(
+      tester.element(budgetCard.first),
+      same(tester.element(trendCard.first)),
+    );
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

@@ -869,11 +869,14 @@ class _DashboardPageState extends State<DashboardPage>
           repo: repo,
           onSurface: onSurface,
           compactLayout: compactLayout,
+          series: series,
         ),
 
-      // -------- 4. Six-Month Trend Bar Chart --------
-      const SizedBox(height: 14),
-      CollapsibleCard(
+      // -------- 4. Six-Month Trend (business; personal merges it into
+      // the budget card above so the two rows share one card) --------
+      if (pageScope == TxnScope.business) ...[
+        const SizedBox(height: 14),
+        CollapsibleCard(
         title: 'Last 6 months',
         icon: Icons.bar_chart_rounded,
         summary: CopyMoney(
@@ -888,9 +891,10 @@ class _DashboardPageState extends State<DashboardPage>
             ),
           ),
         ),
-        bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-        child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
-      ),
+          bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+          child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
+        ),
+      ],
 
       // -------- 5. Recent Transactions --------
       SectionTitle(
@@ -1110,16 +1114,43 @@ class _DashboardPageState extends State<DashboardPage>
     required AppRepository repo,
     required Color onSurface,
     required bool compactLayout,
+    required List<MonthPoint> series,
   }) {
     final usages = repo.budgetUsages();
-    if (usages.isEmpty) {
-      return CardBox(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        onTap: () => showLedgerSheet<void>(
-          context,
-          builder: (_) => const BudgetEditSheet(),
+    // Budget + 6-month trend share ONE card: two compact rows divided by
+    // a hairline, each expanding in place.
+    final trend = CollapsibleCard(
+      embedded: true,
+      title: 'Last 6 months',
+      icon: Icons.bar_chart_rounded,
+      summary: CopyMoney(
+        value: series.fold<double>(0, (sum, p) => sum + p.profit),
+        child: OdometerMoney(
+          series.fold<double>(0, (sum, p) => sum + p.profit),
+          compact: true,
+          signed: true,
+          style: const TextStyle(
+            fontSize: FontSizes.body,
+            fontWeight: FontWeight.w700,
+          ),
         ),
-        child: Row(
+      ),
+      bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+      child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
+    );
+    if (usages.isEmpty) {
+      return Card(
+        child: Column(
+          children: [
+            InkWell(
+              onTap: () => showLedgerSheet<void>(
+                context,
+                builder: (_) => const BudgetEditSheet(),
+              ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
           children: [
             Container(
               width: 36,
@@ -1147,7 +1178,13 @@ class _DashboardPageState extends State<DashboardPage>
                 ),
               ),
             ),
-            const Icon(Icons.add_rounded, size: 20),
+                  const Icon(Icons.add_rounded, size: 20),
+                ],
+                ),
+              ),
+            ),
+            Divider(height: 1, color: Theme.of(context).dividerColor),
+            trend,
           ],
         ),
       );
@@ -1158,8 +1195,12 @@ class _DashboardPageState extends State<DashboardPage>
     final tightest = usages
         .map((u) => u.ratio)
         .fold<double>(0, (a, b) => a > b ? a : b);
-    return CollapsibleCard(
-      title: 'Monthly budgets',
+    return Card(
+      child: Column(
+        children: [
+          CollapsibleCard(
+            embedded: true,
+            title: 'Monthly budgets',
       icon: Icons.pie_chart_outline_rounded,
       summary: Text(
         Fmt.percent(tightest.clamp(0.0, 1.0)),
@@ -1260,6 +1301,11 @@ class _DashboardPageState extends State<DashboardPage>
               label: Text('New budget'.tr),
             ),
           ),
+        ],
+            ),
+          ),
+          Divider(height: 1, color: Theme.of(context).dividerColor),
+          trend,
         ],
       ),
     );
