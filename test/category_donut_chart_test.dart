@@ -27,7 +27,6 @@ void main() {
       final shareSum = data.slices.fold<double>(0, (sum, s) => sum + s.share);
       expect(shareSum, closeTo(1, 0.000001));
       expect(data.slices.first.share, closeTo(0.398, 0.000001));
-      expect(data.largestIndex, 0);
       expect(
         data.slices.map((s) => s.color),
         CategoryDonutData.palette.take(4),
@@ -46,7 +45,6 @@ void main() {
       final data = CategoryDonutData.prepare({'Only': 42});
       expect(data.slices.length, 1);
       expect(data.slices.single.share, 1);
-      expect(data.largestIndex, 0);
     });
 
     test('empty and non-positive amounts stay empty', () {
@@ -55,7 +53,6 @@ void main() {
         CategoryDonutData.prepare({'A': 0, 'B': -5}).isEmpty,
         isTrue,
       );
-      expect(CategoryDonutData.prepare(const {}).largestIndex, isNull);
     });
   });
 
@@ -73,7 +70,8 @@ void main() {
       ),
     );
 
-    testWidgets('toggle, legend selection and reset', (tester) async {
+    testWidgets('no pill by default; tap shows details for 3 seconds',
+        (tester) async {
       await tester.pumpWidget(
         wrap(
           const CategoryDonutChart(
@@ -84,30 +82,103 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Expenses by default: centre total + largest percent pill.
+      // Default: total in the centre, no percent pill on the chart and
+      // no percent in the centre (legend percents remain).
       expect(find.text('Expenses'), findsOneWidget);
       expect(find.text('Incomes'), findsOneWidget);
       expect(find.text('Total expenses'), findsOneWidget);
-      expect(find.text('39.8%'), findsWidgets);
+      expect(find.byKey(const ValueKey('donut_percent_pill')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.byKey(const ValueKey('donut_legend_3')), findsOneWidget);
 
-      // Selecting a legend row moves the centre to that category.
+      // Tapping a legend row shows name + amount + percent in centre.
       await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
       expect(find.text('Total expenses'), findsNothing);
       expect(find.text('Loan'), findsWidgets);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('donut_center_amount')))
+            .data,
+        '355',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('donut_center_percent')))
+            .data,
+        contains('35.5%'),
+      );
 
-      // Tapping again resets to the total.
-      await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
-      await tester.pump(const Duration(milliseconds: 100));
+      // Still there just before three seconds, gone at three seconds.
+      await tester.pump(const Duration(milliseconds: 2999));
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.text('Total expenses'), findsOneWidget);
 
-      // Toggle to incomes: single category, full ring.
+      // Tapping a donut segment itself also shows its details.
+      final centre = tester.getCenter(
+        find.byKey(const ValueKey('category_donut')),
+      );
+      await tester.tapAt(centre + const Offset(45, -45));
+      await tester.pump();
+      expect(find.text('Home'), findsWidgets);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
+      // Same segment again dismisses immediately, timer cancelled.
+      await tester.tapAt(centre + const Offset(45, -45));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+      expect(find.text('Total expenses'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Total expenses'), findsOneWidget);
+    });
+
+    testWidgets('tapping another category resets the 3 second timer',
+        (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          const CategoryDonutChart(
+            expenseData: {'Home': 398, 'Loan': 355, 'Transport': 87, 'Food': 160},
+            incomeData: {'Salary': 400},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Loan'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('donut_legend_2')));
+      await tester.pump(const Duration(seconds: 2));
+      // Four seconds after the first tap, two after the second: the
+      // second category is still showing.
+      expect(find.text('Transport'), findsWidgets);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+      expect(find.text('Total expenses'), findsOneWidget);
+    });
+
+    testWidgets('toggle cancels the selection timer', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          const CategoryDonutChart(
+            expenseData: {'Home': 398, 'Loan': 355, 'Transport': 87, 'Food': 160},
+            incomeData: {'Salary': 400},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Total incomes'), findsOneWidget);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.text('Salary'), findsOneWidget);
-      expect(find.text('100%'), findsWidgets);
+      // No lingering timer fires later or stays pending.
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Total incomes'), findsOneWidget);
     });
 
     testWidgets('fits a narrow width at larger text without overflow',
@@ -181,6 +252,10 @@ void main() {
       expect(centreText.data, '۶۱·۱');
       expect(centreText.data, isNot(contains('...')));
       expect(centreText.overflow, isNot(TextOverflow.ellipsis));
+      // Decimal reads left-to-right: «۶۱·۱», never reversed «۱۰۶۱».
+      expect(centreText.textDirection, TextDirection.ltr);
+      expect(find.byKey(const ValueKey('donut_percent_pill')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.text('میلیون'), findsOneWidget);
       expect(find.text('مجموع هزینه‌ها'), findsOneWidget);
       // Persian percent: centred-dot decimal + ٪, no Latin % or slash.

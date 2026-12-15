@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -34,10 +35,6 @@ class CategoryDonutData {
   final double total;
 
   bool get isEmpty => slices.isEmpty || total <= 0;
-
-  /// Index of the largest slice (the percent pill's default home), or
-  /// null when there is nothing to show.
-  int? get largestIndex => isEmpty ? null : 0;
 
   /// Slice colours live in the design tokens ([DonutColors]).
   static const List<Color> palette = DonutColors.palette;
@@ -99,8 +96,9 @@ enum _DonutKind { expenses, incomes }
 /// no white highlight rings), thick ring, slightly rounded slice
 /// corners, narrow white gaps, mild raised feel from a soft shadow and
 /// a subtle per-slice gradient. Expenses/incomes toggle on top, legend
-/// beside the donut, black percent pill on the largest (or selected)
-/// slice, centre shows the total — or the tapped category.
+/// beside the donut. No percent pill sits on the chart: the centre
+/// shows the total, and tapping a slice (or legend row) briefly shows
+/// that category's name, amount and percent for three seconds.
 class CategoryDonutChart extends StatefulWidget {
   const CategoryDonutChart({
     super.key,
@@ -126,6 +124,10 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
 
   _DonutKind _kind = _DonutKind.expenses;
   int? _selected;
+
+  /// Reverts a tapped category back to the total after three seconds,
+  /// per Mohammadreza's request; cancelled on toggle/dispose/re-tap.
+  Timer? _selectionTimer;
   late final AnimationController _sweep;
   bool _sweepStarted = false;
 
@@ -152,7 +154,17 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   }
 
   @override
+  void didUpdateWidget(CategoryDonutChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.expenseData != widget.expenseData ||
+        oldWidget.incomeData != widget.incomeData) {
+      _clearSelection();
+    }
+  }
+
+  @override
   void dispose() {
+    _selectionTimer?.cancel();
     _sweep.dispose();
     super.dispose();
   }
@@ -164,6 +176,8 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   void _setKind(_DonutKind kind) {
     if (kind == _kind) return;
     Haptics.selection();
+    _selectionTimer?.cancel();
+    _selectionTimer = null;
     setState(() {
       _kind = kind;
       _selected = null;
@@ -175,9 +189,28 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     }
   }
 
+  void _clearSelection() {
+    _selectionTimer?.cancel();
+    _selectionTimer = null;
+    _selected = null;
+  }
+
   void _toggleSlice(int index) {
     Haptics.selection();
-    setState(() => _selected = _selected == index ? null : index);
+    if (_selected == index) {
+      // Tapping the same slice again dismisses immediately.
+      setState(_clearSelection);
+      return;
+    }
+    _selectionTimer?.cancel();
+    setState(() => _selected = index);
+    _selectionTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
+      setState(() {
+        _selected = null;
+        _selectionTimer = null;
+      });
+    });
   }
 
   void _onDonutTap(
@@ -212,7 +245,6 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         (_selected != null && _selected! < data.slices.length)
             ? _selected
             : null;
-    final pillIndex = selected ?? data.largestIndex;
     final isExpenses = _kind == _DonutKind.expenses;
     final centerLabel = selected != null
         ? data.slices[selected].label.tr
@@ -222,13 +254,13 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         : data.total;
     final summary = data.isEmpty
         ? 'No transactions this month'.tr
-        : 'Category donut. {label}: {amount}, {percent}.'.trArgs({
+        : selected != null
+        ? 'Category donut. {label}: {amount}, {percent}.'.trArgs({
             'label': centerLabel,
             'amount': Fmt.compactMoney(centerAmount, symbol: ''),
-            'percent': Fmt.percent(
-              pillIndex == null ? 0 : data.slices[pillIndex].share,
-            ),
-          });
+            'percent': Fmt.percent(data.slices[selected].share),
+          })
+        : '$centerLabel: ${Fmt.compactMoney(centerAmount, symbol: '')}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,7 +284,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   _donut(
                     context,
                     data,
-                    pillIndex,
+                    selected,
                     centerLabel,
                     centerAmount,
                     boxSize,
@@ -333,7 +365,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   Widget _donut(
     BuildContext context,
     CategoryDonutData data,
-    int? pillIndex,
+    int? selected,
     String centerLabel,
     double centerAmount,
     double boxSize,
@@ -343,8 +375,6 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
       width: boxSize,
       height: boxSize,
       child: Stack(
-        // The percent pill sits on the ring's outer edge and may
-        // extend a few dp past the box; never clip it into the centre.
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
@@ -368,7 +398,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
           Center(
             child: SizedBox(
               // Inner diameter (138 - 2*26 = 86) minus padding: centre
-              // text can never slide under the ring or the pill.
+              // text can never slide under the ring.
               width: ((boxSize - 12) - 52 - 10).clamp(56.0, 76.0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -389,17 +419,23 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(
-                      _centerAmountParts(centerAmount).$1,
-                      key: const ValueKey('donut_center_amount'),
-                      maxLines: 1,
-                      softWrap: false,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: FontSizes.headline,
-                        height: 1.15,
-                        fontWeight: FontWeight.w900,
-                        color: scheme.onSurface,
+                    // Force LTR so a Persian decimal reads «۶۱·۱»,
+                    // not reversed as «۱۰۶۱» inside the RTL centre.
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        _centerAmountParts(centerAmount).$1,
+                        key: const ValueKey('donut_center_amount'),
+                        textDirection: TextDirection.ltr,
+                        maxLines: 1,
+                        softWrap: false,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: FontSizes.headline,
+                          height: 1.15,
+                          fontWeight: FontWeight.w900,
+                          color: scheme.onSurface,
+                        ),
                       ),
                     ),
                   ),
@@ -418,11 +454,33 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                         ),
                       ),
                     ),
+                  // Percent appears only while a category is tapped
+                  // (three seconds); never as a pill on the chart.
+                  if (selected != null)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          Fmt.percent(data.slices[selected].share),
+                          key: const ValueKey('donut_center_percent'),
+                          textDirection: TextDirection.ltr,
+                          maxLines: 1,
+                          softWrap: false,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
+                            height: 1.2,
+                            fontWeight: FontWeight.w900,
+                            color: data.slices[selected].color,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
           ),
-          if (pillIndex != null) _percentPill(data, pillIndex, boxSize),
         ],
       ),
     );
@@ -452,48 +510,6 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     }
     final sign = amount < 0 ? '−' : '';
     return ('$sign$number', unitKey.isEmpty ? '' : unitKey.tr);
-  }
-
-  Widget _percentPill(CategoryDonutData data, int index, double boxSize) {
-    var startFraction = 0.0;
-    for (var i = 0; i < index; i++) {
-      startFraction += data.slices[i].share;
-    }
-    final midFraction = startFraction + data.slices[index].share / 2;
-    final angle = -math.pi / 2 + midFraction * 2 * math.pi;
-    final radius = (boxSize - 12) / 2 + 3;
-    final x = boxSize / 2 + radius * math.cos(angle);
-    final y = boxSize / 2 + radius * math.sin(angle);
-    return Positioned(
-      // Clamp only loosely: clamping fully inside the box pushed the
-      // pill over the centre text when the slice mid-angle was
-      // horizontal. A few dp of overflow into the card padding is
-      // fine (Stack clip is none).
-      left: (x - 23).clamp(-6.0, boxSize - 40),
-      top: (y - 11).clamp(-4.0, boxSize - 18),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: DonutColors.percentPill,
-          borderRadius: BorderRadius.circular(99),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.18),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Text(
-          Fmt.percent(data.slices[index].share),
-          style: const TextStyle(
-            fontSize: FontSizes.caption,
-            fontWeight: FontWeight.w900,
-            color: Colors.white,
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _legend(
@@ -566,14 +582,18 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                     // itself to the category name.
                     SizedBox(
                       width: 56,
-                      child: Text(
-                        Fmt.percent(data.slices[i].share),
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: FontSizes.body,
-                          fontWeight: FontWeight.w800,
-                          color: scheme.onSurface,
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          Fmt.percent(data.slices[i].share),
+                          textDirection: TextDirection.ltr,
+                          textAlign: TextAlign.end,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onSurface,
+                          ),
                         ),
                       ),
                     ),

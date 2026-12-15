@@ -307,8 +307,6 @@ class DonutColors {
     Color(0xFF14B8A6), // teal
   ];
 
-  /// Near-black percent pill background; white text on it is AA.
-  static const Color percentPill = Color(0xFF15121F);
 }
 
 /// Semantic colors with a light and a dark value per role.
