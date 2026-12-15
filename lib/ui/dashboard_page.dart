@@ -533,7 +533,7 @@ class _DashboardPageState extends State<DashboardPage>
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
               children: [
                 // -------- Month header --------
-                _topHeader(context),
+                _topHeader(context, repo),
                 const SizedBox(height: 12),
 
                 // -------- Magnetic Scope Switcher (Personal first, Business second)
@@ -550,7 +550,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  Widget _topHeader(BuildContext context) {
+  Widget _topHeader(BuildContext context, AppRepository repo) {
     return Wrap(
       spacing: Insets.sm,
       runSpacing: Insets.sm,
