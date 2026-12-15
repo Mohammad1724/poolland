@@ -526,6 +526,12 @@ class AppLocalization {
     'Projected expenses': 'هزینهٔ پیش‌بینی‌شده',
     'Upcoming': 'پیش رو',
     'Arrange dashboard': 'چیدن داشبورد',
+    'Arrange': 'چیدن',
+    'Recent months': 'ماه‌های اخیر',
+    'Net': 'خالص',
+    'No income or expense yet': 'هنوز درآمد یا هزینه‌ای ثبت نشده',
+    'Money river. {month}: income {income}, expense {expense}, net {net}. Total income {totalIncome}, total expense {totalExpense}.':
+        'رود پول. {month}: درآمد {income}، هزینه {expense}، خالص {net}. مجموع درآمد {totalIncome} و مجموع هزینه {totalExpense}.',
     'Category breakdown': 'تفکیک دسته‌ها',
     'Receivables and payables': 'مطالبات و بدهی‌ها',
     'Drag to reorder': 'برای جابه‌جایی بکشید',

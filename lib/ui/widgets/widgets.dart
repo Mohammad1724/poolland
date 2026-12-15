@@ -1501,6 +1501,7 @@ class CollapsibleCard extends StatefulWidget {
     this.icon,
     this.summary,
     this.bodyPadding = const EdgeInsets.fromLTRB(14, 0, 14, 14),
+    this.headerPadding = const EdgeInsets.fromLTRB(14, 12, 12, 12),
     this.initiallyExpanded = false,
     this.embedded = false,
   });
@@ -1512,6 +1513,10 @@ class CollapsibleCard extends StatefulWidget {
   /// Key figure shown in the header, always visible.
   final Widget? summary;
   final EdgeInsets bodyPadding;
+
+  /// Header padding; dashboard rows pass a tighter value so a collapsed
+  /// section is one compact 48dp row, not a tall card.
+  final EdgeInsets headerPadding;
   final bool initiallyExpanded;
 
   /// Render without the outer Card, for stacking several collapsible
@@ -1544,9 +1549,11 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
                 top: Radius.circular(18),
               ),
               onTap: _toggle,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                child: Row(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: Taps.minHeight),
+                child: Padding(
+                  padding: widget.headerPadding,
+                  child: Row(
                   children: [
                     if (widget.icon != null) ...[
                       Icon(
@@ -1591,7 +1598,8 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
                         color: onSurface.withValues(alpha: 0.65),
                       ),
                     ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

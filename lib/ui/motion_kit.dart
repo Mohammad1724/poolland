@@ -1267,14 +1267,6 @@ class _AmbientAuroraState extends State<AmbientAurora>
     ];
   }
 
-  /// x, y in Alignment units and a phase for each spark.
-  static const List<(double, double, double)> _sparks = [
-    (-0.62, -0.35, 0.0),
-    (0.55, -0.62, 1.7),
-    (-0.10, 0.15, 3.1),
-    (0.78, -0.05, 4.4),
-  ];
-
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
@@ -1288,7 +1280,8 @@ class _AmbientAuroraState extends State<AmbientAurora>
               return Stack(
                 children: [
                   for (var i = 0; i < 3; i++) _blob(context, i, t),
-                  for (var i = 0; i < _sparks.length; i++) _spark(i, t),
+                  // No star sparks: on the dashboard one landed right
+                  // under the month label and read as a stray mark.
                 ],
               );
             },
@@ -1322,26 +1315,6 @@ class _AmbientAuroraState extends State<AmbientAurora>
     );
   }
 
-  Widget _spark(int i, double t) {
-    final (x, y, phase) = _sparks[i];
-    final pulse = 0.5 + 0.5 * math.sin(t * 2.3 + phase);
-    return Align(
-      alignment: Alignment(x, y),
-      child: Opacity(
-        opacity: 0.12 + 0.42 * pulse,
-        child: Transform.scale(
-          scale: 0.8 + 0.35 * pulse,
-          child: Icon(
-            Icons.star_rounded,
-            size: 6.0 + (i % 2) * 3,
-            color: i.isEven
-                ? SemanticColors.of(context).receivable
-                : SemanticColors.of(context).warning,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// A vertical drag that only ever claims *downward* movement.

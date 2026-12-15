@@ -42,19 +42,19 @@ enum DashboardSection {
 
 /// Order + visibility of the dashboard sections for one scope.
 ///
-/// Encoded as `v3:order,ids|visible,ids` in settings: one string,
+/// Encoded as `v4:order,ids|visible,ids` in settings: one string,
 /// trivially backed up and restored with the rest of [AppSettings], and
 /// tolerant of unknown ids from a newer version (dropped) and missing
 /// ids from an older one (appended hidden). The full order is stored
 /// separately from visibility because hidden and shown sections
 /// interleave.
 ///
-/// Layouts encoded before the 2026-12-15 dashboard spec (legacy
-/// `visible|hidden` and `v2:`) deliberately reset once to [defaults]:
-/// Mohammadreza specified the exact personal/business dashboards, and
-/// honouring his previously saved arrangement would hide that spec on
-/// his phone. Anything he arranges afterwards is written as `v3:` and
-/// is never reset again.
+/// Layouts encoded before the current dashboard spec (legacy
+/// `visible|hidden`, `v2:`, and `v3:`) deliberately reset once to
+/// [defaults]: Mohammadreza specified the exact personal/business
+/// dashboards, and a saved arrangement from the previous build still
+/// showed «تفکیک دسته‌ها» on his personal dashboard. Anything he
+/// arranges afterwards is written as `v4:` and is never reset again.
 class DashboardLayout {
   const DashboardLayout({required this.order, required this.visible});
 
@@ -109,8 +109,8 @@ class DashboardLayout {
     }
 
     // One-time migration to the specified dashboard (see class doc):
-    // anything that is not a v3 layout predates the spec.
-    if (!encoded.startsWith('v3:')) return fallback;
+    // anything that is not a v4 layout predates the current spec.
+    if (!encoded.startsWith('v4:')) return fallback;
     final order = read(parts.first.substring(3));
     final shown = parts.length > 1 ? read(parts[1]) : <DashboardSection>[];
     for (final s in available(scope)) {
@@ -125,7 +125,7 @@ class DashboardLayout {
   String encode() {
     final all = order.map((s) => s.id).join(',');
     final shown = order.where(visible.contains).map((s) => s.id).join(',');
-    return 'v3:$all|$shown';
+    return 'v4:$all|$shown';
   }
 
   DashboardLayout copyWith({

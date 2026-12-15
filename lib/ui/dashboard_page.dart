@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:provider/provider.dart';
 
 import '../core/format_utils.dart';
@@ -20,7 +21,7 @@ import 'forms/sell_subscription_page.dart';
 import 'forms/transaction_edit_page.dart';
 import 'motion_kit.dart';
 import 'sms_page.dart';
-import 'widgets/common_charts.dart';
+import 'widgets/money_river_chart.dart';
 import 'widgets/date_picker.dart';
 import 'widgets/txn_actions.dart';
 import 'widgets/widgets.dart';
@@ -141,7 +142,7 @@ class _DashboardPageState extends State<DashboardPage>
           color: Theme.of(ctx).cardColor,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -530,15 +531,15 @@ class _DashboardPageState extends State<DashboardPage>
             color: Theme.of(context).colorScheme.primary,
             child: ListView(
               controller: widget.controller,
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 132),
               children: [
                 // -------- Month header --------
                 _topHeader(context, repo),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
 
                 // -------- Magnetic Scope Switcher (Personal first, Business second)
                 _scopeSwitchBar(repo),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
                 // -------- Magnetic 2-Page Scope Content --------
                 _buildMagneticScopeBody(context, repo),
@@ -551,34 +552,32 @@ class _DashboardPageState extends State<DashboardPage>
   }
 
   Widget _topHeader(BuildContext context, AppRepository repo) {
-    return Wrap(
-      spacing: Insets.sm,
-      runSpacing: Insets.sm,
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Row(
       children: [
-        SizedBox(
-          width: MediaQuery.sizeOf(context).width < 360
-              ? double.infinity
-              : null,
+        Expanded(
           // Month only: a greeting carries no information and just
-          // pushes the hero number down.
+          // pushes the chart down.
           child: Text(
             J.mLabel(DateTime.now()),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               fontSize: FontSizes.title,
               fontWeight: FontWeight.w700,
             ),
           ),
         ),
-        IconButton(
+        const SizedBox(width: 8),
+        TextButton.icon(
           key: const ValueKey('dashboard_layout_edit'),
-          tooltip: 'Arrange dashboard'.tr,
-          style: IconButton.styleFrom(
-            minimumSize: const Size(Taps.icon, Taps.icon),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, Taps.minHeight),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            tapTargetSize: MaterialTapTargetSize.padded,
           ),
           onPressed: () => _showLayoutEditor(context, repo),
-          icon: const Icon(Icons.dashboard_customize_outlined, size: 20),
+          icon: const Icon(Icons.dashboard_customize_outlined, size: 18),
+          label: Text('Arrange'.tr),
         ),
       ],
     );
@@ -810,7 +809,7 @@ class _DashboardPageState extends State<DashboardPage>
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SheetHandle(),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         Expanded(
@@ -856,26 +855,47 @@ class _DashboardPageState extends State<DashboardPage>
                         itemBuilder: (ctx, index) {
                           final section = layout.order[index];
                           final shown = layout.visible.contains(section);
-                          return Padding(
+                          // Drag handle + label + switch only. The old
+                          // visible up/down chevrons wasted width and
+                          // truncated «تراکنش‌های ثبت‌نشده» on his phone;
+                          // TalkBack reorders through the custom actions
+                          // on the handle instead.
+                          return SizedBox(
                             key: ValueKey('layout_row_${section.id}'),
-                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            height: 52,
                             child: Row(
                               children: [
                                 ReorderableDragStartListener(
                                   index: index,
                                   child: Semantics(
-                                    label: 'Drag to reorder'.tr,
+                                    container: true,
+                                    label:
+                                        '${_sectionLabel(section)} — ${'Drag to reorder'.tr}',
+                                    customSemanticsActions: {
+                                      if (index > 0)
+                                        CustomSemanticsAction(
+                                          label: 'Move up'.tr,
+                                        ): () => apply(
+                                          layout.shifted(section, -1),
+                                        ),
+                                      if (index < layout.order.length - 1)
+                                        CustomSemanticsAction(
+                                          label: 'Move down'.tr,
+                                        ): () => apply(
+                                          layout.shifted(section, 1),
+                                        ),
+                                    },
                                     child: const SizedBox(
-                                      width: Taps.icon,
-                                      height: Taps.icon,
+                                      width: 40,
+                                      height: Taps.minHeight,
                                       child: Icon(
                                         Icons.drag_handle_rounded,
-                                        size: 20,
+                                        size: 18,
                                       ),
                                     ),
                                   ),
                                 ),
-                                Icon(_sectionIcon(section), size: 18),
+                                Icon(_sectionIcon(section), size: 17),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
@@ -888,52 +908,28 @@ class _DashboardPageState extends State<DashboardPage>
                                     ),
                                   ),
                                 ),
-                                IconButton(
-                                  key: ValueKey(
-                                    'layout_up_${section.id}',
-                                  ),
-                                  tooltip: 'Move up'.tr,
-                                  style: IconButton.styleFrom(
-                                    minimumSize: const Size(
-                                      Taps.icon,
-                                      Taps.icon,
-                                    ),
-                                  ),
-                                  onPressed: index == 0
-                                      ? null
-                                      : () => apply(
-                                          layout.shifted(section, -1),
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () =>
+                                      apply(layout.toggled(section, !shown)),
+                                  child: SizedBox(
+                                    width: 52,
+                                    height: Taps.minHeight,
+                                    child: Center(
+                                    child: Transform.scale(
+                                      scale: 0.82,
+                                      child: Switch(
+                                        key: ValueKey(
+                                          'layout_switch_${section.id}',
                                         ),
-                                  icon: const Icon(
-                                    Icons.keyboard_arrow_up_rounded,
-                                  ),
-                                ),
-                                IconButton(
-                                  key: ValueKey(
-                                    'layout_down_${section.id}',
-                                  ),
-                                  tooltip: 'Move down'.tr,
-                                  style: IconButton.styleFrom(
-                                    minimumSize: const Size(
-                                      Taps.icon,
-                                      Taps.icon,
+                                        value: shown,
+                                        onChanged: (value) => apply(
+                                          layout.toggled(section, value),
+                                        ),
+                                      ),
+                                    ),
                                     ),
                                   ),
-                                  onPressed: index == layout.order.length - 1
-                                      ? null
-                                      : () =>
-                                            apply(layout.shifted(section, 1)),
-                                  icon: const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                  ),
-                                ),
-                                Switch(
-                                  key: ValueKey(
-                                    'layout_switch_${section.id}',
-                                  ),
-                                  value: shown,
-                                  onChanged: (value) =>
-                                      apply(layout.toggled(section, value)),
                                 ),
                               ],
                             ),
@@ -1092,20 +1088,21 @@ class _DashboardPageState extends State<DashboardPage>
     final onSurface = Theme.of(context).colorScheme.onSurface;
     return CollapsibleCard(
       title: 'Income and expense chart',
-      icon: Icons.bar_chart_rounded,
-      // The chart is the headline of the specified dashboard: open by
-      // default, unlike the collapsible lists under it.
+      icon: Icons.waves_rounded,
+      // The money river is the headline of the specified dashboard:
+      // open by default, unlike the collapsible lists under it.
       initiallyExpanded: true,
+      headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
       summary: Text(
-        'Last 6 months'.tr,
+        'Recent months'.tr,
         style: TextStyle(
           fontSize: FontSizes.caption,
           fontWeight: FontWeight.w700,
           color: onSurface.withValues(alpha: 0.65),
         ),
       ),
-      bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-      child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
+      bodyPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      child: MoneyRiverChart(points: series),
     );
   }
 
@@ -1130,6 +1127,7 @@ class _DashboardPageState extends State<DashboardPage>
       title: 'Unregistered transactions',
       icon: Icons.sms_outlined,
       summary: _countSummary(context, pending.length),
+      headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
       bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
       child: pending.isEmpty
           ? Padding(
@@ -1397,7 +1395,9 @@ class _DashboardPageState extends State<DashboardPage>
     return CollapsibleCard(
       title: '10 recent transactions',
       icon: Icons.receipt_long_outlined,
-      summary: _countSummary(context, recent.length),
+      // No summary count: the title already says 10, and repeating it
+      // on the other side of the row was pure noise.
+      headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
       bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
       child: Column(
         mainAxisSize: MainAxisSize.min,

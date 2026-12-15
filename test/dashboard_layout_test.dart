@@ -31,12 +31,12 @@ void main() {
       );
     });
 
-    test('encode writes v3 and round-trips order and visibility', () {
+    test('encode writes v4 and round-trips order and visibility', () {
       final layout = DashboardLayout.defaults(TxnScope.business)
           .toggled(DashboardSection.profit, true)
           .shifted(DashboardSection.customers, -1)
           .toggled(DashboardSection.trend, false);
-      expect(layout.encode(), startsWith('v3:'));
+      expect(layout.encode(), startsWith('v4:'));
       final parsed = DashboardLayout.parse(
         layout.encode(),
         TxnScope.business,
@@ -50,6 +50,8 @@ void main() {
         'profit,upcoming|forecast', // legacy visible|hidden
         'v2:profit,forecast,upcoming,trend,recent|profit,forecast,upcoming',
         'v2:cash,profit|profit',
+        // v3 arrangement from 1.7.7 still showed breakdown on his phone.
+        'v3:trend,pending,recent,breakdown|trend,pending,recent,breakdown',
       ]) {
         expect(
           DashboardLayout.parse(encoded, TxnScope.personal).shown,
@@ -64,9 +66,9 @@ void main() {
       }
     });
 
-    test('v3 unknown ids dropped, missing sections appended hidden', () {
+    test('v4 unknown ids dropped, missing sections appended hidden', () {
       final parsed = DashboardLayout.parse(
-        'v3:trend,from_the_future,pending|trend,pending',
+        'v4:trend,from_the_future,pending|trend,pending',
         TxnScope.personal,
       );
       expect(parsed.shown, [
@@ -87,17 +89,17 @@ void main() {
 
     test('settings map round-trips both layouts', () {
       const settings = AppSettings(
-        dashboardLayoutPersonal: 'v3:trend,pending,recent|trend,pending',
-        dashboardLayoutBusiness: 'v3:trend,customers|trend,customers',
+        dashboardLayoutPersonal: 'v4:trend,pending,recent|trend,pending',
+        dashboardLayoutBusiness: 'v4:trend,customers|trend,customers',
       );
       final restored = AppSettings.fromMap(settings.toMap());
       expect(
         restored.dashboardLayoutPersonal,
-        'v3:trend,pending,recent|trend,pending',
+        'v4:trend,pending,recent|trend,pending',
       );
       expect(
         restored.dashboardLayoutBusiness,
-        'v3:trend,customers|trend,customers',
+        'v4:trend,customers|trend,customers',
       );
     });
   });

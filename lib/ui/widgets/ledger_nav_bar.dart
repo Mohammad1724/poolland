@@ -138,24 +138,25 @@ class _LedgerNavBarState extends State<LedgerNavBar>
                           centerOf(widget.index),
                           _slow.value,
                         )!;
-                        // Visual pill is deliberately smaller than the
-                        // cell (40 tall, inset 10 each side) so the
-                        // selected destination does not read as a big
-                        // circle; the InkWell cell keeps the full
-                        // 60dp-high tap target.
-                        final left = math.min(a, b) - cellW / 2 + 10;
+                        // Visual pill nearly fills the cell (44 tall,
+                        // inset 4 each side): the old 10dp inset made
+                        // the pill narrower than «داشبورد», so the
+                        // label spilled onto the card and read as
+                        // clipped under the selected circle. The
+                        // InkWell cell keeps the full 60dp tap target.
+                        final left = math.min(a, b) - cellW / 2 + 4;
                         final width =
-                            (math.max(a, b) - math.min(a, b)) + cellW - 20;
+                            (math.max(a, b) - math.min(a, b)) + cellW - 8;
                         return Positioned(
                           left: left,
-                          top: 10,
+                          top: 8,
                           width: width,
-                          height: 40,
+                          height: 44,
                           child: DecoratedBox(
                             key: const ValueKey('nav_selected_pill'),
                             decoration: BoxDecoration(
                               color: scheme.primary,
-                              borderRadius: BorderRadius.circular(20),
+                              borderRadius: BorderRadius.circular(22),
                             ),
                           ),
                         );
@@ -214,22 +215,25 @@ class _LedgerNavBarState extends State<LedgerNavBar>
               children: [
                 Icon(
                   selected ? dest.selectedIcon : dest.icon,
-                  size: 22,
+                  size: 20,
                   color: labelColor,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Text(
-                    dest.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      dest.label,
+                      maxLines: 1,
+                      softWrap: false,
                     style: TextStyle(
                       fontFamily: 'Vazirmatn',
                       fontSize: FontSizes.caption,
                       height: 1.1,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      color: labelColor,
+                        color: labelColor,
+                      ),
                     ),
                   ),
                 ),
