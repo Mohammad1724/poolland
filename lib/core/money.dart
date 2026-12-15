@@ -40,7 +40,7 @@ class Money {
 
   static int decimals(String code) => def(code).decimals;
 
-  static bool get isPersian => persianDigits;
+  static bool get isPersian => Fmt.usePersianDigits;
 
   /// Format an amount; [withSymbol] can be used to omit the currency
   /// symbol. Without [currency] the amount is read as base currency.
@@ -57,13 +57,13 @@ class Money {
         ? Fmt.compactMoney(
             amount,
             symbol: withSymbol ? symbol(cur) : '',
-            persian: persian ?? persianDigits,
+            persian: persian ?? Fmt.usePersianDigits,
           )
         : Fmt.money(
             amount,
             symbol: symbol(cur),
             decimals: decimals(cur),
-            persian: persian ?? persianDigits,
+            persian: persian ?? Fmt.usePersianDigits,
             withSymbol: withSymbol,
             sign: signed,
           );

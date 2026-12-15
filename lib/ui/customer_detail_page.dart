@@ -289,6 +289,9 @@ class CustomerDetailPage extends StatelessWidget {
               children: [
                 Expanded(
                   child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
                     onPressed: () => showPaymentSheet(context, customer: c),
                     icon: const Icon(Icons.call_received_rounded, size: 18),
                     label: Text('Receive'.tr),
@@ -297,6 +300,9 @@ class CustomerDetailPage extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -314,6 +320,9 @@ class CustomerDetailPage extends StatelessWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                    ),
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
@@ -333,6 +342,7 @@ class CustomerDetailPage extends StatelessWidget {
                 // utility button instead of taking half the row and a full
                 // label with it.
                 IconButton.filledTonal(
+                  constraints: const BoxConstraints.tightFor(width: 48, height: 48),
                   tooltip: 'Copy summary'.tr,
                   onPressed: () {
                     final latestSub = subs.isEmpty ? null : subs.first;
@@ -504,6 +514,9 @@ class CustomerDetailPage extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(48),
+                                  ),
                                   onPressed: () => Navigator.push(
                                     context,
                                     MaterialPageRoute(
@@ -520,6 +533,7 @@ class CustomerDetailPage extends StatelessWidget {
                               ),
                               const SizedBox(width: 8),
                               IconButton.outlined(
+                                constraints: const BoxConstraints.tightFor(width: 48, height: 48),
                                 tooltip: 'Edit subscription'.tr,
                                 onPressed: () => Navigator.push(
                                   context,
@@ -532,6 +546,7 @@ class CustomerDetailPage extends StatelessWidget {
                               ),
                               const SizedBox(width: 8),
                               IconButton.outlined(
+                                constraints: const BoxConstraints.tightFor(width: 48, height: 48),
                                 tooltip: 'Delete'.tr,
                                 onPressed: () async {
                                   final ok = await confirmDialog(

@@ -75,10 +75,12 @@ void main() {
         '{count} transactions awaiting review'.trArgs({'count': 1500}),
         contains('۱٬۵۰۰'),
       );
+      // Persian UI keeps Persian digits even if an old install stored
+      // the toggle off.
       Fmt.persianDigits = false;
       expect(
         '{count} transactions awaiting review'.trArgs({'count': 12}),
-        contains('12'),
+        contains('۱۲'),
       );
       // String arguments (formatted amounts, user data) pass through.
       Fmt.persianDigits = true;

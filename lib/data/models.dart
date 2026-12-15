@@ -98,7 +98,7 @@ class AppSettings {
     this.businessName = 'My VPN Business',
     this.baseCurrency = 'IRT',
     this.currencies = defaultCurrencies,
-    this.persianDigits = false,
+    this.persianDigits = true,
     this.languageCode = 'fa',
     this.reminderDays = 3,
     this.pinHash,
@@ -256,7 +256,7 @@ class AppSettings {
             ?.map((e) => CurrencyDef.fromMap(Map.from(e as Map)))
             .toList() ??
         defaultCurrencies,
-    persianDigits: map['persianDigits'] as bool? ?? false,
+    persianDigits: map['persianDigits'] as bool? ?? true,
     languageCode: map['languageCode'] == 'en' ? 'en' : 'fa',
     reminderDays: (map['reminderDays'] as num?)?.toInt() ?? 3,
     pinHash: map['pinHash'] as String?,

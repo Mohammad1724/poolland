@@ -1373,8 +1373,9 @@ class TxnTile extends StatelessWidget {
 
     return ListTile(
       onTap: onTap,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       leading: Container(
-        padding: const EdgeInsets.all(9),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: _colorOf(context).withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(11),
@@ -1383,7 +1384,7 @@ class TxnTile extends StatelessWidget {
       ),
       title: Text(
         title,
-        maxLines: 1,
+        maxLines: 2,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           fontSize: FontSizes.body,
@@ -1407,7 +1408,7 @@ class TxnTile extends StatelessWidget {
                     Expanded(
                       child: Text(
                         noteText,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: FontSizes.caption,
@@ -1422,7 +1423,7 @@ class TxnTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   sub,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: FontSizes.caption,
@@ -1433,7 +1434,7 @@ class TxnTile extends StatelessWidget {
             )
           : Text(
               sub,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: FontSizes.caption,
@@ -1441,7 +1442,7 @@ class TxnTile extends StatelessWidget {
               ),
             ),
       trailing: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: compactAmounts ? 104 : 160),
+        constraints: BoxConstraints(maxWidth: compactAmounts ? 104 : 136),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.end,

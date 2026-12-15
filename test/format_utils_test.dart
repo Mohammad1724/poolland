@@ -84,7 +84,7 @@ void main() {
     test('renders one decimal place', () {
       expect(Fmt.percent(0.1234), '12.3%');
       expect(Fmt.percent(0.5), '50%');
-      expect(Fmt.percent(0.1234, persian: true), '۱۲٫۳٪');
+      expect(Fmt.percent(0.1234, persian: true), '\u2066۱۲٫۳٪\u2069');
     });
   });
 
@@ -142,12 +142,25 @@ void main() {
       Fmt.persianDigits = true;
       expect(Fmt.date(1404, 12, 13), '۱۴۰۴/۱۲/۱۳');
       expect(Fmt.clock(dt), '۰۵:۰۶');
-      expect(Fmt.percent(0.25), '۲۵٪');
+      expect(Fmt.percent(0.25), '\u2066۲۵٪\u2069');
       expect(Fmt.number(1500), '۱٬۵۰۰'); // _localize uses the Arabic thousands separator
 
       // Explicit overrides still win (CSV/export paths stay Latin).
       expect(Fmt.date(1404, 12, 13, persian: false), '1404/12/13');
       expect(Fmt.number(1500, persian: false), '1,500');
+    });
+
+    test('Persian UI forces Persian digits even if toggle stored off', () {
+      AppLocalization.languageCode = 'fa';
+      Fmt.persianDigits = false;
+      expect(Fmt.number(1500), '۱٬۵۰۰');
+      expect(Fmt.date(1405, 9, 8), '۱۴۰۵/۰۹/۰۸');
+      expect(Fmt.percent(0.5), '\u2066۵۰٪\u2069');
+      expect(Fmt.axisShort(40000000), contains('۴۰'));
+      // Sign stays glued to the number; zero never shows +0.
+      expect(Fmt.money(-12243912, symbol: 'تومان'), '\u2066−۱۲٬۲۴۳٬۹۱۲\u2069 تومان');
+      expect(Fmt.money(0, symbol: 'تومان', sign: true), '۰ تومان');
+      expect(Fmt.money(5000, symbol: 'تومان', sign: true), '\u2066+۵٬۰۰۰\u2069 تومان');
     });
 
     test('Jalali display helpers follow the same preference', () {

@@ -97,18 +97,18 @@ class _LedgerNavBarState extends State<LedgerNavBar>
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
         child: Material(
           color: semantic.card,
           elevation: 6,
           shadowColor: Colors.black.withValues(alpha: 0.18),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(32),
+            borderRadius: BorderRadius.circular(30),
             side: BorderSide(color: semantic.border),
           ),
           clipBehavior: Clip.antiAlias,
           child: SizedBox(
-            height: 64,
+            height: 60,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final cellW = constraints.maxWidth / n;
@@ -138,14 +138,14 @@ class _LedgerNavBarState extends State<LedgerNavBar>
                           centerOf(widget.index),
                           _slow.value,
                         )!;
-                        final left = math.min(a, b) - cellW / 2 + 4;
+                        final left = math.min(a, b) - cellW / 2 + 6;
                         final width =
-                            (math.max(a, b) - math.min(a, b)) + cellW - 8;
+                            (math.max(a, b) - math.min(a, b)) + cellW - 12;
                         return Positioned(
                           left: left,
-                          top: 4,
+                          top: 6,
                           width: width,
-                          height: 56,
+                          height: 48,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               color: scheme.primary,
@@ -186,7 +186,7 @@ class _LedgerNavBarState extends State<LedgerNavBar>
       // long-press recognizer competing in the gesture arena on every cell of
       // the bar — and a bubble repeating the text the user is looking at.
       child: InkWell(
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(24),
         splashColor: scheme.onPrimary.withValues(alpha: 0.12),
         highlightColor: scheme.onPrimary.withValues(alpha: 0.08),
         onTap: () => widget.onDestinationSelected(i),
@@ -208,7 +208,7 @@ class _LedgerNavBarState extends State<LedgerNavBar>
               children: [
                 Icon(
                   selected ? dest.selectedIcon : dest.icon,
-                  size: 23,
+                  size: 22,
                   color: labelColor,
                 ),
                 const SizedBox(height: 4),

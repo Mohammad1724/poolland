@@ -593,9 +593,11 @@ class AppChip extends StatelessWidget {
             minWidth: Taps.icon,
             minHeight: Taps.minHeight,
           ),
-          child: AnimatedContainer(
-            duration: Motion.adaptive(context, Motion.quick),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Center(
+            child: AnimatedContainer(
+              duration: Motion.adaptive(context, Motion.quick),
+              constraints: const BoxConstraints(minHeight: 38),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
               color: selected
                   ? accent.withValues(alpha: 0.14)
@@ -633,6 +635,7 @@ class AppChip extends StatelessWidget {
                 ),
                 if (trailing != null) ...[const SizedBox(width: 6), trailing!],
               ],
+            ),
             ),
           ),
         ),

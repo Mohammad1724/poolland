@@ -33,6 +33,18 @@ class Fmt {
   /// Input/export paths keep passing `persian: false` explicitly.
   static bool persianDigits = false;
 
+  /// Persian UI always shows Persian digits, even if an older install
+  /// stored the toggle off; English follows the toggle.
+  static bool get usePersianDigits =>
+      persianDigits || AppLocalization.languageCode == 'fa';
+
+  static bool _fa(bool? persian) => persian ?? usePersianDigits;
+
+  /// Keep a sign glued to its number inside RTL text (bidi isolate), so
+  /// «تومان ۱۲-» / «+۰» can never render with the sign stranded.
+  static String _signed(String prefix, String body, bool fa) =>
+      fa && prefix.isNotEmpty ? '\u2066$prefix$body\u2069' : '$prefix$body';
+
   /// Convert Latin digits to Persian digits.
   static String toFaDigits(String input) {
     final sb = StringBuffer();
@@ -74,7 +86,7 @@ class Fmt {
     final s = decimals > 0
         ? _fixed(decimals).format(value)
         : _grouped.format(value.round());
-    return _localize(s, persian ?? persianDigits);
+    return _localize(s, _fa(persian));
   }
 
   /// Format an amount with an optional currency symbol or code.
@@ -92,9 +104,15 @@ class Fmt {
     } else {
       s = _grouped.format(value.abs().round());
     }
-    s = _localize(s, persian ?? persianDigits);
-    final prefix = sign ? (value < 0 ? '−' : '+') : (value < 0 ? '−' : '');
-    return withSymbol ? '$prefix$s $symbol' : '$prefix$s';
+    s = _localize(s, _fa(persian));
+    final roundedZero = decimals > 0 ? value.abs() < 0.005 : value.abs() < 0.5;
+    final prefix = roundedZero
+        ? ''
+        : sign
+        ? (value < 0 ? '−' : '+')
+        : (value < 0 ? '−' : '');
+    final signed = _signed(prefix, s, _fa(persian));
+    return withSymbol ? '$signed $symbol' : signed;
   }
 
   /// Compact amount for summary cards: 12.5 billion, 340 thousand, and so on.
@@ -103,7 +121,7 @@ class Fmt {
     String symbol = 'Toman',
     bool? persian,
   }) {
-    final fa = persian ?? persianDigits;
+    final fa = _fa(persian);
     final v = value.abs();
     String out;
     if (v >= 1000000000) {
@@ -116,7 +134,7 @@ class Fmt {
       out = _plainDecimal.format(v);
     }
     final sign = value < 0 ? '−' : '';
-    return '$sign${_localize(out, fa)} $symbol';
+    return '${_signed(sign, _localize(out, fa), fa)} $symbol';
   }
 
   /// Format a decimal input value without grouping separators.
@@ -130,24 +148,24 @@ class Fmt {
   /// Format a Jalali date, e.g. 1405/07/12.
   static String date(int y, int m, int d, {bool? persian, String sep = '/'}) {
     final s = '$y$sep${_two(m)}$sep${_two(d)}';
-    return (persian ?? persianDigits) ? toFaDigits(s) : s;
+    return (_fa(persian)) ? toFaDigits(s) : s;
   }
 
   /// Format a long Jalali date, e.g. 12 Mehr 1405.
   static String dateLong(int y, int m, int d, {bool? persian}) {
     final s = '$d ${monthName(m)} $y';
-    return (persian ?? persianDigits) ? toFaDigits(s) : s;
+    return (_fa(persian)) ? toFaDigits(s) : s;
   }
 
   /// Format a Jalali month and year, e.g. Mehr 1405.
   static String monthLabel(int y, int m, {bool? persian}) {
     final s = '${monthName(m)} $y';
-    return (persian ?? persianDigits) ? toFaDigits(s) : s;
+    return (_fa(persian)) ? toFaDigits(s) : s;
   }
 
   static String ordinal(int day, {bool? persian}) {
     final s = '$day';
-    return (persian ?? persianDigits) ? toFaDigits(s) : s;
+    return (_fa(persian)) ? toFaDigits(s) : s;
   }
 
   static const jalaliMonths = <String>[
@@ -217,7 +235,7 @@ class Fmt {
 
   /// Describe the remaining or elapsed days until expiry.
   static String expiryLabel(int days, {bool? persian}) {
-    final fa = persian ?? persianDigits;
+    final fa = _fa(persian);
     String count(int value) => fa ? toFaDigits('$value') : '$value';
 
     if (days == 0) return 'Today'.tr;
@@ -232,8 +250,9 @@ class Fmt {
   }
 
   static String percent(double ratio, {bool? persian}) {
-    final fa = persian ?? persianDigits;
-    return '${_localize(_percent.format(ratio * 100), fa)}${fa ? '٪' : '%'}';
+    final fa = _fa(persian);
+    final body = _localize(_percent.format(ratio * 100), fa);
+    return fa ? '\u2066$body٪\u2069' : '$body%';
   }
 
   /// Short axis tick for charts: `1.5M` / `340K` in English, the compact
@@ -254,13 +273,13 @@ class Fmt {
     } else {
       s = v.toStringAsFixed(0);
     }
-    return persianDigits ? toFaDigits(s).replaceAll('.', '٫') : s;
+    return usePersianDigits ? toFaDigits(s).replaceAll('.', '٫') : s;
   }
 
   /// Format a clock time, e.g. 14:30.
   static String clock(DateTime dt, {bool? persian}) {
     final s = '${_two(dt.hour)}:${_two(dt.minute)}';
-    return (persian ?? persianDigits) ? toFaDigits(s) : s;
+    return (_fa(persian)) ? toFaDigits(s) : s;
   }
 }
 

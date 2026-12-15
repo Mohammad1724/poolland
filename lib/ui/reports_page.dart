@@ -638,38 +638,38 @@ class _ReportsPageState extends State<ReportsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Scope & Range selector row
+                // Scope row: three equal choices, full width.
+                Row(
+                  children: [
+                    for (final opt in <TxnScope?>[
+                      null,
+                      TxnScope.personal,
+                      TxnScope.business,
+                    ]) ...[
+                      Expanded(
+                        child: AppChoiceChip(
+                          label: Text(
+                            opt == null ? 'All'.tr : opt.label,
+                            style: const TextStyle(
+                              fontSize: FontSizes.caption,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          showCheckmark: false,
+                          selected: _scope == opt,
+                          onSelected: (_) => setState(() => _scope = opt),
+                        ),
+                      ),
+                      if (opt != TxnScope.business) const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                // Range row: scrollable, same 48dp chips.
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      for (final opt in <TxnScope?>[
-                        null,
-                        TxnScope.personal,
-                        TxnScope.business,
-                      ])
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 6),
-                          child: AppChoiceChip(
-                            label: Text(
-                              opt == null ? 'All'.tr : opt.label,
-                              style: const TextStyle(
-                                fontSize: FontSizes.caption,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            showCheckmark: false,
-                            selected: _scope == opt,
-                            onSelected: (_) => setState(() => _scope = opt),
-                          ),
-                        ),
-                      Container(
-                        width: 1,
-                        height: 20,
-                        margin: const EdgeInsets.symmetric(horizontal: 6),
-                        color: Theme.of(context).colorScheme.onSurface
-                            .withValues(alpha: 0.14),
-                      ),
                       for (final r in _Range.values) ...[
                         AppChoiceChip(
                           label: Text(

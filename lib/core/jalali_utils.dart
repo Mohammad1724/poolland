@@ -34,7 +34,7 @@ class J {
     final j = of(dt);
     final s =
         '${Fmt.weekDayName(j.weekDay)} ${j.day} ${Fmt.monthName(j.month)} ${j.year}';
-    return (persian ?? Fmt.persianDigits) ? Fmt.toFaDigits(s) : s;
+    return (persian ?? Fmt.usePersianDigits) ? Fmt.toFaDigits(s) : s;
   }
 
   /// Format a Jalali month and year, e.g. Mehr 1405.
@@ -47,7 +47,7 @@ class J {
   static String dShort(DateTime dt, {bool? persian}) {
     final j = of(dt);
     final s = '${j.day} ${Fmt.monthName(j.month)}';
-    return (persian ?? Fmt.persianDigits) ? Fmt.toFaDigits(s) : s;
+    return (persian ?? Fmt.usePersianDigits) ? Fmt.toFaDigits(s) : s;
   }
 
   /// Format a Jalali date and time.

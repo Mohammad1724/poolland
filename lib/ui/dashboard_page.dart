@@ -1,6 +1,4 @@
-import 'dart:math' as math;
 
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -29,7 +27,7 @@ enum _DashboardPeriod { thisMonth, today, thisWeek, thisYear, all, custom }
 
 /// Unified home dashboard with Personal (`شخصی`) first and Business (`کسب‌وکار`)
 /// second, connected by a 1:1 finger-tracking magnetic horizontal slider and
-/// featuring dual multi-color donut charts for total expenses and total income.
+/// with one compact category breakdown under the hero number.
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
@@ -859,7 +857,7 @@ class _DashboardPageState extends State<DashboardPage>
       ),
       const SizedBox(height: 12),
 
-      // -------- 2. Dual Multi-Color Donut Charts (Expense & Income) --------
+      // -------- 2. Compact category breakdown (no repeated totals) --------
       _DualDonutSection(
         expenseData: expenseByCategory,
         incomeData: incomeByCategory,
@@ -1580,9 +1578,11 @@ class _DashboardPageState extends State<DashboardPage>
   }
 }
 
-/// Renders the two multi-color donut charts side-by-side on wide screens or
-/// stacked on mobile, showing category-by-category shares for both Total
-/// Expense and Total Income.
+/// Compact category breakdown under the hero card. The hero already
+/// shows income/expense totals, so this section never repeats them and
+/// never draws a large donut: top categories as slim share bars only.
+/// A single-category side (e.g. salary = 100% of income) collapses to
+/// one line instead of an empty-looking ring card.
 class _DualDonutSection extends StatelessWidget {
   const _DualDonutSection({
     required this.expenseData,
@@ -1592,279 +1592,94 @@ class _DualDonutSection extends StatelessWidget {
   final Map<String, double> expenseData;
   final Map<String, double> incomeData;
 
-  List<Color> _expensePalette(BuildContext context) =>
-      SemanticColors.of(context).chartPalette;
-
-  List<Color> _incomePalette(BuildContext context) {
-    final p = SemanticColors.of(context).chartPalette;
-    return [...p.sublist(5), ...p.sublist(0, 5)];
-  }
-
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final sideBySide = constraints.maxWidth >= 600;
-        final expenseCard = _CategoryDonutCard(
-          title: 'Recorded expenses'.tr,
-          icon: Icons.trending_down_rounded,
-          accent: SemanticColors.of(context).expense,
-          data: expenseData,
-          palette: _expensePalette(context),
-        );
-        final incomeCard = _CategoryDonutCard(
-          title: 'Income by category'.tr,
-          icon: Icons.trending_up_rounded,
-          accent: SemanticColors.of(context).revenue,
-          data: incomeData,
-          palette: _incomePalette(context),
-        );
-
-        if (sideBySide) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: expenseCard),
-              const SizedBox(width: 12),
-              Expanded(child: incomeCard),
-            ],
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [expenseCard, const SizedBox(height: 10), incomeCard],
-        );
-      },
+    final palette = SemanticColors.of(context).chartPalette;
+    final expense = _entries(expenseData);
+    final income = _entries(incomeData);
+    if (expense.isEmpty && income.isEmpty) return const SizedBox.shrink();
+    return CardBox(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (expense.isNotEmpty)
+            _BreakdownBlock(
+              title: 'Recorded expenses'.tr,
+              icon: Icons.trending_down_rounded,
+              accent: SemanticColors.of(context).expense,
+              entries: expense,
+              palette: palette,
+            ),
+          if (expense.isNotEmpty && income.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Divider(height: 1, color: Theme.of(context).dividerColor),
+            const SizedBox(height: 12),
+          ],
+          if (income.isNotEmpty)
+            _BreakdownBlock(
+              title: 'Income by category'.tr,
+              icon: Icons.trending_up_rounded,
+              accent: SemanticColors.of(context).revenue,
+              entries: income,
+              palette: [...palette.sublist(5), ...palette.sublist(0, 5)],
+            ),
+        ],
+      ),
     );
   }
+
+  static List<MapEntry<String, double>> _entries(Map<String, double> data) =>
+      data.entries.where((e) => e.value > 0).toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
 }
 
-/// Multi-color donut ring + category breakdown card for either Expense or Income.
-class _CategoryDonutCard extends StatelessWidget {
-  const _CategoryDonutCard({
+class _BreakdownBlock extends StatelessWidget {
+  const _BreakdownBlock({
     required this.title,
     required this.icon,
     required this.accent,
-    required this.data,
+    required this.entries,
     required this.palette,
   });
 
   final String title;
   final IconData icon;
   final Color accent;
-  final Map<String, double> data;
+  final List<MapEntry<String, double>> entries;
   final List<Color> palette;
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    final entries = data.entries.where((e) => e.value > 0).toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
     final total = entries.fold<double>(0, (sum, e) => sum + e.value);
-
-    return CardBox(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // -------- Card Header: Title + Total Amount --------
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: accent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Icon(icon, size: 16, color: accent),
+    final shown = entries.take(5).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16, color: accent),
+            const SizedBox(width: 6),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: FontSizes.body,
+                fontWeight: FontWeight.w800,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: FontSizes.body,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: CopyMoney(
-                  value: total,
-                  child: OdometerMoney(
-                    total,
-                    compact: MediaQuery.sizeOf(context).width < 360,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: FontSizes.body,
-                      fontWeight: FontWeight.w800,
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (var i = 0; i < shown.length; i++) ...[
+          _DonutLegendRow(
+            color: palette[i % palette.length],
+            label: shown[i].key.tr,
+            amount: shown[i].value,
+            share: total <= 0 ? 0 : shown[i].value / total,
           ),
-          const SizedBox(height: 14),
-
-          // -------- Multi-Color Donut Ring + Category Legend --------
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 290;
-              final ringSize = narrow ? 108.0 : 118.0;
-              final centerRadius = ringSize * 0.21;
-              final sectionRadius = ringSize * 0.275;
-              final ring = Semantics(
-                image: true,
-                label: entries.isEmpty
-                    ? '$title. ${'No data in this period'.tr}'
-                    : 'Category chart. Total {total}. Largest category {category} with {share}.'
-                          .trArgs({
-                            'total': Money.text(total),
-                            'category': entries.first.key.tr,
-                            'share': Fmt.percent(entries.first.value / total),
-                          }),
-                child: ExcludeSemantics(
-                  child: SizedBox(
-                    width: ringSize,
-                    height: ringSize,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        PieChart(
-                          PieChartData(
-                            startDegreeOffset: -90,
-                            sectionsSpace: entries.length > 1 ? 2.5 : 0,
-                            centerSpaceRadius: centerRadius,
-                            sections: entries.isEmpty
-                                ? [
-                                    PieChartSectionData(
-                                      value: 1,
-                                      color: onSurface.withValues(alpha: 0.08),
-                                      radius: sectionRadius * 0.85,
-                                      showTitle: false,
-                                    ),
-                                  ]
-                                : [
-                                    for (var i = 0; i < entries.length; i++)
-                                      PieChartSectionData(
-                                        value: entries[i].value,
-                                        color: palette[i % palette.length],
-                                        radius: sectionRadius,
-                                        showTitle: false,
-                                        badgePositionPercentageOffset: 0.5,
-                                        badgeWidget:
-                                            total > 0 &&
-                                                entries[i].value / total >= 0.12
-                                            ? SizedBox(
-                                                width: sectionRadius - 6,
-                                                child: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text(
-                                                    Fmt.percent(
-                                                      entries[i].value / total,
-                                                    ),
-                                                    textDirection:
-                                                        TextDirection.ltr,
-                                                    style: TextStyle(
-                                                      fontFamily: 'Vazirmatn',
-                                                      fontSize:
-                                                          FontSizes.caption,
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      color: SemanticColors.of(
-                                                        context,
-                                                      ).onChartPalette,
-                                                      height: 1.0,
-                                                    ),
-                                                  ),
-                                                ),
-                                              )
-                                            : null,
-                                      ),
-                                  ],
-                          ),
-                        ),
-                        IgnorePointer(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.donut_large_rounded,
-                                size: 15,
-                                color: entries.isEmpty
-                                    ? onSurface.withValues(alpha: 0.3)
-                                    : accent,
-                              ),
-                              if (entries.isNotEmpty)
-                                Text(
-                                  Fmt.number(entries.length),
-                                  style: TextStyle(
-                                    fontSize: FontSizes.caption,
-                                    fontWeight: FontWeight.w800,
-                                    height: 1.1,
-                                    color: onSurface.withValues(alpha: 0.75),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-
-              final legend = entries.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        'No transactions in this view'.tr,
-                        style: TextStyle(
-                          fontSize: FontSizes.caption,
-                          color: onSurface.withValues(alpha: 0.65),
-                        ),
-                      ),
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < entries.length && i < 5; i++) ...[
-                          _DonutLegendRow(
-                            color: palette[i % palette.length],
-                            label: entries[i].key.tr,
-                            amount: entries[i].value,
-                            share: total <= 0 ? 0 : entries[i].value / total,
-                          ),
-                          if (i != math.min(entries.length, 5) - 1)
-                            const SizedBox(height: 7),
-                        ],
-                      ],
-                    );
-
-              if (narrow) {
-                return Column(
-                  children: [ring, const SizedBox(height: 12), legend],
-                );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  ring,
-                  const SizedBox(width: 14),
-                  Expanded(child: legend),
-                ],
-              );
-            },
-          ),
+          if (i != shown.length - 1) const SizedBox(height: 7),
         ],
-      ),
+      ],
     );
   }
 }

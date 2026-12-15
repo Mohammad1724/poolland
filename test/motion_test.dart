@@ -17,6 +17,7 @@ import 'package:poolland/ui/widgets/widgets.dart';
 /// contract the reduced-motion and test paths rely on.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => AppLocalization.languageCode = 'en');
 
   Widget wrap(Widget child) => MaterialApp(
     locale: const Locale('en'),
@@ -77,6 +78,15 @@ void main() {
     await tester.tapAt(Offset(rect.left + rect.width * 1.5 / 3, rect.center.dy));
     await tester.pumpAndSettle();
     expect(selected, 1);
+    // Floating pill: inset from both edges, 60dp tall, not a full-width bar.
+    final material = tester.getRect(
+      find.descendant(
+        of: find.byType(LedgerNavBar),
+        matching: find.byType(Material),
+      ).first,
+    );
+    expect(material.left, greaterThanOrEqualTo(20));
+    expect(material.height, 60);
   });
 
   testWidgets('showLedgerSheet opens from the bottom and returns its result', (
