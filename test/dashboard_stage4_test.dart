@@ -12,8 +12,6 @@ import 'package:poolland/data/models.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/dashboard_page.dart';
-import 'package:poolland/ui/design.dart';
-import 'package:poolland/ui/motion_kit.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 
