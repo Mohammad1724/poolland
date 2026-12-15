@@ -41,6 +41,18 @@ void main() {
       expect(parsed.shown.first, DashboardSection.recent);
     });
 
+    test('legacy visible|hidden encoding still parses', () {
+      final parsed = DashboardLayout.parse(
+        'profit,upcoming|forecast',
+        TxnScope.personal,
+      );
+      expect(parsed.shown, [
+        DashboardSection.profit,
+        DashboardSection.upcoming,
+      ]);
+      expect(parsed.order[2], DashboardSection.forecast);
+    });
+
     test('unknown ids dropped, missing sections appended hidden', () {
       final parsed = DashboardLayout.parse(
         'profit,from_the_future|forecast',
@@ -111,69 +123,87 @@ void main() {
       );
     }
 
-    testWidgets('toggle + move up persist, reset restores default', (
-      tester,
-    ) async {
-      await tester.pumpWidget(wrap());
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('dash_section_recent')),
-        findsNothing,
+    // Bounded settle: taps in the editor save through Hive (real file
+    // I/O), which never completes under FakeAsync, so pumpAndSettle
+    // hangs on the pending write. Let the write finish in runAsync,
+    // then pump a fixed number of frames for the sheet animation.
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 350));
+    }
 
-      await tester.tap(
-        find.byKey(const ValueKey('dashboard_layout_edit')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Arrange dashboard'), findsOneWidget);
+    testWidgets(
+      'toggle + move up persist, reset restores default',
+      (tester) async {
+        await tester.pumpWidget(wrap());
+        await settle(tester);
+        expect(
+          find.byKey(const ValueKey('dash_section_recent')),
+          findsNothing,
+        );
 
-      // Show recent transactions and move it up once.
-      await tester.tap(
-        find.byKey(const ValueKey('layout_switch_recent')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('layout_up_recent')));
-      await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('dashboard_layout_edit')),
+        );
+        await settle(tester);
+        expect(find.text('Arrange dashboard'), findsOneWidget);
 
-      final saved = DashboardLayout.parse(
-        repo.settings.dashboardLayoutPersonal,
-        TxnScope.personal,
-      );
-      expect(saved.visible, contains(DashboardSection.recent));
-      final orderBefore = saved.order.indexOf(DashboardSection.recent);
-      expect(
-        orderBefore,
-        lessThan(
-          DashboardLayout.defaults(
-            TxnScope.personal,
-          ).order.indexOf(DashboardSection.recent),
-        ),
-      );
-      // Business layout untouched: scopes are stored separately.
-      expect(repo.settings.dashboardLayoutBusiness, isEmpty);
+        // Show recent transactions and move it up once.
+        await tester.tap(
+          find.byKey(const ValueKey('layout_switch_recent')),
+        );
+        await settle(tester);
+        await tester.tap(find.byKey(const ValueKey('layout_up_recent')));
+        await settle(tester);
 
-      // Close the sheet: the section is on the dashboard now.
-      await tester.tapAt(const Offset(20, 20));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('dash_section_recent')),
-        findsOneWidget,
-      );
+        final saved = DashboardLayout.parse(
+          repo.settings.dashboardLayoutPersonal,
+          TxnScope.personal,
+        );
+        expect(saved.visible, contains(DashboardSection.recent));
+        final orderBefore = saved.order.indexOf(DashboardSection.recent);
+        expect(
+          orderBefore,
+          lessThan(
+            DashboardLayout.defaults(
+              TxnScope.personal,
+            ).order.indexOf(DashboardSection.recent),
+          ),
+        );
+        // Business layout untouched: scopes are stored separately.
+        expect(repo.settings.dashboardLayoutBusiness, isEmpty);
 
-      // Reset returns to the quiet default.
-      await tester.tap(
-        find.byKey(const ValueKey('dashboard_layout_edit')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('dashboard_layout_reset')),
-      );
-      await tester.pumpAndSettle();
-      final reset = DashboardLayout.parse(
-        repo.settings.dashboardLayoutPersonal,
-        TxnScope.personal,
-      );
-      expect(reset.shown, DashboardLayout.defaults(TxnScope.personal).shown);
-    });
+        // Close the sheet: the section is on the dashboard now.
+        await tester.tapAt(const Offset(20, 20));
+        await settle(tester);
+        expect(
+          find.byKey(const ValueKey('dash_section_recent')),
+          findsOneWidget,
+        );
+
+        // Reset returns to the quiet default.
+        await tester.tap(
+          find.byKey(const ValueKey('dashboard_layout_edit')),
+        );
+        await settle(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('dashboard_layout_reset')),
+        );
+        await settle(tester);
+        final reset = DashboardLayout.parse(
+          repo.settings.dashboardLayoutPersonal,
+          TxnScope.personal,
+        );
+        expect(
+          reset.shown,
+          DashboardLayout.defaults(TxnScope.personal).shown,
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 }

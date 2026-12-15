@@ -36,11 +36,13 @@ enum DashboardSection {
 
 /// Order + visibility of the dashboard sections for one scope.
 ///
-/// Encoded as `visible,ids|hidden,ids` in settings: one string, trivially
-/// backed up and restored with the rest of [AppSettings], and tolerant of
-/// unknown ids from a newer version (dropped) and missing ids from an
-/// older one (appended hidden, so an upgrade never reshuffles a layout
-/// the user arranged).
+/// Encoded as `v2:order,ids|visible,ids` in settings: one string,
+/// trivially backed up and restored with the rest of [AppSettings], and
+/// tolerant of unknown ids from a newer version (dropped) and missing
+/// ids from an older one (appended hidden, so an upgrade never
+/// reshuffles a layout the user arranged). The full order is stored
+/// separately from visibility because hidden and shown sections
+/// interleave; the legacy `visible|hidden` form is still parsed.
 class DashboardLayout {
   const DashboardLayout({required this.order, required this.visible});
 
@@ -81,6 +83,18 @@ class DashboardLayout {
       return out;
     }
 
+    if (encoded.startsWith('v2:')) {
+      final order = read(parts.first.substring(3));
+      final shown = parts.length > 1 ? read(parts[1]) : <DashboardSection>[];
+      for (final s in available(scope)) {
+        if (!order.contains(s)) order.add(s);
+      }
+      return DashboardLayout(
+        order: order,
+        visible: shown.where(order.contains).toSet(),
+      );
+    }
+    // Legacy `visible|hidden`: shown first, then hidden.
     final shown = read(parts.first);
     final hidden = parts.length > 1 ? read(parts[1]) : <DashboardSection>[];
     final order = <DashboardSection>[...shown];
@@ -95,9 +109,9 @@ class DashboardLayout {
   }
 
   String encode() {
+    final all = order.map((s) => s.id).join(',');
     final shown = order.where(visible.contains).map((s) => s.id).join(',');
-    final hidden = order.where((s) => !visible.contains(s)).map((s) => s.id).join(',');
-    return '$shown|$hidden';
+    return 'v2:$all|$shown';
   }
 
   DashboardLayout copyWith({
