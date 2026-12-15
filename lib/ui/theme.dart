@@ -255,6 +255,10 @@ class AppTheme {
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: seed,
         foregroundColor: Colors.white,
+        // 48dp visual (the Material default 56 read oversized next to the
+        // floating pill nav); the tap target stays a full 48dp.
+        sizeConstraints: BoxConstraints.tightFor(width: 48, height: 48),
+        extendedSizeConstraints: BoxConstraints.tightFor(height: 48),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(

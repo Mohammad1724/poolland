@@ -150,6 +150,24 @@ void main() {
     expect(find.text('Cash profit'), findsOneWidget);
     expect(find.text('Month-end forecast'), findsOneWidget);
     expect(find.text('Business receivables'), findsNothing);
+    // Income/expense detail rows are whole labels, never ellipsised
+    // fragments squeezed beside the profit figure.
+    for (final label in ['Income received', 'Expenses paid']) {
+      final text = tester.widget<Text>(find.text(label));
+      expect(text.overflow, isNot(TextOverflow.ellipsis), reason: label);
+    }
+    // Month progress fills from the start edge.
+    final fill = tester.widget<FractionallySizedBox>(
+      find.byKey(const ValueKey('forecast_progress_fill')),
+    );
+    expect(fill.widthFactor, inInclusiveRange(0, 1));
+    final align = tester.widget<Align>(
+      find.ancestor(
+        of: find.byKey(const ValueKey('forecast_progress_fill')),
+        matching: find.byType(Align),
+      ),
+    );
+    expect(align.alignment, AlignmentDirectional.centerStart);
   });
 
   testWidgets('no greeting, no recent transactions, timeline present', (

@@ -196,6 +196,11 @@ void main() {
       ),
     );
     final bar = tester.getRect(find.byType(LedgerNavBar));
+    // Selected pill visual is compact (40 tall), cell target stays full.
+    expect(
+      tester.getSize(find.byKey(const ValueKey('nav_selected_pill'))).height,
+      40,
+    );
     // Floating: inset from both edges, and the pill itself is 64 tall.
     expect(bar.left, 0); // outer widget spans; padding is inside
     expect(bar.height, greaterThanOrEqualTo(64));

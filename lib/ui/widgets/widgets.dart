@@ -61,7 +61,7 @@ class MoneyText extends StatelessWidget {
         signed: signed,
         compact: compact,
       ),
-      textDirection: TextDirection.ltr,
+      textDirection: Money.isPersian ? TextDirection.rtl : TextDirection.ltr,
       maxLines: maxLines,
       overflow: overflow,
       softWrap: softWrap,

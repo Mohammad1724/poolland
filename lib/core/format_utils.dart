@@ -112,7 +112,10 @@ class Fmt {
         ? (value < 0 ? '−' : '+')
         : (value < 0 ? '−' : '');
     final signed = _signed(prefix, s, _fa(persian));
-    return withSymbol ? '$signed $symbol' : signed;
+    if (!withSymbol) return signed;
+    // RLI around the whole amount: in RTL the signed number reads first
+    // and the unit after it («−۲۱٬۰۰۰ تومان»), never unit-then-sign.
+    return _fa(persian) ? '\u2067$signed $symbol\u2069' : '$signed $symbol';
   }
 
   /// Compact amount for summary cards: 12.5 billion, 340 thousand, and so on.
@@ -134,7 +137,8 @@ class Fmt {
       out = _plainDecimal.format(v);
     }
     final sign = value < 0 ? '−' : '';
-    return '${_signed(sign, _localize(out, fa), fa)} $symbol';
+    final body = '${_signed(sign, _localize(out, fa), fa)} $symbol';
+    return fa && symbol.isNotEmpty ? '\u2067${body.trim()}\u2069' : body;
   }
 
   /// Format a decimal input value without grouping separators.

@@ -138,18 +138,24 @@ class _LedgerNavBarState extends State<LedgerNavBar>
                           centerOf(widget.index),
                           _slow.value,
                         )!;
-                        final left = math.min(a, b) - cellW / 2 + 6;
+                        // Visual pill is deliberately smaller than the
+                        // cell (40 tall, inset 10 each side) so the
+                        // selected destination does not read as a big
+                        // circle; the InkWell cell keeps the full
+                        // 60dp-high tap target.
+                        final left = math.min(a, b) - cellW / 2 + 10;
                         final width =
-                            (math.max(a, b) - math.min(a, b)) + cellW - 12;
+                            (math.max(a, b) - math.min(a, b)) + cellW - 20;
                         return Positioned(
                           left: left,
-                          top: 6,
+                          top: 10,
                           width: width,
-                          height: 48,
+                          height: 40,
                           child: DecoratedBox(
+                            key: const ValueKey('nav_selected_pill'),
                             decoration: BoxDecoration(
                               color: scheme.primary,
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(20),
                             ),
                           ),
                         );

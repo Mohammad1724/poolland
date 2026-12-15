@@ -840,44 +840,76 @@ class _DashboardPageState extends State<DashboardPage>
               ),
             ],
           ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Flexible(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: CopyMoney(
-                    value: summary.profit,
-                    child: OdometerMoney(
-                      summary.profit,
-                      compact: compactLayout,
-                      maxLines: 1,
-                      softWrap: false,
-                      style: TextStyle(
-                        fontSize: FontSizes.headline,
-                        fontWeight: FontWeight.w800,
-                        color: profitColor,
-                      ),
-                    ),
-                  ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: CopyMoney(
+              value: summary.profit,
+              child: OdometerMoney(
+                summary.profit,
+                compact: compactLayout,
+                signed: true,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: FontSizes.headline,
+                  fontWeight: FontWeight.w800,
+                  color: profitColor,
                 ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  '${'Income received'.tr} ${Money.text(summary.income, compact: true)}'
-                  ' • ${'Expenses paid'.tr} ${Money.text(summary.expensePaid, compact: true)}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          // Income/expense on their own rows, never ellipsised: squeezed
+          // beside the profit figure they truncated («هزینه‌های
+          // پرداخت‌شده…») on a real phone.
+          _profitDetailRow(
+            context,
+            'Income received',
+            summary.income,
+            SemanticColors.of(context).revenue,
+            onSurface,
+          ),
+          _profitDetailRow(
+            context,
+            'Expenses paid',
+            summary.expensePaid,
+            SemanticColors.of(context).expense,
+            onSurface,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _profitDetailRow(
+    BuildContext context,
+    String label,
+    double amount,
+    Color amountColor,
+    Color onSurface,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label.tr,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                color: onSurface.withValues(alpha: 0.65),
               ),
-            ],
+            ),
+          ),
+          MoneyText(
+            amount,
+            compact: true,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              fontWeight: FontWeight.w700,
+              color: amountColor,
+            ),
           ),
         ],
       ),
@@ -923,7 +955,7 @@ class _DashboardPageState extends State<DashboardPage>
                   'total': forecast.totalDays,
                 }),
                 style: TextStyle(
-                  fontSize: FontSizes.caption,
+                    fontSize: FontSizes.caption,
                   color: onSurface.withValues(alpha: 0.65),
                 ),
               ),
@@ -958,13 +990,24 @@ class _DashboardPageState extends State<DashboardPage>
             ),
           ),
           const SizedBox(height: 10),
+          // Elapsed days fill from the start edge (right in RTL), the
+          // remaining days stay as the track on the end side — explicit
+          // directional alignment so it matches every other bar and
+          // never depends on the indicator's own direction handling.
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              minHeight: 6,
-              value: forecast.progress.clamp(0.0, 1.0),
-              backgroundColor: onSurface.withValues(alpha: 0.08),
-              color: color,
+            child: Container(
+              height: 6,
+              color: onSurface.withValues(alpha: 0.08),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FractionallySizedBox(
+                  key: const ValueKey('forecast_progress_fill'),
+                  widthFactor: forecast.progress.clamp(0.0, 1.0),
+                  heightFactor: 1,
+                  child: ColoredBox(color: color),
+                ),
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -1154,36 +1197,36 @@ class _DashboardPageState extends State<DashboardPage>
   ) {
     final events = _timelineEvents(context, repo, pageScope);
     if (events.isEmpty) {
+      // One compact row: an empty timeline is good news, not a card
+      // that needs two lines and tall padding to say so.
       return CardBox(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        key: const ValueKey('timeline_empty'),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
           children: [
             Icon(
               Icons.check_circle_outline_rounded,
-              size: 20,
+              size: 18,
               color: SemanticColors.of(context).revenue,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 8),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'No upcoming events'.tr,
-                    style: const TextStyle(
-                      fontSize: FontSizes.body,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Nothing needs your attention right now.'.tr,
-                    style: TextStyle(
-                      fontSize: FontSizes.caption,
-                      color: onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-                ],
+              child: Text(
+                'No upcoming events'.tr,
+                style: const TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Flexible(
+              child: Text(
+                'Nothing needs your attention right now.'.tr,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                fontSize: FontSizes.caption,
+                  color: onSurface.withValues(alpha: 0.6),
+                ),
               ),
             ),
           ],

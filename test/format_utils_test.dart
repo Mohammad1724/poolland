@@ -158,9 +158,11 @@ void main() {
       expect(Fmt.percent(0.5), '\u2066۵۰٪\u2069');
       expect(Fmt.axisShort(40000000), contains('۴۰'));
       // Sign stays glued to the number; zero never shows +0.
-      expect(Fmt.money(-12243912, symbol: 'تومان'), '\u2066−۱۲٬۲۴۳٬۹۱۲\u2069 تومان');
-      expect(Fmt.money(0, symbol: 'تومان', sign: true), '۰ تومان');
-      expect(Fmt.money(5000, symbol: 'تومان', sign: true), '\u2066+۵٬۰۰۰\u2069 تومان');
+      expect(Fmt.money(-12243912, symbol: 'تومان'),
+          '\u2067\u2066−۱۲٬۲۴۳٬۹۱۲\u2069 تومان\u2069');
+      expect(Fmt.money(0, symbol: 'تومان', sign: true), '\u2067۰ تومان\u2069');
+      expect(Fmt.money(5000, symbol: 'تومان', sign: true),
+          '\u2067\u2066+۵٬۰۰۰\u2069 تومان\u2069');
     });
 
     test('Jalali display helpers follow the same preference', () {
