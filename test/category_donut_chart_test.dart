@@ -144,6 +144,57 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Persian centre amount fits, percent is Persian',
+        (tester) async {
+      AppLocalization.languageCode = 'fa';
+      Fmt.persianDigits = true;
+      addTearDown(() {
+        AppLocalization.languageCode = 'en';
+        Fmt.persianDigits = false;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: const CategoryDonutChart(
+                  expenseData: {
+                    'خرجی منزل': 24310000,
+                    'وام بانکی': 21710000,
+                    'حمل‌ونقل و سوخت': 5320000,
+                    'اینترنت و ابزارهای آنلاین': 9780000,
+                  },
+                  incomeData: {'حقوق': 40000000},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      // Centre: one-decimal number + unit line, never an ellipsis.
+      final centre = find.byKey(const ValueKey('donut_center_amount'));
+      expect(centre, findsOneWidget);
+      final centreText = tester.widget<Text>(centre);
+      expect(centreText.data, '۶۱·۱');
+      expect(centreText.data, isNot(contains('...')));
+      expect(centreText.overflow, isNot(TextOverflow.ellipsis));
+      expect(find.text('میلیون'), findsOneWidget);
+      expect(find.text('مجموع هزینه‌ها'), findsOneWidget);
+      // Persian percent: centred-dot decimal + ٪, no Latin % or slash.
+      expect(find.textContaining('٪'), findsWidgets);
+      expect(find.textContaining('%'), findsNothing);
+      expect(Fmt.percent(0.398), contains('۳۹·۸٪'));
+      // Long legend name wraps instead of truncating.
+      final legendName = tester.widget<Text>(
+        find.text('اینترنت و ابزارهای آنلاین'),
+      );
+      expect(legendName.maxLines, 2);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('empty state keeps the toggle working', (tester) async {
       await tester.pumpWidget(
         wrap(

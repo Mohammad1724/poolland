@@ -84,7 +84,7 @@ void main() {
     test('renders one decimal place', () {
       expect(Fmt.percent(0.1234), '12.3%');
       expect(Fmt.percent(0.5), '50%');
-      expect(Fmt.percent(0.1234, persian: true), '\u2066۱۲٫۳٪\u2069');
+      expect(Fmt.percent(0.1234, persian: true), '\u2066۱۲·۳٪\u2069');
     });
   });
 

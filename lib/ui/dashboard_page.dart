@@ -531,15 +531,15 @@ class _DashboardPageState extends State<DashboardPage>
             color: Theme.of(context).colorScheme.primary,
             child: ListView(
               controller: widget.controller,
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 132),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 132),
               children: [
                 // -------- Month header --------
                 _topHeader(context, repo),
-                const SizedBox(height: 8),
+                const SizedBox(height: 2),
 
                 // -------- Magnetic Scope Switcher (Personal first, Business second)
                 _scopeSwitchBar(repo),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
 
                 // -------- Magnetic 2-Page Scope Content --------
                 _buildMagneticScopeBody(context, repo),
@@ -595,7 +595,7 @@ class _DashboardPageState extends State<DashboardPage>
         final alignX = -1.0 + 2.0 * p;
 
         return Container(
-          height: 55,
+          height: 50,
           padding: const EdgeInsets.all(3.5),
           decoration: BoxDecoration(
             color: scheme.onSurface.withValues(alpha: 0.055),
@@ -1096,11 +1096,11 @@ class _DashboardPageState extends State<DashboardPage>
       // The chart is the headline of the specified dashboard:
       // open by default, unlike the collapsible lists under it.
       initiallyExpanded: true,
-      headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+      headerPadding: const EdgeInsets.fromLTRB(14, 2, 12, 2),
       // No month summary here: the dashboard header already shows the
       // current month, and repeating it in the card is clutter (and
       // overflowed the header row on narrow phones).
-      bodyPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      bodyPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: CategoryDonutChart(
         expenseData: repo.byCategory(
           from: from,
@@ -1370,17 +1370,31 @@ class _DashboardPageState extends State<DashboardPage>
               maxLines: 2,
               style: TextStyle(
                 fontSize: FontSizes.caption,
+                height: 1.3,
                 fontWeight: FontWeight.w700,
                 color: onSurface.withValues(alpha: 0.65),
               ),
             ),
             const SizedBox(height: 2),
-            Text(
-              Fmt.number(count),
-              style: TextStyle(
-                fontSize: FontSizes.headline,
-                fontWeight: FontWeight.w800,
-                color: color,
+            // Explicit line height + forced strut: Vazirmatn Persian
+            // digits (۱, ۰) extend past the default line box and were
+            // clipped top/bottom on the phone.
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 1),
+              child: Text(
+                Fmt.number(count),
+                key: ValueKey('customer_count_$label'),
+                strutStyle: const StrutStyle(
+                  fontSize: FontSizes.headline,
+                  height: 1.35,
+                  forceStrutHeight: true,
+                ),
+                style: TextStyle(
+                  fontSize: FontSizes.headline,
+                  height: 1.35,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
               ),
             ),
             if (detail != null)

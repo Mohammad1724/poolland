@@ -255,7 +255,13 @@ class Fmt {
 
   static String percent(double ratio, {bool? persian}) {
     final fa = _fa(persian);
-    final body = _localize(_percent.format(ratio * 100), fa);
+    var body = _localize(_percent.format(ratio * 100), fa);
+    if (fa) {
+      // Vazirmatn draws ٫ (U+066B) as a tall slash and ٪ close to the
+      // Latin %, so «۳۹٫۸٪» reads as «39/8%» on the phone. A centred
+      // dot decimal keeps the Persian percent visually unambiguous.
+      body = body.replaceAll('٫', '·');
+    }
     return fa ? '\u2066$body٪\u2069' : '$body%';
   }
 

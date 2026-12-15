@@ -234,7 +234,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _toggle(context),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Semantics(
           container: true,
           label: summary,
@@ -283,7 +283,8 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
             borderRadius: BorderRadius.circular(99),
             onTap: () => _setKind(kind),
             child: Container(
-              constraints: const BoxConstraints(minHeight: Taps.minHeight),
+              // Visual 40dp; container padding brings the row to the 48dp target.
+              constraints: const BoxConstraints(minHeight: 40),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: active ? scheme.surface : Colors.transparent,
@@ -342,6 +343,9 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
       width: boxSize,
       height: boxSize,
       child: Stack(
+        // The percent pill sits on the ring's outer edge and may
+        // extend a few dp past the box; never clip it into the centre.
+        clipBehavior: Clip.none,
         children: [
           Positioned.fill(
             child: GestureDetector(
@@ -363,31 +367,57 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
           ),
           Center(
             child: SizedBox(
-              width: (boxSize * 0.56).clamp(64.0, 84.0),
+              // Inner diameter (138 - 2*26 = 86) minus padding: centre
+              // text can never slide under the ring or the pill.
+              width: ((boxSize - 12) - 52 - 10).clamp(56.0, 76.0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    centerLabel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: FontSizes.caption,
-                      color: scheme.onSurface.withValues(alpha: 0.6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      centerLabel,
+                      maxLines: 1,
+                      softWrap: false,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        height: 1.2,
+                        color: scheme.onSurface.withValues(alpha: 0.6),
+                      ),
                     ),
                   ),
-                  Text(
-                    Fmt.compactMoney(centerAmount, symbol: ''),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: FontSizes.title,
-                      fontWeight: FontWeight.w900,
-                      color: scheme.onSurface,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _centerAmountParts(centerAmount).$1,
+                      key: const ValueKey('donut_center_amount'),
+                      maxLines: 1,
+                      softWrap: false,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: FontSizes.headline,
+                        height: 1.15,
+                        fontWeight: FontWeight.w900,
+                        color: scheme.onSurface,
+                      ),
                     ),
                   ),
+                  if (_centerAmountParts(centerAmount).$2.isNotEmpty)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        _centerAmountParts(centerAmount).$2,
+                        maxLines: 1,
+                        softWrap: false,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: FontSizes.caption,
+                          height: 1.2,
+                          color: scheme.onSurface.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -398,6 +428,32 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     );
   }
 
+  /// Centre amount as (number, unit): one decimal and the unit on its
+  /// own line, so «۶۱·۱ / میلیون» always fits the inner circle with
+  /// no ellipsis. Persian decimal is a centred dot (see Fmt.percent).
+  (String, String) _centerAmountParts(double amount) {
+    final v = amount.abs();
+    final (scaled, unitKey) = v >= 1000000000
+        ? (v / 1000000000, 'billion')
+        : v >= 1000000
+        ? (v / 1000000, 'million')
+        : v >= 1000
+        ? (v / 1000, 'thousand')
+        : (v, '');
+    var number = unitKey.isEmpty
+        ? Fmt.number(scaled)
+        : Fmt.number(scaled, decimals: 1);
+    if (Fmt.usePersianDigits) number = number.replaceAll('٫', '·');
+    // Drop a trailing zero decimal: «۶۳·۰» reads as «۶۳».
+    for (final suffix in ['·۰', '.0']) {
+      if (number.endsWith(suffix)) {
+        number = number.substring(0, number.length - suffix.length);
+      }
+    }
+    final sign = amount < 0 ? '−' : '';
+    return ('$sign$number', unitKey.isEmpty ? '' : unitKey.tr);
+  }
+
   Widget _percentPill(CategoryDonutData data, int index, double boxSize) {
     var startFraction = 0.0;
     for (var i = 0; i < index; i++) {
@@ -405,14 +461,18 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     }
     final midFraction = startFraction + data.slices[index].share / 2;
     final angle = -math.pi / 2 + midFraction * 2 * math.pi;
-    final radius = (boxSize - 12) / 2 + 1;
+    final radius = (boxSize - 12) / 2 + 3;
     final x = boxSize / 2 + radius * math.cos(angle);
     final y = boxSize / 2 + radius * math.sin(angle);
     return Positioned(
-      left: (x - 25).clamp(0.0, boxSize - 50),
-      top: (y - 11).clamp(0.0, boxSize - 22),
+      // Clamp only loosely: clamping fully inside the box pushed the
+      // pill over the centre text when the slice mid-angle was
+      // horizontal. A few dp of overflow into the card padding is
+      // fine (Stack clip is none).
+      left: (x - 23).clamp(-6.0, boxSize - 40),
+      top: (y - 11).clamp(-4.0, boxSize - 18),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(
           color: DonutColors.percentPill,
           borderRadius: BorderRadius.circular(99),
@@ -465,8 +525,8 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               borderRadius: BorderRadius.circular(12),
               onTap: () => _toggleSlice(i),
               child: Container(
-                constraints: const BoxConstraints(minHeight: Taps.minHeight),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                constraints: const BoxConstraints(minHeight: 42),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: selected == i
                       ? data.slices[i].color.withValues(alpha: 0.12)
@@ -487,10 +547,13 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                     Expanded(
                       child: Text(
                         data.slices[i].label.tr,
-                        maxLines: 1,
+                        // Long names wrap to a second line instead of
+                        // truncating («اینترنت و ابزارهای...»).
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: FontSizes.body,
+                          height: 1.25,
                           fontWeight: selected == i
                               ? FontWeight.w800
                               : FontWeight.w500,
@@ -498,12 +561,20 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                         ),
                       ),
                     ),
-                    Text(
-                      Fmt.percent(data.slices[i].share),
-                      style: TextStyle(
-                        fontSize: FontSizes.body,
-                        fontWeight: FontWeight.w800,
-                        color: scheme.onSurface,
+                    const SizedBox(width: 8),
+                    // Fixed percent column: the percent never glues
+                    // itself to the category name.
+                    SizedBox(
+                      width: 56,
+                      child: Text(
+                        Fmt.percent(data.slices[i].share),
+                        textAlign: TextAlign.end,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: FontSizes.body,
+                          fontWeight: FontWeight.w800,
+                          color: scheme.onSurface,
+                        ),
                       ),
                     ),
                   ],

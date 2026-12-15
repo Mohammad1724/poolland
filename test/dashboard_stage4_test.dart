@@ -88,6 +88,16 @@ void main() {
     expect(find.text('Customers expiring soon'), findsOneWidget);
     expect(find.text('Customers near volume limit'), findsOneWidget);
     expect(find.text('80% or more used'), findsOneWidget);
+    // Count digits get a full line box (Persian ۱/۰ were clipped).
+    for (final label in [
+      'Total customers',
+      'Active customers',
+      'Customers expiring soon',
+      'Customers near volume limit',
+    ]) {
+      final size = tester.getSize(find.byKey(ValueKey('customer_count_$label')));
+      expect(size.height, greaterThanOrEqualTo(20 * 1.3), reason: label);
+    }
 
     // The old default sections are hidden until arranged back in.
     expect(find.text('Cash profit'), findsNothing);

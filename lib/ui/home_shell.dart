@@ -780,6 +780,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       child: Scaffold(
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
+          // Compact header: 48dp keeps the gear target, removes the
+          // dead space above the dashboard month row.
+          toolbarHeight: 48,
           title: Text(_titles[_index].tr),
           actions: [
             // Only where it applies: repeating a sale is the one shortcut that
