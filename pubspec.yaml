@@ -2,7 +2,7 @@ name: poolland
 description: "Poolland — a simple offline ledger for VPN sellers: customers, subscriptions, receivables, payables, income, and expenses across multiple currencies."
 publish_to: 'none'
 
-version: 1.7.5+13
+version: 1.7.6+14
 
 environment:
   sdk: ^3.13.0

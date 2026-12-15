@@ -8,6 +8,7 @@ import '../core/jalali_utils.dart';
 import '../core/localization.dart';
 import '../core/money.dart';
 import '../core/platform_info.dart';
+import '../data/dashboard_layout.dart';
 import '../data/ledger.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
@@ -15,17 +16,21 @@ import 'customer_detail_page.dart';
 import 'design.dart';
 import 'forms/budget_recurring_sheets.dart';
 import 'forms/sell_subscription_page.dart';
+import 'forms/transaction_edit_page.dart';
 import 'motion_kit.dart';
 import 'sms_page.dart';
+import 'widgets/common_charts.dart';
 import 'widgets/date_picker.dart';
+import 'widgets/txn_actions.dart';
 import 'widgets/widgets.dart';
 
 enum _DashboardPeriod { thisMonth, today, thisWeek, thisYear, all, custom }
 
 /// Unified home dashboard with Personal (`شخصی`) first and Business (`کسب‌وکار`)
 /// second, connected by a 1:1 finger-tracking magnetic horizontal slider.
-/// Each scope shows a small cash-profit row, a month-end forecast, and an
-/// upcoming-events timeline — nothing else.
+/// Sections are user-arrangeable per scope (show/hide + reorder, saved in
+/// settings); the quiet default is cash profit, month-end forecast, and
+/// the upcoming-events timeline.
 class DashboardPage extends StatefulWidget {
   const DashboardPage({
     super.key,
@@ -566,18 +571,32 @@ class _DashboardPageState extends State<DashboardPage>
         // Only the business side carries a header chip: the active
         // subscription count is new information, while a «Personal» chip
         // merely repeated the scope switcher directly below.
-        AnimatedBuilder(
-          animation: _pos,
-          builder: (context, _) {
-            if (_pos.value < 0.5) return const SizedBox.shrink();
-            return TagChip(
-              '{count} active subscriptions'.trArgs({
-                'count': repo.activeSubsCount,
-              }),
-              color: SemanticColors.of(context).revenue,
-              icon: Icons.check_circle_rounded,
-            );
-          },
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedBuilder(
+              animation: _pos,
+              builder: (context, _) {
+                if (_pos.value < 0.5) return const SizedBox.shrink();
+                return TagChip(
+                  '{count} active subscriptions'.trArgs({
+                    'count': repo.activeSubsCount,
+                  }),
+                  color: SemanticColors.of(context).revenue,
+                  icon: Icons.check_circle_rounded,
+                );
+              },
+            ),
+            IconButton(
+              key: const ValueKey('dashboard_layout_edit'),
+              tooltip: 'Arrange dashboard'.tr,
+              style: IconButton.styleFrom(
+                minimumSize: const Size(Taps.icon, Taps.icon),
+              ),
+              onPressed: () => _showLayoutEditor(context, repo),
+              icon: const Icon(Icons.dashboard_customize_outlined, size: 20),
+            ),
+          ],
         ),
       ],
     );
@@ -731,47 +750,443 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// Dashboard = small cash profit, month-end forecast, upcoming
-  /// timeline. Recent transactions live in the Transactions tab, the
-  /// category breakdown and 6-month trend in Reports — repeating them
-  /// here only made the page long.
+  DashboardLayout _layoutFor(AppRepository repo, TxnScope scope) =>
+      DashboardLayout.parse(
+        scope == TxnScope.personal
+            ? repo.settings.dashboardLayoutPersonal
+            : repo.settings.dashboardLayoutBusiness,
+        scope,
+      );
+
+  Future<void> _saveLayout(
+    AppRepository repo,
+    TxnScope scope,
+    DashboardLayout layout,
+  ) => repo.updateSettings(
+    scope == TxnScope.personal
+        ? repo.settings.copyWith(dashboardLayoutPersonal: layout.encode())
+        : repo.settings.copyWith(dashboardLayoutBusiness: layout.encode()),
+  );
+
+  String _sectionLabel(DashboardSection section) => switch (section) {
+    DashboardSection.profit => 'Cash profit'.tr,
+    DashboardSection.forecast => 'Month-end forecast'.tr,
+    DashboardSection.upcoming => 'Upcoming'.tr,
+    DashboardSection.breakdown => 'Category breakdown'.tr,
+    DashboardSection.budgets => 'Monthly budgets'.tr,
+    DashboardSection.trend => 'Last 6 months'.tr,
+    DashboardSection.recent => 'Recent transactions'.tr,
+    DashboardSection.receivables => 'Receivables and payables'.tr,
+    DashboardSection.cash => 'Business cash balance (today)'.tr,
+  };
+
+  IconData _sectionIcon(DashboardSection section) => switch (section) {
+    DashboardSection.profit => Icons.payments_outlined,
+    DashboardSection.forecast => Icons.insights_rounded,
+    DashboardSection.upcoming => Icons.timeline_rounded,
+    DashboardSection.breakdown => Icons.pie_chart_outline_rounded,
+    DashboardSection.budgets => Icons.savings_outlined,
+    DashboardSection.trend => Icons.bar_chart_rounded,
+    DashboardSection.recent => Icons.receipt_long_outlined,
+    DashboardSection.receivables => Icons.account_balance_wallet_outlined,
+    DashboardSection.cash => Icons.wallet_outlined,
+  };
+
+  /// Arrange mode for the current scope: every section with a show/hide
+  /// switch, drag handle, and up/down buttons (the accessible path —
+  /// drag alone is not reachable with TalkBack). Every change saves
+  /// immediately, so closing the sheet never loses an arrangement.
+  Future<void> _showLayoutEditor(
+    BuildContext context,
+    AppRepository repo,
+  ) async {
+    final scope = _scope;
+    await showLedgerSheet<void>(
+      context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            final layout = _layoutFor(repo, scope);
+            Future<void> apply(DashboardLayout next) async {
+              await _saveLayout(repo, scope, next);
+              if (ctx.mounted) setSheetState(() {});
+            }
+
+            return Material(
+              color: Theme.of(ctx).cardColor,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SheetHandle(),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Arrange dashboard'.tr,
+                            style: const TextStyle(
+                              fontSize: FontSizes.title,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          key: const ValueKey('dashboard_layout_reset'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, Taps.minHeight),
+                          ),
+                          onPressed: () =>
+                              apply(DashboardLayout.defaults(scope)),
+                          child: Text('Reset to default'.tr),
+                        ),
+                      ],
+                    ),
+                    Text(
+                      scope == TxnScope.personal
+                          ? 'Personal'.tr
+                          : 'Business'.tr,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        color: Theme.of(
+                          ctx,
+                        ).colorScheme.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 430),
+                      child: ReorderableListView.builder(
+                        shrinkWrap: true,
+                        buildDefaultDragHandles: false,
+                        itemCount: layout.order.length,
+                        onReorder: (oldIndex, newIndex) =>
+                            apply(layout.moved(oldIndex, newIndex)),
+                        itemBuilder: (ctx, index) {
+                          final section = layout.order[index];
+                          final shown = layout.visible.contains(section);
+                          return Padding(
+                            key: ValueKey('layout_row_${section.id}'),
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Row(
+                              children: [
+                                ReorderableDragStartListener(
+                                  index: index,
+                                  child: Semantics(
+                                    label: 'Drag to reorder'.tr,
+                                    child: const SizedBox(
+                                      width: Taps.icon,
+                                      height: Taps.icon,
+                                      child: Icon(
+                                        Icons.drag_handle_rounded,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Icon(_sectionIcon(section), size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _sectionLabel(section),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: FontSizes.body,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  key: ValueKey(
+                                    'layout_up_${section.id}',
+                                  ),
+                                  tooltip: 'Move up'.tr,
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(
+                                      Taps.icon,
+                                      Taps.icon,
+                                    ),
+                                  ),
+                                  onPressed: index == 0
+                                      ? null
+                                      : () => apply(
+                                          layout.shifted(section, -1),
+                                        ),
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_up_rounded,
+                                  ),
+                                ),
+                                IconButton(
+                                  key: ValueKey(
+                                    'layout_down_${section.id}',
+                                  ),
+                                  tooltip: 'Move down'.tr,
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size(
+                                      Taps.icon,
+                                      Taps.icon,
+                                    ),
+                                  ),
+                                  onPressed: index == layout.order.length - 1
+                                      ? null
+                                      : () =>
+                                            apply(layout.shifted(section, 1)),
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                  ),
+                                ),
+                                Switch(
+                                  key: ValueKey(
+                                    'layout_switch_${section.id}',
+                                  ),
+                                  value: shown,
+                                  onChanged: (value) =>
+                                      apply(layout.toggled(section, value)),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   List<Widget> _buildScopeChildren(
     BuildContext context,
     AppRepository repo,
     TxnScope pageScope,
   ) {
+    final layout = _layoutFor(repo, pageScope);
+    final children = <Widget>[];
+    for (final section in layout.shown) {
+      final widget = _sectionWidget(context, repo, pageScope, section);
+      if (widget == null) continue;
+      if (children.isNotEmpty) children.add(const SizedBox(height: 12));
+      children.add(
+        KeyedSubtree(key: ValueKey('dash_section_${section.id}'), child: widget),
+      );
+    }
+    if (children.isEmpty) {
+      children.add(
+        CardBox(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              const Icon(Icons.dashboard_customize_outlined, size: 18),
+              const SizedBox(width: 8),
+              Expanded(child: Text('No dashboard sections shown'.tr)),
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, Taps.minHeight),
+                ),
+                onPressed: () => _showLayoutEditor(context, repo),
+                child: Text('Arrange dashboard'.tr),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return children;
+  }
+
+  Widget? _sectionWidget(
+    BuildContext context,
+    AppRepository repo,
+    TxnScope pageScope,
+    DashboardSection section,
+  ) {
     final (rangeFrom, rangeTo) = _dashboardBounds();
-    final summary = repo.summary(
-      from: rangeFrom,
-      to: rangeTo,
-      scope: pageScope,
-    );
-    final now = DateTime.now();
-    final forecast = Ledger.forecastMonth(
-      repo.summary(from: J.startOfMonth(now), to: now, scope: pageScope),
-      now: now,
-    );
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final compactLayout = MediaQuery.sizeOf(context).width < 360;
+    final now = DateTime.now();
+    return switch (section) {
+      DashboardSection.profit => _smallProfitCard(
+        context: context,
+        summary: repo.summary(
+          from: rangeFrom,
+          to: rangeTo,
+          scope: pageScope,
+        ),
+        onSurface: onSurface,
+        compactLayout: compactLayout,
+      ),
+      DashboardSection.forecast => _forecastCard(
+        context: context,
+        forecast: Ledger.forecastMonth(
+          repo.summary(from: J.startOfMonth(now), to: now, scope: pageScope),
+          now: now,
+        ),
+        onSurface: onSurface,
+        compactLayout: compactLayout,
+      ),
+      DashboardSection.upcoming => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionTitle('Upcoming', icon: Icons.timeline_rounded),
+          _timelineCard(context, repo, pageScope, onSurface),
+        ],
+      ),
+      DashboardSection.breakdown => _breakdownSection(
+        context,
+        repo,
+        pageScope,
+        rangeFrom,
+        rangeTo,
+      ),
+      DashboardSection.budgets => _budgetsSection(
+        context: context,
+        repo: repo,
+        onSurface: onSurface,
+        compactLayout: compactLayout,
+      ),
+      DashboardSection.trend => _trendSection(context, repo, pageScope),
+      DashboardSection.recent => _recentSection(context, repo, pageScope),
+      DashboardSection.receivables => _receivablesSection(
+        context: context,
+        repo: repo,
+        onSurface: onSurface,
+        compactLayout: compactLayout,
+      ),
+      DashboardSection.cash => _cashSection(
+        context: context,
+        repo: repo,
+        onSurface: onSurface,
+        compactLayout: compactLayout,
+      ),
+    };
+  }
 
-    return <Widget>[
-      _smallProfitCard(
-        context: context,
-        summary: summary,
-        onSurface: onSurface,
-        compactLayout: compactLayout,
+  Widget? _breakdownSection(
+    BuildContext context,
+    AppRepository repo,
+    TxnScope pageScope,
+    DateTime? from,
+    DateTime? to,
+  ) {
+    final expense = repo.byCategory(
+      from: from,
+      to: to,
+      kind: TxnKind.expense,
+      scope: pageScope,
+    );
+    final income = repo.byCategory(
+      from: from,
+      to: to,
+      kind: TxnKind.income,
+      scope: pageScope,
+    );
+    if (expense.isEmpty && income.isEmpty) return null;
+    return _DualDonutSection(expenseData: expense, incomeData: income);
+  }
+
+  Widget _trendSection(
+    BuildContext context,
+    AppRepository repo,
+    TxnScope pageScope,
+  ) {
+    final series = repo.series(months: 6, scope: pageScope);
+    final total = series.fold<double>(0, (sum, p) => sum + p.profit);
+    return CollapsibleCard(
+      title: 'Last 6 months',
+      icon: Icons.bar_chart_rounded,
+      summary: CopyMoney(
+        value: total,
+        child: OdometerMoney(
+          total,
+          compact: true,
+          signed: true,
+          style: const TextStyle(
+            fontSize: FontSizes.body,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
-      const SizedBox(height: 12),
-      _forecastCard(
-        context: context,
-        forecast: forecast,
-        onSurface: onSurface,
-        compactLayout: compactLayout,
-      ),
-      const SizedBox(height: 6),
-      SectionTitle('Upcoming', icon: Icons.timeline_rounded),
-      _timelineCard(context, repo, pageScope, onSurface),
-    ];
+      bodyPadding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+      child: SizedBox(height: 190, child: MonthlyBarChart(points: series)),
+    );
+  }
+
+  Widget _recentSection(
+    BuildContext context,
+    AppRepository repo,
+    TxnScope pageScope,
+  ) {
+    final recent = repo.scopeTxns(pageScope).take(5).toList();
+    final hasNoTransactions = repo.transactions.isEmpty;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionTitle(
+          'Recent transactions',
+          icon: Icons.receipt_long_outlined,
+          action: 'All'.tr,
+          onAction: () {
+            repo.setScopeFilter(pageScope);
+            widget.onNavigate(3);
+          },
+        ),
+        if (recent.isEmpty)
+          EmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: hasNoTransactions
+                ? 'No transactions yet'
+                : 'No transactions in this view',
+            text: hasNoTransactions
+                ? 'Tap + to record your first sale or expense.'
+                : 'Change the account filter or show all transactions.',
+            actionLabel: hasNoTransactions ? null : 'Show all transactions',
+            onAction: hasNoTransactions
+                ? null
+                : () {
+                    repo.setScopeFilter(null);
+                    widget.onNavigate(3);
+                  },
+          )
+        else
+          Card(
+            child: Column(
+              children: [
+                for (var i = 0; i < recent.length; i++) ...[
+                  SwipeActions(
+                    actions: txnSwipeActions(context, recent[i], repo),
+                    child: TxnTile(
+                      txn: recent[i],
+                      categoryName: repo.categoryName(recent[i].categoryId),
+                      customerName: repo.customerName(recent[i].customerId),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              TransactionEditPage(existing: recent[i]),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (i != recent.length - 1)
+                    Divider(height: 1, color: Theme.of(context).dividerColor),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   /// Cash profit for the selected period, deliberately small: the
@@ -1343,6 +1758,253 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
+  Widget _budgetsSection({
+    required BuildContext context,
+    required AppRepository repo,
+    required Color onSurface,
+    required bool compactLayout,
+  }) {
+    final usages = repo.budgetUsages();
+    if (usages.isEmpty) {
+      return CardBox(
+        onTap: () => showLedgerSheet<void>(
+          context,
+          builder: (_) => const BudgetEditSheet(),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.pie_chart_outline_rounded,
+              size: 18,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Monthly budgets'.tr,
+                style: const TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const Icon(Icons.add_rounded, size: 20),
+          ],
+        ),
+      );
+    }
+    final tightest = usages
+        .map((u) => u.ratio)
+        .fold<double>(0, (a, b) => a > b ? a : b);
+    return CollapsibleCard(
+      title: 'Monthly budgets',
+      icon: Icons.pie_chart_outline_rounded,
+      summary: Text(
+        Fmt.percent(tightest.clamp(0.0, 1.0)),
+        style: TextStyle(
+          fontSize: FontSizes.body,
+          fontWeight: FontWeight.w700,
+          color: tightest >= 1
+              ? SemanticColors.of(context).expense
+              : onSurface.withValues(alpha: 0.85),
+        ),
+      ),
+      bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final u in usages.take(4))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          u.categoryName.tr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: FontSizes.caption,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '${Money.text(u.spent, compact: true)} / ${Money.text(u.budget.limit, compact: true)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            color: onSurface.withValues(alpha: 0.65),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: LinearProgressIndicator(
+                      minHeight: 6,
+                      value: u.ratio.clamp(0.0, 1.0),
+                      backgroundColor: onSurface.withValues(alpha: 0.08),
+                      color: switch (u.level) {
+                        2 => SemanticColors.of(context).expense,
+                        1 => SemanticColors.of(context).warning,
+                        _ => SemanticColors.of(context).revenue,
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => showLedgerSheet<void>(
+                context,
+                builder: (_) => const BudgetEditSheet(),
+              ),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, Taps.minHeight),
+              ),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text('New budget'.tr),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _receivablesSection({
+    required BuildContext context,
+    required AppRepository repo,
+    required Color onSurface,
+    required bool compactLayout,
+  }) {
+    final totals = repo.totals;
+    Widget tile(String label, double value, Color color, String sub) =>
+        CardBox(
+          onTap: () => widget.onNavigate(1),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label.tr,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: onSurface.withValues(alpha: 0.65),
+                ),
+              ),
+              const SizedBox(height: 6),
+              CopyMoney(
+                value: value,
+                child: OdometerMoney(
+                  value,
+                  compact: compactLayout,
+                  style: TextStyle(
+                    fontSize: FontSizes.title,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                sub,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: onSurface.withValues(alpha: 0.65),
+                ),
+              ),
+            ],
+          ),
+        );
+    final receivable = tile(
+      'Business receivables',
+      totals.receivable,
+      SemanticColors.of(context).receivable,
+      '{count} debtors'.trArgs({'count': totals.debtorsCount}),
+    );
+    final payable = tile(
+      'Business payables',
+      totals.payable,
+      SemanticColors.of(context).info,
+      '{count} creditors'.trArgs({'count': totals.creditorsCount}),
+    );
+    if (compactLayout) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [receivable, const SizedBox(height: 10), payable],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: receivable),
+        const SizedBox(width: 10),
+        Expanded(child: payable),
+      ],
+    );
+  }
+
+  Widget _cashSection({
+    required BuildContext context,
+    required AppRepository repo,
+    required Color onSurface,
+    required bool compactLayout,
+  }) {
+    return CardBox(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Business cash balance (today)'.tr,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              color: onSurface.withValues(alpha: 0.65),
+            ),
+          ),
+          const SizedBox(height: 6),
+          CopyMoney(
+            value: repo.cashBalance,
+            child: OdometerMoney(
+              repo.cashBalance,
+              compact: compactLayout,
+              style: TextStyle(
+                fontSize: FontSizes.title,
+                fontWeight: FontWeight.w700,
+                color: SemanticColors.of(context).cash,
+              ),
+            ),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            repo.futureNetCash.abs() > 0.5
+                ? 'Excludes future-dated net cash: {amount}'.trArgs({
+                    'amount': Money.text(
+                      repo.futureNetCash,
+                      compact: true,
+                      signed: true,
+                    ),
+                  })
+                : 'Cash + bank'.tr,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              color: onSurface.withValues(alpha: 0.65),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _miniStat(
     BuildContext context,
     String label,
@@ -1466,6 +2128,225 @@ class _DashboardScopeTab extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+class _DualDonutSection extends StatelessWidget {
+  const _DualDonutSection({
+    required this.expenseData,
+    required this.incomeData,
+  });
+
+  final Map<String, double> expenseData;
+  final Map<String, double> incomeData;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = SemanticColors.of(context).chartPalette;
+    final expense = _entries(expenseData);
+    final income = _entries(incomeData);
+    if (expense.isEmpty && income.isEmpty) return const SizedBox.shrink();
+    return CardBox(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (expense.isNotEmpty)
+            _BreakdownBlock(
+              key: const ValueKey('expense_breakdown'),
+              title: 'Recorded expenses'.tr,
+              icon: Icons.trending_down_rounded,
+              accent: SemanticColors.of(context).expense,
+              entries: expense,
+              palette: palette,
+            ),
+          if (expense.isNotEmpty && income.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Divider(height: 1, color: Theme.of(context).dividerColor),
+            const SizedBox(height: 12),
+          ],
+          if (income.isNotEmpty)
+            _BreakdownBlock(
+              title: 'Income by category'.tr,
+              icon: Icons.trending_up_rounded,
+              accent: SemanticColors.of(context).revenue,
+              entries: income,
+              palette: [...palette.sublist(5), ...palette.sublist(0, 5)],
+            ),
+        ],
+      ),
+    );
+  }
+
+  static List<MapEntry<String, double>> _entries(Map<String, double> data) =>
+      data.entries.where((e) => e.value > 0).toList()
+        ..sort((a, b) => b.value.compareTo(a.value));
+}
+
+class _BreakdownBlock extends StatefulWidget {
+  const _BreakdownBlock({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.accent,
+    required this.entries,
+    required this.palette,
+  });
+
+  final String title;
+  final IconData icon;
+  final Color accent;
+  final List<MapEntry<String, double>> entries;
+  final List<Color> palette;
+
+  @override
+  State<_BreakdownBlock> createState() => _BreakdownBlockState();
+}
+
+class _BreakdownBlockState extends State<_BreakdownBlock> {
+  /// Collapsed by default: only the top 3 categories per side, so the
+  /// breakdown never pushes the rest of the dashboard off screen.
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.title;
+    final icon = widget.icon;
+    final accent = widget.accent;
+    final entries = widget.entries;
+    final palette = widget.palette;
+    final total = entries.fold<double>(0, (sum, e) => sum + e.value);
+    final shown = (_expanded ? entries : entries.take(3)).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(icon, size: 16, color: accent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (var i = 0; i < shown.length; i++) ...[
+          _DonutLegendRow(
+            color: palette[i % palette.length],
+            label: shown[i].key.tr,
+            amount: shown[i].value,
+            share: total <= 0 ? 0 : shown[i].value / total,
+          ),
+          if (i != shown.length - 1) const SizedBox(height: 7),
+        ],
+        if (entries.length > 3)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              icon: Icon(
+                _expanded
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 18,
+              ),
+              label: Text((_expanded ? 'Show less' : 'More').tr),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _DonutLegendRow extends StatelessWidget {
+  const _DonutLegendRow({
+    required this.color,
+    required this.label,
+    required this.amount,
+    required this.share,
+  });
+
+  final Color color;
+  final String label;
+  final double amount;
+  final double share;
+
+  @override
+  Widget build(BuildContext context) {
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: FontSizes.caption,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              Fmt.percent(share),
+              textDirection: TextDirection.ltr,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                Money.text(amount, compact: true, withSymbol: false),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  fontWeight: FontWeight.w700,
+                  color: onSurface.withValues(alpha: 0.82),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 3),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(99),
+          child: LinearProgressIndicator(
+            minHeight: 3.5,
+            value: share.clamp(0.0, 1.0),
+            backgroundColor: onSurface.withValues(alpha: 0.06),
+            color: color.withValues(alpha: 0.85),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -525,6 +525,13 @@ class AppLocalization {
     'Projected income': 'درآمد پیش‌بینی‌شده',
     'Projected expenses': 'هزینهٔ پیش‌بینی‌شده',
     'Upcoming': 'پیش رو',
+    'Arrange dashboard': 'چیدن داشبورد',
+    'Category breakdown': 'تفکیک دسته‌ها',
+    'Receivables and payables': 'مطالبات و بدهی‌ها',
+    'Drag to reorder': 'برای جابه‌جایی بکشید',
+    'Move up': 'انتقال به بالا',
+    'Move down': 'انتقال به پایین',
+    'No dashboard sections shown': 'هیچ بخشی در داشبورد نشان داده نمی‌شود',
     'No upcoming events': 'رویداد پیش‌رویی نیست',
     'Nothing needs your attention right now.':
         'فعلاً چیزی نیاز به رسیدگی ندارد.',

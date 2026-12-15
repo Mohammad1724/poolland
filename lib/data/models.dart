@@ -94,6 +94,11 @@ class AppSettings {
   final String? notificationSoundUri;
   final String? notificationSoundName;
 
+  /// Encoded dashboard section order/visibility per scope
+  /// (see DashboardLayout.encode); empty means the quiet default.
+  final String dashboardLayoutPersonal;
+  final String dashboardLayoutBusiness;
+
   const AppSettings({
     this.businessName = 'My VPN Business',
     this.baseCurrency = 'IRT',
@@ -114,6 +119,8 @@ class AppSettings {
     this.reminderMinute = 0,
     this.notificationSoundUri,
     this.notificationSoundName,
+    this.dashboardLayoutPersonal = '',
+    this.dashboardLayoutBusiness = '',
   });
 
   /// Default currencies: Toman (base) plus currencies commonly used by VPN sellers.
@@ -186,6 +193,8 @@ class AppSettings {
     String? notificationSoundUri,
     String? notificationSoundName,
     bool clearNotificationSound = false,
+    String? dashboardLayoutPersonal,
+    String? dashboardLayoutBusiness,
   }) => AppSettings(
     businessName: businessName ?? this.businessName,
     baseCurrency: baseCurrency ?? this.baseCurrency,
@@ -214,6 +223,10 @@ class AppSettings {
     notificationSoundName: clearNotificationSound
         ? null
         : (notificationSoundName ?? this.notificationSoundName),
+    dashboardLayoutPersonal:
+        dashboardLayoutPersonal ?? this.dashboardLayoutPersonal,
+    dashboardLayoutBusiness:
+        dashboardLayoutBusiness ?? this.dashboardLayoutBusiness,
   );
 
   /// [includeAppLock] and [includeDeviceNotificationSound] are turned off
@@ -239,6 +252,8 @@ class AppSettings {
     'permissionsIntroDone': permissionsIntroDone,
     'gestureTourSeen': gestureTourSeen,
     'disabledSmsRuleIds': disabledSmsRuleIds,
+    'dashboardLayoutPersonal': dashboardLayoutPersonal,
+    'dashboardLayoutBusiness': dashboardLayoutBusiness,
     'dailyReminder': dailyReminder,
     'reminderHour': reminderHour,
     'reminderMinute': reminderMinute,
@@ -272,6 +287,8 @@ class AppSettings {
         .where((e) => e.isNotEmpty)
         .toSet()
         .toList(),
+    dashboardLayoutPersonal: '${map['dashboardLayoutPersonal'] ?? ''}',
+    dashboardLayoutBusiness: '${map['dashboardLayoutBusiness'] ?? ''}',
     dailyReminder: map['dailyReminder'] as bool? ?? false,
     reminderHour: (map['reminderHour'] as num?)?.toInt() ?? 21,
     reminderMinute: (map['reminderMinute'] as num?)?.toInt() ?? 0,
