@@ -1623,6 +1623,7 @@ class _DualDonutSection extends StatelessWidget {
 
 class _BreakdownBlock extends StatefulWidget {
   const _BreakdownBlock({
+    super.key,
     required this.title,
     required this.icon,
     required this.accent,
