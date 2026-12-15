@@ -769,10 +769,10 @@ class AppRepository extends ChangeNotifier {
             // volume starts unknown unless the form entered it.
             dataLimitGb: identical(dataLimitGb, _volumeUnset)
                 ? plan?.dataLimitGb
-                : dataLimitGb as double?,
+                : (dataLimitGb as num?)?.toDouble(),
             usedGb: identical(usedGb, _volumeUnset)
                 ? null
-                : usedGb as double?,
+                : (usedGb as num?)?.toDouble(),
             volumeUpdatedAt:
                 !identical(usedGb, _volumeUnset) && usedGb != null
                 ? DateTime.now()

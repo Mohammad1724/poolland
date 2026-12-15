@@ -596,8 +596,8 @@ class Subscription {
     createdAt: createdAt,
     dataLimitGb: identical(dataLimitGb, _unset)
         ? this.dataLimitGb
-        : dataLimitGb as double?,
-    usedGb: identical(usedGb, _unset) ? this.usedGb : usedGb as double?,
+        : (dataLimitGb as num?)?.toDouble(),
+    usedGb: identical(usedGb, _unset) ? this.usedGb : (usedGb as num?)?.toDouble(),
     volumeUpdatedAt: identical(volumeUpdatedAt, _unset)
         ? this.volumeUpdatedAt
         : volumeUpdatedAt as DateTime?,
@@ -726,7 +726,7 @@ class Plan {
     archived: archived ?? this.archived,
     dataLimitGb: identical(dataLimitGb, _unset)
         ? this.dataLimitGb
-        : dataLimitGb as double?,
+        : (dataLimitGb as num?)?.toDouble(),
   );
 
   Map<String, dynamic> toMap() => {
