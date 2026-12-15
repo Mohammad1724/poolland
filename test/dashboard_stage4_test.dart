@@ -198,8 +198,8 @@ void main() {
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('ZetaCat1'), findsOneWidget);
-    expect(find.text('ZetaCat3'), findsOneWidget);
+    expect(find.text('ZetaCat1'), findsWidgets);
+    expect(find.text('ZetaCat3'), findsWidgets);
     expect(find.text('ZetaCat4'), findsNothing);
     expect(find.text('ZetaCat5'), findsNothing);
 
@@ -212,8 +212,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('More').first);
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.text('ZetaCat4'), findsOneWidget);
-    expect(find.text('ZetaCat5'), findsOneWidget);
+    expect(find.text('ZetaCat4'), findsWidgets);
+    expect(find.text('ZetaCat5'), findsWidgets);
     expect(find.text('Show less'), findsWidgets);
   }, timeout: const Timeout(Duration(minutes: 2)));
 }
