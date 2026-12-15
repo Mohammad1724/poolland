@@ -1591,6 +1591,7 @@ class _DualDonutSection extends StatelessWidget {
         children: [
           if (expense.isNotEmpty)
             _BreakdownBlock(
+              key: const ValueKey('expense_breakdown'),
               title: 'Recorded expenses'.tr,
               icon: Icons.trending_down_rounded,
               accent: SemanticColors.of(context).expense,

@@ -198,8 +198,9 @@ void main() {
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    Finder breakdownCat(String n) => find.byWidgetPredicate(
-      (w) => w is Text && w.data == n && w.style?.fontSize == 13,
+    Finder breakdownCat(String n) => find.descendant(
+      of: find.byKey(const ValueKey('expense_breakdown')),
+      matching: find.text(n),
     );
     expect(breakdownCat('ZetaCat1'), findsOneWidget);
     expect(breakdownCat('ZetaCat3'), findsOneWidget);
