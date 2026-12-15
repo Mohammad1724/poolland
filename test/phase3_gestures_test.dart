@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/core/localization.dart';
+import 'package:poolland/core/jalali_utils.dart';
 import 'package:poolland/data/models.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
@@ -285,7 +286,8 @@ void main() {
       await tester.pumpWidget(wrapShell());
       await settleShell(tester);
 
-      final top = find.text('Hello');
+      // Month header is the topmost line now (no greeting).
+      final top = find.text(J.mLabel(DateTime.now()));
       expect(top, findsOneWidget);
 
       await tester.drag(find.byType(ListView).first, const Offset(0, -500));

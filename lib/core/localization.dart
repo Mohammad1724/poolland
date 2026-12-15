@@ -38,6 +38,8 @@ class AppLocalization {
     'Choose where this transaction belongs before recording':
         'پیش از ثبت، مشخص کنید این تراکنش متعلق به کدام بخش است',
     'All': 'همه',
+    'More': 'بیشتر',
+    'Show less': 'کمتر',
     'Save': 'ذخیره',
     'Cancel': 'انصراف',
     'Copied': 'کپی شد',

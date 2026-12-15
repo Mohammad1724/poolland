@@ -528,16 +528,18 @@ class _DashboardPageState extends State<DashboardPage>
               controller: widget.controller,
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
               children: [
-                // -------- Top Greeting & Date Header --------
-                _topHeader(context, repo, onSurface),
+                // -------- Month header --------
+                _topHeader(context, repo),
                 const SizedBox(height: 12),
 
                 // -------- Magnetic Scope Switcher (Personal first, Business second)
                 _scopeSwitchBar(repo),
                 const SizedBox(height: 12),
 
-                // -------- Bank SMS Quick Card (Android only) --------
-                if (isAndroidPlatform) ...[
+                // -------- Bank SMS: only when something awaits review.
+                // The always-on sync entry lives in Settings, so the
+                // dashboard stays quiet when the queue is empty. --------
+                if (isAndroidPlatform && repo.smsPendingCount > 0) ...[
                   _bankSmsBanner(context, repo, onSurface),
                   const SizedBox(height: 12),
                 ],
@@ -552,7 +554,7 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  Widget _topHeader(BuildContext context, AppRepository repo, Color onSurface) {
+  Widget _topHeader(BuildContext context, AppRepository repo) {
     return Wrap(
       spacing: Insets.sm,
       runSpacing: Insets.sm,
@@ -563,25 +565,14 @@ class _DashboardPageState extends State<DashboardPage>
           width: MediaQuery.sizeOf(context).width < 360
               ? double.infinity
               : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Hello'.tr,
-                style: TextStyle(
-                  fontSize: FontSizes.body,
-                  color: onSurface.withValues(alpha: 0.6),
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                J.mLabel(DateTime.now()),
-                style: const TextStyle(
-                  fontSize: FontSizes.title,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
+          // Month only: a greeting carries no information and just
+          // pushes the hero number down.
+          child: Text(
+            J.mLabel(DateTime.now()),
+            style: const TextStyle(
+              fontSize: FontSizes.title,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         // Only the business side carries a header chip: the active
@@ -1146,26 +1137,14 @@ class _DashboardPageState extends State<DashboardPage>
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Monthly budgets'.tr,
-                    style: const TextStyle(
-                      fontSize: FontSizes.body,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Set a spending cap for categories like Food or Transport.'
-                        .tr,
-                    style: TextStyle(
-                      fontSize: FontSizes.caption,
-                      color: onSurface.withValues(alpha: 0.6),
-                    ),
-                  ),
-                ],
+              child: Text(
+                'Monthly budgets'.tr,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             const Icon(Icons.add_rounded, size: 20),
@@ -1174,35 +1153,28 @@ class _DashboardPageState extends State<DashboardPage>
       );
     }
 
-    return CardBox(
-      padding: const EdgeInsets.all(14),
+    // Compact collapsible row like «Last 6 months»: the header carries
+    // the tightest budget's usage, details unfold on tap.
+    final tightest = usages
+        .map((u) => u.ratio)
+        .fold<double>(0, (a, b) => a > b ? a : b);
+    return CollapsibleCard(
+      title: 'Monthly budgets',
+      icon: Icons.pie_chart_outline_rounded,
+      summary: Text(
+        Fmt.percent(tightest.clamp(0.0, 1.0)),
+        style: TextStyle(
+          fontSize: FontSizes.body,
+          fontWeight: FontWeight.w700,
+          color: tightest >= 1
+              ? SemanticColors.of(context).expense
+              : onSurface.withValues(alpha: 0.85),
+        ),
+      ),
+      bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.pie_chart_outline_rounded, size: 17),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Monthly budgets'.tr,
-                  style: const TextStyle(
-                    fontSize: FontSizes.body,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'New budget'.tr,
-                onPressed: () => showLedgerSheet<void>(
-                  context,
-                  builder: (_) => const BudgetEditSheet(),
-                ),
-                icon: const Icon(Icons.add_rounded, size: 19),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
           for (final u in usages.take(4))
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -1274,6 +1246,20 @@ class _DashboardPageState extends State<DashboardPage>
                 ],
               ),
             ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => showLedgerSheet<void>(
+                context,
+                builder: (_) => const BudgetEditSheet(),
+              ),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+              ),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text('New budget'.tr),
+            ),
+          ),
         ],
       ),
     );
@@ -1634,7 +1620,7 @@ class _DualDonutSection extends StatelessWidget {
         ..sort((a, b) => b.value.compareTo(a.value));
 }
 
-class _BreakdownBlock extends StatelessWidget {
+class _BreakdownBlock extends StatefulWidget {
   const _BreakdownBlock({
     required this.title,
     required this.icon,
@@ -1650,9 +1636,23 @@ class _BreakdownBlock extends StatelessWidget {
   final List<Color> palette;
 
   @override
+  State<_BreakdownBlock> createState() => _BreakdownBlockState();
+}
+
+class _BreakdownBlockState extends State<_BreakdownBlock> {
+  /// Collapsed by default: only the top 3 categories per side, so the
+  /// breakdown never pushes the rest of the dashboard off screen.
+  bool _expanded = false;
+
+  @override
   Widget build(BuildContext context) {
+    final title = widget.title;
+    final icon = widget.icon;
+    final accent = widget.accent;
+    final entries = widget.entries;
+    final palette = widget.palette;
     final total = entries.fold<double>(0, (sum, e) => sum + e.value);
-    final shown = entries.take(5).toList();
+    final shown = (_expanded ? entries : entries.take(3)).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1683,6 +1683,24 @@ class _BreakdownBlock extends StatelessWidget {
           ),
           if (i != shown.length - 1) const SizedBox(height: 7),
         ],
+        if (entries.length > 3)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              icon: Icon(
+                _expanded
+                    ? Icons.expand_less_rounded
+                    : Icons.expand_more_rounded,
+                size: 18,
+              ),
+              label: Text((_expanded ? 'Show less' : 'More').tr),
+            ),
+          ),
       ],
     );
   }

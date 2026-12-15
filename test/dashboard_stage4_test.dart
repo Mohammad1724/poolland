@@ -13,6 +13,7 @@ import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/motion_kit.dart';
 import 'package:poolland/ui/theme.dart';
+import 'package:poolland/ui/widgets/widgets.dart';
 
 /// Stage 4 dashboard declutter: one hero number (cash profit for the
 /// selected period), a compact income/expense row, no third repetition of
@@ -130,5 +131,73 @@ void main() {
     expect(find.text('Business'), findsOneWidget);
     expect(find.text('Cash profit'), findsOneWidget);
     expect(find.text('Business receivables'), findsNothing);
+  });
+
+  testWidgets('no greeting, no idle SMS card, recent capped at 5', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
+    await tester.pumpAndSettle();
+
+    // Month header only — the greeting is gone.
+    expect(find.text('Hello'), findsNothing);
+    expect(find.text(J.mLabel(DateTime.now())), findsOneWidget);
+    // SMS card appears only with a pending review queue.
+    if (repo.smsPendingCount == 0) {
+      expect(find.text('Bank SMS'), findsNothing);
+    }
+    // Recent transactions: at most 5 rows plus the «All» action.
+    await tester.scrollUntilVisible(
+      find.text('Recent transactions'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(TxnTile).evaluate().length, lessThanOrEqualTo(5));
+    expect(find.text('All'), findsWidgets);
+  });
+
+  testWidgets('breakdown collapsed to top 3, More expands', (tester) async {
+    // Five personal expense categories with huge amounts so they top
+    // the breakdown regardless of demo data.
+    final now = DateTime.now();
+    for (var i = 1; i <= 5; i++) {
+      final cat = await repo.addCategory(
+        'ZetaCat$i',
+        TxnKind.expense,
+        scope: TxnScope.personal,
+      );
+      await repo.addTxn(
+        Txn(
+          id: 'zeta-$i',
+          kind: TxnKind.expense,
+          amount: (6 - i) * 100000000.0,
+          date: now,
+          categoryId: cat.id,
+          scope: TxnScope.personal,
+          createdAt: now,
+        ),
+      );
+    }
+    await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Recorded expenses'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('ZetaCat1'), findsOneWidget);
+    expect(find.text('ZetaCat3'), findsOneWidget);
+    expect(find.text('ZetaCat4'), findsNothing);
+    expect(find.text('ZetaCat5'), findsNothing);
+
+    await tester.ensureVisible(find.text('More').first);
+    await tester.tap(find.text('More').first);
+    await tester.pumpAndSettle();
+    expect(find.text('ZetaCat4'), findsOneWidget);
+    expect(find.text('ZetaCat5'), findsOneWidget);
+    expect(find.text('Show less'), findsWidgets);
   });
 }
