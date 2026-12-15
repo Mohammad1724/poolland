@@ -21,7 +21,7 @@ import 'forms/sell_subscription_page.dart';
 import 'forms/transaction_edit_page.dart';
 import 'motion_kit.dart';
 import 'sms_page.dart';
-import 'widgets/money_river_chart.dart';
+import 'widgets/category_donut_chart.dart';
 import 'widgets/date_picker.dart';
 import 'widgets/txn_actions.dart';
 import 'widgets/widgets.dart';
@@ -1084,17 +1084,22 @@ class _DashboardPageState extends State<DashboardPage>
     AppRepository repo,
     TxnScope pageScope,
   ) {
-    final series = repo.series(months: 6, scope: pageScope);
+    // Approved compact category donut for the current Jalali month.
+    // Same basis as the breakdown section: recorded expenses and
+    // recognized income by category (subcategories rolled into parents).
+    final now = DateTime.now();
+    final from = J.startOfMonth(now);
+    final to = J.endOfMonth(now);
     final onSurface = Theme.of(context).colorScheme.onSurface;
     return CollapsibleCard(
       title: 'Income and expense chart',
-      icon: Icons.waves_rounded,
-      // The money river is the headline of the specified dashboard:
+      icon: Icons.donut_large_rounded,
+      // The chart is the headline of the specified dashboard:
       // open by default, unlike the collapsible lists under it.
       initiallyExpanded: true,
       headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
       summary: Text(
-        'Recent months'.tr,
+        J.mLabel(now),
         style: TextStyle(
           fontSize: FontSizes.caption,
           fontWeight: FontWeight.w700,
@@ -1102,7 +1107,20 @@ class _DashboardPageState extends State<DashboardPage>
         ),
       ),
       bodyPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: MoneyRiverChart(points: series),
+      child: CategoryDonutChart(
+        expenseData: repo.byCategory(
+          from: from,
+          to: to,
+          kind: TxnKind.expense,
+          scope: pageScope,
+        ),
+        incomeData: repo.byCategory(
+          from: from,
+          to: to,
+          kind: TxnKind.income,
+          scope: pageScope,
+        ),
+      ),
     );
   }
 

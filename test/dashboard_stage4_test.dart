@@ -74,7 +74,8 @@ void main() {
     // Chart first (both scope pages are mounted, so the title exists
     // twice), then the four customer counts.
     expect(find.text('Income and expense chart'), findsWidgets);
-    expect(find.text('Recent months'), findsWidgets);
+    expect(find.text('Expenses'), findsWidgets);
+    expect(find.text('Incomes'), findsWidgets);
     await tester.scrollUntilVisible(
       find.text('Total customers'),
       200,
