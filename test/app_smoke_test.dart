@@ -350,7 +350,6 @@ void main() {
       expect(find.text('Categories'), findsOneWidget);
       expect(find.text('Sources & balances'), findsOneWidget);
       expect(find.text('Income and expense report'), findsOneWidget);
-      expect(find.text('Income and expense chart'), findsOneWidget);
 
       // Switch between Daily, Weekly, and All ranges.
       await tester.tap(find.widgetWithText(AppChoiceChip, 'Daily'));
@@ -368,19 +367,64 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(tester.takeException(), isNull);
 
+      // The chart title sits below the summary card, under the fold of
+      // the lazy ListView, so it is not built until scrolled to.
+      await tester.scrollUntilVisible(
+        find.text('Income and expense chart'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.text('Income and expense chart'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Back to the tab bar at the top before switching tabs.
+      await tester.scrollUntilVisible(
+        find.text('Categories'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Categories'));
+      await tester.pump();
+
       // Switch to Categories tab and verify category breakdown & summary.
       await tester.tap(find.text('Categories'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.scrollUntilVisible(
+        find.text('Category income and expense report'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       expect(find.text('Category income and expense report'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Switch to Sources & balances tab and verify balances & sources report.
+      await tester.scrollUntilVisible(
+        find.text('Sources & balances'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Sources & balances'));
+      await tester.pump();
       await tester.tap(find.text('Sources & balances'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Balances report'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Bank and payment sources'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       expect(find.text('Bank and payment sources'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Balances report'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.text('Balances report'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -797,6 +841,10 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('sale_pay_credit_chip')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sale_pay_credit_chip')));
     await tester.pumpAndSettle();
     expect(
@@ -804,7 +852,13 @@ void main() {
       findsOneWidget,
     );
 
-    // Tapping Cash (paid in full) restores full payment.
+    // Tapping Cash (paid in full) restores full payment. The chip row
+    // can sit partly above the viewport (under the app bar) after the
+    // scrolls above, so bring it fully into view first.
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('sale_pay_cash_chip')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sale_pay_cash_chip')));
     await tester.pumpAndSettle();
     expect(find.text('Paid in full', skipOffstage: false), findsOneWidget);

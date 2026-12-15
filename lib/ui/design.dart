@@ -593,7 +593,14 @@ class AppChip extends StatelessWidget {
             minWidth: Taps.icon,
             minHeight: Taps.minHeight,
           ),
+          // widthFactor/heightFactor 1: a bare Center expands to the
+          // full available width in a Wrap/Row, making every chip a
+          // full-width row. The chip must hug its content (the 48dp
+          // floor above still applies); tight constraints from an
+          // Expanded parent still stretch it when intended.
           child: Center(
+            widthFactor: 1,
+            heightFactor: 1,
             child: AnimatedContainer(
               duration: Motion.adaptive(context, Motion.quick),
               constraints: const BoxConstraints(minHeight: 38),
