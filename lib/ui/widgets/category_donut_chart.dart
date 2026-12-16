@@ -476,7 +476,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: FontSizes.caption,
                               height: 1.15,
                               fontWeight: FontWeight.w900,
                               color: selectedColor,
