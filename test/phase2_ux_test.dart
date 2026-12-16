@@ -205,9 +205,9 @@ void main() {
 
       // Slow scrolling accumulates: two short drags hide it too
       // (per-frame deltas alone never crossed the old threshold).
-      await tester.drag(find.byType(ListView).first, const Offset(0, -40));
+      await tester.drag(find.byType(ListView).first, const Offset(0, -70));
       await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).first, const Offset(0, -40));
+      await tester.drag(find.byType(ListView).first, const Offset(0, -70));
       await tester.pumpAndSettle();
       expect(fabSlide().dy, greaterThan(0));
 

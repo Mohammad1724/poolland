@@ -298,7 +298,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // Direction change restarts the accumulation.
       if ((_fabScrollAccum > 0) != (delta > 0)) _fabScrollAccum = 0;
       _fabScrollAccum += delta;
-      if (_fabScrollAccum > 40 && _fabVisible.value) {
+      if (_fabScrollAccum > 24 && _fabVisible.value) {
         _fabVisible.value = false;
         _fabScrollAccum = 0;
       } else if (_fabScrollAccum < -24 && !_fabVisible.value) {
