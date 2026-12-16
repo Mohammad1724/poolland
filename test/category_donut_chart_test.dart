@@ -271,6 +271,153 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('selection is visually tied to its slice and legend row',
+        (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          const CategoryDonutChart(
+            expenseData: {'Home': 398, 'Loan': 355, 'Transport': 87, 'Food': 160},
+            incomeData: {'Salary': 400},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      CategoryDonutPainter painter() =>
+          tester
+                  .widget<CustomPaint>(find.byKey(const ValueKey('donut_painter')))
+                  .painter!
+              as CategoryDonutPainter;
+      expect(painter().selectedIndex, isNull);
+      expect(painter().selectionEmphasis, 0);
+      expect(find.byKey(const ValueKey('donut_center_dot')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
+      await tester.pump();
+
+      // Ring: slice 1 emphasised (raised/thickened, others dimmed).
+      expect(painter().selectedIndex, 1);
+      expect(painter().selectionEmphasis, 1);
+      // Centre: dot + bold name/percent in a readable slice colour.
+      expect(find.byKey(const ValueKey('donut_center_dot')), findsOneWidget);
+      final label = tester.widget<Text>(
+        find.byKey(const ValueKey('donut_center_label')),
+      );
+      expect(label.data, 'Loan');
+      expect(label.style!.fontWeight, FontWeight.w900);
+      expect(
+        HSLColor.fromColor(label.style!.color!).lightness,
+        lessThanOrEqualTo(0.37),
+      );
+      final percent = tester.widget<Text>(
+        find.byKey(const ValueKey('donut_center_percent')),
+      );
+      expect(percent.style!.color, label.style!.color);
+      // Legend: selected row bordered/tinted/bold, others dimmed.
+      final surface = tester.widget<AnimatedContainer>(
+        find.byKey(const ValueKey('donut_legend_surface_1')),
+      );
+      final decoration = surface.decoration! as BoxDecoration;
+      expect(decoration.border!.top.width, 1.5);
+      expect(decoration.border!.top.color, isNot(Colors.transparent));
+      expect(decoration.color, isNot(Colors.transparent));
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('donut_legend_name_1')))
+            .style!
+            .fontWeight,
+        FontWeight.w900,
+      );
+      final dimmed = tester.widget<AnimatedOpacity>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('donut_legend_surface_0')),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      );
+      expect(dimmed.opacity, 0.5);
+
+      // After three seconds everything returns to normal.
+      await tester.pump(const Duration(seconds: 3));
+      expect(painter().selectedIndex, isNull);
+      expect(painter().selectionEmphasis, 0);
+      expect(find.byKey(const ValueKey('donut_center_dot')), findsNothing);
+      final restored = tester.widget<AnimatedOpacity>(
+        find.ancestor(
+          of: find.byKey(const ValueKey('donut_legend_surface_0')),
+          matching: find.byType(AnimatedOpacity),
+        ),
+      );
+      expect(restored.opacity, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('long selected label wraps inside the hole, dark readable',
+        (tester) async {
+      AppLocalization.languageCode = 'fa';
+      Fmt.persianDigits = true;
+      addTearDown(() {
+        AppLocalization.languageCode = 'en';
+        Fmt.persianDigits = false;
+      });
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: Brightness.dark),
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(
+                textScaler: TextScaler.linear(1.25),
+              ),
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: const CategoryDonutChart(
+                    expenseData: {
+                      'خرجی منزل': 24310000,
+                      'وام بانکی': 21710000,
+                      'حمل‌ونقل و سوخت': 5320000,
+                    },
+                    incomeData: {'حقوق': 40000000},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('donut_legend_2')));
+      await tester.pump();
+
+      final labelFinder = find.byKey(const ValueKey('donut_center_label'));
+      final label = tester.widget<Text>(labelFinder);
+      expect(label.data, 'حمل‌ونقل و سوخت');
+      expect(label.maxLines, 2);
+      expect(label.softWrap, isTrue);
+      // Label stays within the centre column, which itself is inside
+      // the donut hole: it cannot run under the slices.
+      final centreWidth = tester
+          .getSize(find.byKey(const ValueKey('donut_center')))
+          .width;
+      expect(centreWidth, lessThanOrEqualTo(70));
+      expect(
+        tester.getSize(labelFinder).width,
+        lessThanOrEqualTo(centreWidth),
+      );
+      // Dark theme: centre name lightened enough to read.
+      expect(
+        HSLColor.fromColor(label.style!.color!).lightness,
+        greaterThanOrEqualTo(0.69),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+    });
+
     testWidgets('empty state keeps the toggle working', (tester) async {
       await tester.pumpWidget(
         wrap(

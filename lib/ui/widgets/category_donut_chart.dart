@@ -125,6 +125,10 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   _DonutKind _kind = _DonutKind.expenses;
   int? _selected;
 
+  /// Last tapped slice, retained while the selection emphasis fades
+  /// back out so the ring can settle instead of snapping to normal.
+  int? _lastSelected;
+
   /// Reverts a tapped category back to the total after three seconds,
   /// per Mohammadreza's request; cancelled on toggle/dispose/re-tap.
   Timer? _selectionTimer;
@@ -203,7 +207,10 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
       return;
     }
     _selectionTimer?.cancel();
-    setState(() => _selected = index);
+    setState(() {
+      _selected = index;
+      _lastSelected = index;
+    });
     _selectionTimer = Timer(const Duration(seconds: 3), () {
       if (!mounted) return;
       setState(() {
@@ -371,6 +378,12 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     double boxSize,
   ) {
     final scheme = Theme.of(context).colorScheme;
+    final selectedColor = selected == null
+        ? null
+        : _readableSliceColor(data.slices[selected].color, scheme.brightness);
+    final donutSize = boxSize - 12;
+    final thickness = (donutSize * 26 / 138).clamp(20.0, 26.0);
+    final innerDiameter = donutSize - thickness * 2;
     return SizedBox(
       width: boxSize,
       height: boxSize,
@@ -384,12 +397,26 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               onTapDown: (details) => _onDonutTap(details, data, boxSize),
               child: AnimatedBuilder(
                 animation: _sweep,
-                builder: (context, _) => CustomPaint(
-                  painter: _DonutPainter(
-                    donutSize: boxSize - 12,
-                    data: data,
-                    progress: Curves.easeOutCubic.transform(_sweep.value),
-                    emptyColor: scheme.surfaceContainerHighest,
+                builder: (context, _) => TweenAnimationBuilder<double>(
+                  // Short emphasis transition; instant under
+                  // reduced motion (and in widget tests).
+                  tween: Tween<double>(end: selected == null ? 0 : 1),
+                  duration: Motion.on(context)
+                      ? Motion.quick
+                      : Duration.zero,
+                  curve: Curves.easeOutCubic,
+                  builder: (context, emphasis, _) => CustomPaint(
+                    key: const ValueKey('donut_painter'),
+                    painter: CategoryDonutPainter(
+                      donutSize: donutSize,
+                      data: data,
+                      progress: Curves.easeOutCubic.transform(_sweep.value),
+                      emptyColor: scheme.surfaceContainerHighest,
+                      selectedIndex: emphasis > 0
+                          ? (selected ?? _lastSelected)
+                          : null,
+                      selectionEmphasis: emphasis,
+                    ),
                   ),
                 ),
               ),
@@ -397,26 +424,67 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
           ),
           Center(
             child: SizedBox(
-              // Inner diameter (138 - 2*26 = 86) minus padding: centre
-              // text can never slide under the ring.
-              width: ((boxSize - 12) - 52 - 10).clamp(56.0, 76.0),
+              key: const ValueKey('donut_center'),
+              // Stay inside the actual hole with padding on both
+              // sides, even when the selected slice grows inward:
+              // centre text can never slide under the ring.
+              width: (innerDiameter - 18).clamp(44.0, 70.0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      centerLabel,
-                      maxLines: 1,
-                      softWrap: false,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: FontSizes.caption,
-                        height: 1.2,
-                        color: scheme.onSurface.withValues(alpha: 0.6),
+                  if (selected == null)
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        centerLabel,
+                        key: const ValueKey('donut_center_label'),
+                        maxLines: 1,
+                        softWrap: false,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: FontSizes.caption,
+                          height: 1.2,
+                          color: scheme.onSurface.withValues(alpha: 0.6),
+                        ),
                       ),
+                    )
+                  else
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          key: const ValueKey('donut_center_dot'),
+                          width: 8,
+                          height: 8,
+                          margin: const EdgeInsets.only(top: 3),
+                          decoration: BoxDecoration(
+                            color: data.slices[selected].color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            centerLabel,
+                            key: const ValueKey('donut_center_label'),
+                            // Long names wrap inside the hole
+                            // («حمل‌ونقل و سوخت» on two lines)
+                            // instead of running under the slices.
+                            maxLines: 2,
+                            softWrap: true,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.15,
+                              fontWeight: FontWeight.w900,
+                              color: selectedColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     // Force LTR so a Persian decimal reads «۶۱·۱»,
@@ -472,7 +540,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                             fontSize: FontSizes.body,
                             height: 1.2,
                             fontWeight: FontWeight.w900,
-                            color: data.slices[selected].color,
+                            color: selectedColor,
                           ),
                         ),
                       ),
@@ -484,6 +552,17 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         ],
       ),
     );
+  }
+
+  /// Slice colour adjusted only in lightness so centre/legend text
+  /// stays readable in both themes while clearly matching the slice:
+  /// darker on light cards, lighter on dark cards.
+  Color _readableSliceColor(Color color, Brightness brightness) {
+    final hsl = HSLColor.fromColor(color);
+    final lightness = brightness == Brightness.light
+        ? math.min(hsl.lightness, 0.36)
+        : math.max(hsl.lightness, 0.70);
+    return hsl.withLightness(lightness).toColor();
   }
 
   /// Centre amount as (number, unit): one decimal and the unit on its
@@ -540,64 +619,91 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               key: ValueKey('donut_legend_$i'),
               borderRadius: BorderRadius.circular(12),
               onTap: () => _toggleSlice(i),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 42),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: selected == i
-                      ? data.slices[i].color.withValues(alpha: 0.12)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: data.slices[i].color,
-                        shape: BoxShape.circle,
-                      ),
+              child: AnimatedOpacity(
+                // Unselected rows step back while one category is
+                // showing, mirroring the dimmed slices.
+                opacity: selected == null || selected == i ? 1 : 0.5,
+                duration: Motion.on(context) ? Motion.quick : Duration.zero,
+                child: AnimatedContainer(
+                  key: ValueKey('donut_legend_surface_$i'),
+                  duration: Motion.on(context) ? Motion.quick : Duration.zero,
+                  constraints: const BoxConstraints(minHeight: 42),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected == i
+                        ? data.slices[i].color.withValues(
+                            alpha: scheme.brightness == Brightness.dark
+                                ? 0.24
+                                : 0.18,
+                          )
+                        : Colors.transparent,
+                    border: Border.all(
+                      color: selected == i
+                          ? data.slices[i].color.withValues(alpha: 0.8)
+                          : Colors.transparent,
+                      width: 1.5,
                     ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        data.slices[i].label.tr,
-                        // Long names wrap to a second line instead of
-                        // truncating («اینترنت و ابزارهای...»).
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: FontSizes.body,
-                          height: 1.25,
-                          fontWeight: selected == i
-                              ? FontWeight.w800
-                              : FontWeight.w500,
-                          color: scheme.onSurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: data.slices[i].color,
+                          shape: BoxShape.circle,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Fixed percent column: the percent never glues
-                    // itself to the category name.
-                    SizedBox(
-                      width: 56,
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
+                      const SizedBox(width: 7),
+                      Expanded(
                         child: Text(
-                          Fmt.percent(data.slices[i].share),
-                          textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.end,
-                          maxLines: 1,
+                          data.slices[i].label.tr,
+                          key: ValueKey('donut_legend_name_$i'),
+                          // Long names wrap to a second line instead of
+                          // truncating («اینترنت و ابزارهای...»).
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: FontSizes.body,
-                            fontWeight: FontWeight.w800,
+                            height: 1.25,
+                            fontWeight: selected == i
+                                ? FontWeight.w900
+                                : FontWeight.w500,
                             color: scheme.onSurface,
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      // Fixed percent column: the percent never glues
+                      // itself to the category name.
+                      SizedBox(
+                        width: 56,
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            Fmt.percent(data.slices[i].share),
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.end,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: FontSizes.body,
+                              fontWeight: FontWeight.w900,
+                              color: selected == i
+                                  ? _readableSliceColor(
+                                      data.slices[i].color,
+                                      scheme.brightness,
+                                    )
+                                  : scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -607,18 +713,29 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   }
 }
 
-class _DonutPainter extends CustomPainter {
-  const _DonutPainter({
+/// Donut painter. Public so widget tests can assert the selection
+/// emphasis state (which slice, how strongly) without pixel checks.
+class CategoryDonutPainter extends CustomPainter {
+  const CategoryDonutPainter({
     required this.donutSize,
     required this.data,
     required this.progress,
     required this.emptyColor,
+    this.selectedIndex,
+    this.selectionEmphasis = 0,
   });
 
   final double donutSize;
   final CategoryDonutData data;
   final double progress;
   final Color emptyColor;
+
+  /// Slice currently emphasised, or null when showing the total.
+  final int? selectedIndex;
+
+  /// 0 = normal ring, 1 = selected slice raised/thickened and the
+  /// other slices dimmed. Animated by the widget.
+  final double selectionEmphasis;
 
   double get _thickness => (donutSize * 26 / 138).clamp(20.0, 26.0);
   static const double _gapAngle = 0.045; // narrow white gap between slices
@@ -637,44 +754,79 @@ class _DonutPainter extends CustomPainter {
       canvas.drawCircle(center, (outer + inner) / 2, paint);
       return;
     }
-    var startFraction = 0.0;
+    final emphasis = selectionEmphasis.clamp(0.0, 1.0);
+    // Draw the selected slice last so its raised edge sits above the
+    // dimmed neighbours instead of being covered by them.
+    final order = [
+      for (var i = 0; i < data.slices.length; i++)
+        if (i != selectedIndex) i,
+      if (selectedIndex != null && selectedIndex! < data.slices.length)
+        selectedIndex!,
+    ];
+    final startFractions = <double>[];
+    var fraction = 0.0;
     for (final slice in data.slices) {
+      startFractions.add(fraction);
+      fraction += slice.share;
+    }
+    for (final index in order) {
+      final slice = data.slices[index];
+      final startFraction = startFractions[index];
       final visible = ((progress - startFraction) / slice.share).clamp(
         0.0,
         1.0,
       );
-      if (visible > 0) {
-        final startAngle = -math.pi / 2 + startFraction * 2 * math.pi;
-        final sweepAngle = slice.share * 2 * math.pi * visible;
-        final path = _sectorPath(
-          center,
-          outer,
-          inner,
-          startAngle,
-          sweepAngle,
-          single: data.slices.length == 1,
+      if (visible <= 0) continue;
+      final isSelected = index == selectedIndex;
+      final startAngle = -math.pi / 2 + startFraction * 2 * math.pi;
+      final sweepAngle = slice.share * 2 * math.pi * visible;
+      // Selected slice: nudged outward along its mid-angle and
+      // thickened both ways, within the box's 6dp padding.
+      final midAngle = startAngle + slice.share * math.pi;
+      final sliceCenter = isSelected
+          ? center +
+                Offset(math.cos(midAngle), math.sin(midAngle)) *
+                    (3 * emphasis)
+          : center;
+      final sliceOuter = outer + (isSelected ? 2 * emphasis : 0);
+      final sliceInner = inner - (isSelected ? 3 * emphasis : 0);
+      final path = _sectorPath(
+        sliceCenter,
+        sliceOuter,
+        sliceInner,
+        startAngle,
+        sweepAngle,
+        single: data.slices.length == 1,
+      );
+      // Unselected slices fade to ~35% while one is showing.
+      final alpha = selectedIndex == null || isSelected
+          ? 1.0
+          : 1 - 0.65 * emphasis;
+      // Mild raised feel: one soft shadow under each slice, deeper
+      // under the selected one, fainter under dimmed ones.
+      canvas.drawShadow(
+        path,
+        Colors.black.withValues(
+          alpha: (isSelected ? 0.35 + 0.2 * emphasis : 0.35) * alpha,
+        ),
+        isSelected ? 4 + 3 * emphasis : 4,
+        false,
+      );
+      Color shade(Color color) => color.withValues(alpha: alpha);
+      final paint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            shade(Color.lerp(slice.color, Colors.white, 0.28)!),
+            shade(slice.color),
+            shade(Color.lerp(slice.color, Colors.black, 0.10)!),
+          ],
+          stops: const [0, 0.55, 1],
+        ).createShader(
+          Rect.fromCircle(center: sliceCenter, radius: sliceOuter),
         );
-        // Mild raised feel: one soft shadow under each slice.
-        canvas.drawShadow(
-          path,
-          Colors.black.withValues(alpha: 0.35),
-          4,
-          false,
-        );
-        final paint = Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color.lerp(slice.color, Colors.white, 0.28)!,
-              slice.color,
-              Color.lerp(slice.color, Colors.black, 0.10)!,
-            ],
-            stops: const [0, 0.55, 1],
-          ).createShader(Rect.fromCircle(center: center, radius: outer));
-        canvas.drawPath(path, paint);
-      }
-      startFraction += slice.share;
+      canvas.drawPath(path, paint);
     }
   }
 
@@ -754,9 +906,11 @@ class _DonutPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DonutPainter old) =>
+  bool shouldRepaint(CategoryDonutPainter old) =>
       old.donutSize != donutSize ||
       old.data != data ||
       old.progress != progress ||
-      old.emptyColor != emptyColor;
+      old.emptyColor != emptyColor ||
+      old.selectedIndex != selectedIndex ||
+      old.selectionEmphasis != selectionEmphasis;
 }
