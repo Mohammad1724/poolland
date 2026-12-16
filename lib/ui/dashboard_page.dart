@@ -1272,77 +1272,86 @@ class _DashboardPageState extends State<DashboardPage>
     );
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final semantic = SemanticColors.of(context);
+    // Aligned 2x2 grid: both cells in a row stretch to the same
+    // height, so labels, values and the detail line sit on shared
+    // baselines instead of drifting apart (the expiring count was
+    // clipped at the card edge and the near-limit zero floated far
+    // from its label on the phone).
+    Widget metricRow(Widget first, Widget second) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: first),
+          const SizedBox(width: 10),
+          Expanded(child: second),
+        ],
+      ),
+    );
     return CardBox(
       onTap: () => widget.onNavigate(1),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _customerMetric(
-                  context,
-                  label: 'Total customers',
-                  count: stats.total,
-                  color: onSurface,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _customerMetric(
-                  context,
-                  label: 'Active customers',
-                  count: stats.active,
-                  color: semantic.revenue,
-                ),
-              ),
-            ],
+          metricRow(
+            _customerMetric(
+              context,
+              label: 'Total customers',
+              count: stats.total,
+              color: onSurface,
+            ),
+            _customerMetric(
+              context,
+              label: 'Active customers',
+              count: stats.active,
+              color: semantic.revenue,
+            ),
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _customerMetric(
-                  context,
-                  label: 'Customers expiring soon',
-                  count: stats.expiring,
-                  color: semantic.warning,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _customerMetric(
-                  context,
-                  label: 'Customers near volume limit',
-                  count: stats.nearVolumeLimit,
-                  color: semantic.expense,
-                  detail: '80% or more used'.tr,
-                ),
-              ),
-            ],
+          const SizedBox(height: 10),
+          metricRow(
+            _customerMetric(
+              context,
+              label: 'Customers expiring soon',
+              count: stats.expiring,
+              color: semantic.warning,
+              reserveDetail: true,
+            ),
+            _customerMetric(
+              context,
+              label: 'Customers near volume limit',
+              count: stats.nearVolumeLimit,
+              color: semantic.expense,
+              detail: '80% or more used'.tr,
+            ),
           ),
           if (stats.missingVolumeSubscriptions > 0) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 16,
-                  color: onSurface.withValues(alpha: 0.55),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Volume not recorded for {count} subscriptions'.trArgs({
-                      'count': stats.missingVolumeSubscriptions,
-                    }),
-                    style: TextStyle(
-                      fontSize: FontSizes.caption,
-                      color: onSurface.withValues(alpha: 0.6),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: onSurface.withValues(alpha: 0.55),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Volume not recorded for {count} subscriptions'.trArgs({
+                        'count': stats.missingVolumeSubscriptions,
+                      }),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        height: 1.3,
+                        color: onSurface.withValues(alpha: 0.6),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ],
@@ -1356,34 +1365,54 @@ class _DashboardPageState extends State<DashboardPage>
     required int count,
     required Color color,
     String? detail,
+    bool reserveDetail = false,
   }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final scheme = Theme.of(context).colorScheme;
+    final onSurface = scheme.onSurface;
     return Semantics(
       label: '${label.tr}: ${Fmt.number(count)}',
       child: ExcludeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label.tr,
-              maxLines: 2,
-              style: TextStyle(
-                fontSize: FontSizes.caption,
-                height: 1.3,
-                fontWeight: FontWeight.w700,
-                color: onSurface.withValues(alpha: 0.65),
-              ),
+        child: Container(
+          key: ValueKey('customer_metric_$label'),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+            border: Border.all(
+              color: onSurface.withValues(alpha: 0.06),
             ),
-            const SizedBox(height: 2),
-            // Explicit line height + forced strut: Vazirmatn Persian
-            // digits (۱, ۰) extend past the default line box and were
-            // clipped top/bottom on the phone.
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 1),
-              child: Text(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Fixed two-line label box: long labels («مشتریان در
+              // حال محدود شدن») and short ones end at the same
+              // height, so the values below line up.
+              SizedBox(
+                height: 34,
+                child: Text(
+                  label.tr,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    height: 1.35,
+                    fontWeight: FontWeight.w700,
+                    color: onSurface.withValues(alpha: 0.65),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              // Explicit line height + forced strut: Vazirmatn
+              // Persian digits (۱, ۰) extend past the default line
+              // box and were clipped top/bottom on the phone. The
+              // cell padding keeps the value off the card edge.
+              Text(
                 Fmt.number(count),
                 key: ValueKey('customer_count_$label'),
+                maxLines: 1,
+                softWrap: false,
                 strutStyle: const StrutStyle(
                   fontSize: FontSizes.headline,
                   height: 1.35,
@@ -1393,19 +1422,30 @@ class _DashboardPageState extends State<DashboardPage>
                   fontSize: FontSizes.headline,
                   height: 1.35,
                   fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: color,
                 ),
               ),
-            ),
-            if (detail != null)
-              Text(
-                detail,
-                style: TextStyle(
-                  fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.55),
+              if (detail != null || reserveDetail) ...[
+                const SizedBox(height: 2),
+                SizedBox(
+                  height: 18,
+                  child: detail == null
+                      ? null
+                      : Text(
+                          detail,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            height: 1.3,
+                            color: onSurface.withValues(alpha: 0.55),
+                          ),
+                        ),
                 ),
-              ),
-          ],
+              ],
+            ],
+          ),
         ),
       ),
     );

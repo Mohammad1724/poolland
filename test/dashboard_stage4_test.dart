@@ -88,16 +88,60 @@ void main() {
     expect(find.text('Customers expiring soon'), findsOneWidget);
     expect(find.text('Customers near volume limit'), findsOneWidget);
     expect(find.text('80% or more used'), findsOneWidget);
-    // Count digits get a full line box (Persian ۱/۰ were clipped).
-    for (final label in [
+    // Count digits get a full line box (Persian ۱/۰ were clipped),
+    // all four values the same height, each inside its grid cell
+    // (the expiring count was clipped at the card edge).
+    const labels = [
       'Total customers',
       'Active customers',
       'Customers expiring soon',
       'Customers near volume limit',
-    ]) {
-      final size = tester.getSize(find.byKey(ValueKey('customer_count_$label')));
-      expect(size.height, greaterThanOrEqualTo(20 * 1.3), reason: label);
+    ];
+    final valueHeights = <double>[];
+    for (final label in labels) {
+      final valueRect = tester.getRect(
+        find.byKey(ValueKey('customer_count_$label')),
+      );
+      final cellRect = tester.getRect(
+        find.byKey(ValueKey('customer_metric_$label')),
+      );
+      expect(valueRect.height, greaterThanOrEqualTo(20 * 1.3), reason: label);
+      expect(
+        valueRect.left,
+        greaterThanOrEqualTo(cellRect.left),
+        reason: label,
+      );
+      expect(
+        valueRect.right,
+        lessThanOrEqualTo(cellRect.right),
+        reason: label,
+      );
+      expect(
+        valueRect.top,
+        greaterThanOrEqualTo(cellRect.top),
+        reason: label,
+      );
+      expect(
+        valueRect.bottom,
+        lessThanOrEqualTo(cellRect.bottom),
+        reason: label,
+      );
+      valueHeights.add(valueRect.height);
     }
+    expect(valueHeights, everyElement(closeTo(valueHeights.first, 0.5)));
+    // Both cells in each grid row share one height, and the two
+    // bottom values sit on the same baseline.
+    double cellHeight(String label) =>
+        tester.getSize(find.byKey(ValueKey('customer_metric_$label'))).height;
+    expect(cellHeight(labels[0]), closeTo(cellHeight(labels[1]), 0.5));
+    expect(cellHeight(labels[2]), closeTo(cellHeight(labels[3]), 0.5));
+    expect(
+      tester.getRect(find.byKey(ValueKey('customer_count_${labels[2]}'))).top,
+      closeTo(
+        tester.getRect(find.byKey(ValueKey('customer_count_${labels[3]}'))).top,
+        0.5,
+      ),
+    );
 
     // The old default sections are hidden until arranged back in.
     expect(find.text('Cash profit'), findsNothing);

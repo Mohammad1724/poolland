@@ -154,10 +154,11 @@ class CategoryDonutChart extends StatefulWidget {
 
 class _CategoryDonutChartState extends State<CategoryDonutChart>
     with SingleTickerProviderStateMixin {
-  /// Approved size on normal phones: 138dp donut in a 150dp box.
+  /// Approved size on normal phones: 128dp donut in a 140dp box,
+  /// leaving the legend enough width for single-line names.
   /// On very narrow screens the box shrinks (see build) so the legend
   /// keeps room instead of overflowing the card.
-  static const double _maxBoxSize = 150;
+  static const double _maxBoxSize = 140;
 
   _DonutKind _kind = _DonutKind.expenses;
   int? _selected;
@@ -336,9 +337,12 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
       key: const ValueKey('donut_glow_panel'),
       duration: Motion.on(context) ? Motion.quick : Duration.zero,
       curve: Curves.easeOutCubic,
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       decoration: BoxDecoration(
-        color: kindColor.withValues(alpha: dark ? 0.10 : 0.055),
+        // Barely-there fill: the border + shadow carry the glow.
+        // A stronger fill turned the whole panel solid green/red
+        // in dark theme and fought the legend text.
+        color: kindColor.withValues(alpha: dark ? 0.06 : 0.04),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: kindColor.withValues(alpha: dark ? 0.55 : 0.45),
@@ -346,7 +350,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         ),
         boxShadow: [
           BoxShadow(
-            color: kindColor.withValues(alpha: dark ? 0.30 : 0.24),
+            color: kindColor.withValues(alpha: dark ? 0.26 : 0.20),
             blurRadius: 22,
             spreadRadius: -2,
             offset: const Offset(0, 6),
@@ -369,13 +373,13 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                 // With only one or two categories the full-size ring
                 // left the card mostly empty, so it steps down.
                 final countBox = data.slices.length <= 1
-                    ? 122.0
+                    ? 114.0
                     : data.slices.length == 2
-                    ? 136.0
+                    ? 128.0
                     : _maxBoxSize;
-                final boxSize = constraints.maxWidth >= 340
+                final boxSize = constraints.maxWidth >= 330
                     ? countBox
-                    : (constraints.maxWidth * 0.44).clamp(112.0, countBox);
+                    : (constraints.maxWidth * 0.42).clamp(104.0, countBox);
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -387,7 +391,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                       centerAmount,
                       boxSize,
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(child: _legend(context, data, selected)),
                   ],
                 );
@@ -455,7 +459,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   fontWeight: active ? FontWeight.w800 : FontWeight.w500,
                   color: active
                       ? kindColor
-                      : scheme.onSurface.withValues(alpha: 0.6),
+                      : scheme.onSurface.withValues(alpha: 0.78),
                 ),
               ),
             ),
@@ -672,6 +676,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         for (var i = 0; i < data.slices.length; i++)
           Semantics(
@@ -691,11 +696,11 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                 child: AnimatedContainer(
                   key: ValueKey('donut_legend_surface_$i'),
                   duration: Motion.on(context) ? Motion.quick : Duration.zero,
-                  constraints: const BoxConstraints(minHeight: 42),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
+                  // Every row the same height, name and percent on
+                  // one baseline: two-line names made the legend
+                  // look messy and uneven on the phone.
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
                     color: selected == i
                         ? data.slices[i].color.withValues(
@@ -722,18 +727,20 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                           shape: BoxShape.circle,
                         ),
                       ),
-                      const SizedBox(width: 7),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           data.slices[i].label.tr,
                           key: ValueKey('donut_legend_name_$i'),
-                          // Long names wrap to a second line instead of
-                          // truncating («اینترنت و ابزارهای...»).
-                          maxLines: 2,
+                          // Single line always; a too-long name ends
+                          // in a clean ellipsis instead of wrapping
+                          // to a ragged second line.
+                          maxLines: 1,
+                          softWrap: false,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: FontSizes.body,
-                            height: 1.25,
+                            height: 1.2,
                             fontWeight: selected == i
                                 ? FontWeight.w900
                                 : FontWeight.w500,
@@ -741,20 +748,26 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      // Fixed percent column: the percent never glues
-                      // itself to the category name.
+                      const SizedBox(width: 6),
+                      // Fixed percent column: percents line up down
+                      // the legend and never glue to the name.
                       SizedBox(
-                        width: 56,
+                        width: 54,
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: Text(
                             Fmt.percent(data.slices[i].share),
+                            key: ValueKey('donut_legend_percent_$i'),
                             textDirection: TextDirection.ltr,
                             textAlign: TextAlign.end,
                             maxLines: 1,
+                            softWrap: false,
                             style: TextStyle(
                               fontSize: FontSizes.body,
+                              height: 1.2,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                               fontWeight: FontWeight.w900,
                               color: selected == i
                                   ? _readableSliceColor(

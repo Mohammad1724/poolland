@@ -288,11 +288,40 @@ void main() {
       expect(find.textContaining('٪'), findsWidgets);
       expect(find.textContaining('%'), findsNothing);
       expect(Fmt.percent(0.398), contains('۳۹·۸٪'));
-      // Long legend name wraps instead of truncating.
+      // Legend rows are single-line and equal height: long names
+      // ellipsize cleanly instead of wrapping to a ragged second
+      // line, and percents line up in their fixed column.
       final legendName = tester.widget<Text>(
         find.text('اینترنت و ابزارهای آنلاین'),
       );
-      expect(legendName.maxLines, 2);
+      expect(legendName.maxLines, 1);
+      expect(legendName.softWrap, isFalse);
+      expect(legendName.overflow, TextOverflow.ellipsis);
+      final rowHeights = [
+        for (var i = 0; i < 4; i++)
+          tester
+              .getSize(find.byKey(ValueKey('donut_legend_surface_$i')))
+              .height,
+      ];
+      expect(rowHeights, everyElement(40));
+      final percentRects = [
+        for (var i = 0; i < 4; i++)
+          tester.getRect(find.byKey(ValueKey('donut_legend_percent_$i'))),
+      ];
+      for (final rect in percentRects) {
+        expect(rect.width, 54);
+        expect(rect.left, closeTo(percentRects.first.left, 0.5));
+        expect(rect.right, closeTo(percentRects.first.right, 0.5));
+      }
+      // Name and percent share one baseline row: their vertical
+      // centres match within the row.
+      final nameRect = tester.getRect(
+        find.byKey(const ValueKey('donut_legend_name_0')),
+      );
+      expect(
+        nameRect.center.dy,
+        closeTo(percentRects.first.center.dy, 2),
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -689,8 +718,12 @@ void main() {
                   .decoration!
               as BoxDecoration;
 
-      // Expenses: red/rose glow + tinted selected segment.
+      // Expenses: red/rose glow + tinted selected segment. The
+      // fill stays faint (border/shadow carry the glow) so the
+      // panel never reads as a solid red/green block.
       expect(glowHue(), greaterThan(320));
+      expect(glow().color!.a, lessThanOrEqualTo(0.06));
+      expect(glow().border!.top.color.a, greaterThanOrEqualTo(0.4));
       expect(glow().boxShadow, isNotEmpty);
       expect(
         HSLColor.fromColor(toggleSurface('expenses').border!.top.color).hue,
@@ -703,6 +736,7 @@ void main() {
 
       // Incomes: the same panel and segment turn green.
       expect(glowHue(), inInclusiveRange(100, 180));
+      expect(glow().color!.a, lessThanOrEqualTo(0.06));
       expect(
         HSLColor.fromColor(toggleSurface('incomes').border!.top.color).hue,
         inInclusiveRange(100, 180),
@@ -744,7 +778,7 @@ void main() {
       // Four expense slices keep the full approved box.
       expect(
         tester.getSize(find.byKey(const ValueKey('category_donut'))).height,
-        150,
+        140,
       );
 
       await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
@@ -753,7 +787,7 @@ void main() {
       // leaving a mostly-empty card.
       expect(
         tester.getSize(find.byKey(const ValueKey('category_donut'))).height,
-        122,
+        114,
       );
       // Percent is Persian «۱۰۰٪», never Latin 100%.
       expect(find.textContaining('۱۰۰٪'), findsOneWidget);
