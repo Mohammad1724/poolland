@@ -453,16 +453,11 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   final boxSize = constraints.maxWidth >= 320
                       ? countBox
                       : (constraints.maxWidth * 0.40).clamp(100.0, countBox);
-                  // AnimatedSize + animated box: switching between
-                  // 1/2/4 slices changes the donut size and legend
-                  // height; both glide instead of jumping.
-                  return AnimatedSize(
-                    duration: Motion.on(context)
-                        ? Motion.page
-                        : Duration.zero,
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: AnimatedBuilder(
+                  // Animated box: switching between 1/2/4 slices
+                  // changes the donut size; it glides instead of
+                  // jumping. (No AnimatedSize here: inside this
+                  // LayoutBuilder it mutates during performLayout.)
+                  return AnimatedBuilder(
                       animation: _kindAnim,
                       builder: (context, child) {
                         final t = Curves.easeOutCubic.transform(
@@ -501,7 +496,6 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                           ],
                         ),
                       ),
-                    ),
                   );
                 },
               ),
