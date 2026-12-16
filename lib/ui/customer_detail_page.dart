@@ -54,19 +54,7 @@ class CustomerDetailPage extends StatelessWidget {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircleAvatar(
-              radius: 15,
-              backgroundColor: Theme.of(context).colorScheme.primary
-                  .withValues(alpha: 0.13),
-              child: Text(
-                c.initial,
-                style: TextStyle(
-                  fontSize: FontSizes.body,
-                  fontWeight: FontWeight.w700,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-              ),
-            ),
+            CustomerAvatar(name: c.name, radius: 15),
             const SizedBox(width: 10),
             Flexible(
               child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),

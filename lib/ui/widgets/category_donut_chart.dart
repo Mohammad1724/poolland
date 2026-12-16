@@ -156,7 +156,7 @@ class CategoryDonutChart extends StatefulWidget {
 }
 
 class _CategoryDonutChartState extends State<CategoryDonutChart>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// Approved size on normal phones: 116dp donut in a 128dp box.
   /// The donut stepped down from 140 so long Persian category names
   /// («اینترنت و ابزارهای کاری») fit the legend in full on one line
@@ -182,6 +182,14 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   /// tabs stay tap-only). Reset on every drag start/end/cancel.
   double _kindDragDx = 0;
   late final AnimationController _sweep;
+
+  /// Expenses/incomes switch transition: the whole chart row
+  /// (donut, centre amount, legend, share bars) slides/fades in
+  /// from the toggle side while the slices sweep. Without this the
+  /// legend and centre swapped instantly and the switch read as
+  /// having no animation at all on the phone.
+  late final AnimationController _kindAnim;
+  double _kindFromDx = 0;
   bool _sweepStarted = false;
 
   @override
@@ -191,6 +199,11 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
       vsync: this,
       duration: const Duration(milliseconds: 650),
       value: Motion.motionEnabled ? 0 : 1,
+    );
+    _kindAnim = AnimationController(
+      vsync: this,
+      duration: Motion.page,
+      value: 1,
     );
   }
 
@@ -219,6 +232,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   void dispose() {
     _selectionTimer?.cancel();
     _sweep.dispose();
+    _kindAnim.dispose();
     super.dispose();
   }
 
@@ -231,14 +245,22 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     Haptics.selection();
     _selectionTimer?.cancel();
     _selectionTimer = null;
+    // Incoming kind enters from its toggle side: incomes sit left
+    // in RTL (right in LTR), expenses the opposite.
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final toIncomes = kind == _DonutKind.incomes;
+    _kindFromDx = toIncomes ? (rtl ? -28 : 28) : (rtl ? 28 : -28);
     setState(() {
       _kind = kind;
       _selected = null;
     });
     if (Motion.on(context)) {
+      _sweep.duration = Motion.page;
       _sweep.forward(from: 0);
+      _kindAnim.forward(from: 0);
     } else {
       _sweep.value = 1;
+      _kindAnim.value = 1;
     }
   }
 
@@ -431,20 +453,55 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   final boxSize = constraints.maxWidth >= 320
                       ? countBox
                       : (constraints.maxWidth * 0.40).clamp(100.0, countBox);
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      _donut(
-                        context,
-                        data,
-                        selected,
-                        centerLabel,
-                        centerAmount,
-                        boxSize,
+                  // AnimatedSize + animated box: switching between
+                  // 1/2/4 slices changes the donut size and legend
+                  // height; both glide instead of jumping.
+                  return AnimatedSize(
+                    duration: Motion.on(context)
+                        ? Motion.page
+                        : Duration.zero,
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment.topCenter,
+                    child: AnimatedBuilder(
+                      animation: _kindAnim,
+                      builder: (context, child) {
+                        final t = Curves.easeOutCubic.transform(
+                          _kindAnim.value,
+                        );
+                        return Opacity(
+                          key: const ValueKey('donut_kind_transition'),
+                          opacity: 0.25 + 0.75 * t,
+                          child: Transform.translate(
+                            offset: Offset(_kindFromDx * (1 - t), 0),
+                            child: child,
+                          ),
+                        );
+                      },
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween<double>(end: boxSize),
+                        duration: Motion.on(context)
+                            ? Motion.page
+                            : Duration.zero,
+                        curve: Curves.easeOutCubic,
+                        builder: (context, animatedBox, _) => Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            _donut(
+                              context,
+                              data,
+                              selected,
+                              centerLabel,
+                              centerAmount,
+                              animatedBox,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _legend(context, data, selected),
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(width: 6),
-                      Expanded(child: _legend(context, data, selected)),
-                    ],
+                    ),
                   );
                 },
               ),
@@ -600,7 +657,14 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               // sides, even when the selected slice grows inward:
               // centre text can never slide under the ring.
               width: (innerDiameter - 16).clamp(40.0, 70.0),
-              child: Column(
+              // Centre amount counts between totals on a kind
+              // switch (and to a tapped slice), instead of swapping
+              // digits instantly; instant under reduced motion.
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: centerAmount),
+                duration: Motion.on(context) ? Motion.page : Duration.zero,
+                curve: Curves.easeOutCubic,
+                builder: (context, animatedAmount, _) => Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   // Default centre carries the total's label; a tapped
@@ -629,7 +693,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                     child: Directionality(
                       textDirection: TextDirection.ltr,
                       child: Text(
-                        _centerAmountParts(centerAmount).$1,
+                        _centerAmountParts(animatedAmount).$1,
                         key: const ValueKey('donut_center_amount'),
                         textDirection: TextDirection.ltr,
                         maxLines: 1,
@@ -650,11 +714,11 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                       ),
                     ),
                   ),
-                  if (_centerAmountParts(centerAmount).$2.isNotEmpty)
+                  if (_centerAmountParts(animatedAmount).$2.isNotEmpty)
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        _centerAmountParts(centerAmount).$2,
+                        _centerAmountParts(animatedAmount).$2,
                         maxLines: 1,
                         softWrap: false,
                         textAlign: TextAlign.center,
@@ -666,6 +730,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                       ),
                     ),
                 ],
+                ),
               ),
             ),
           ),

@@ -12,6 +12,7 @@ import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
 import 'package:poolland/ui/subscriptions_page.dart';
 import 'package:poolland/ui/theme.dart';
+import 'package:poolland/ui/widgets/widgets.dart';
 import 'package:poolland/ui/widgets/ledger_nav_bar.dart';
 import 'package:provider/provider.dart';
 
@@ -199,6 +200,49 @@ void main() {
         ),
       );
     }
+
+    test('customer avatar initials and colour are stable', () {
+      expect(CustomerAvatar.initialsOf('Alex Morgan'), 'AM');
+      expect(CustomerAvatar.initialsOf('ابوالفضل رحمت'), 'ار');
+      expect(CustomerAvatar.initialsOf('  '), '؟');
+      expect(
+        CustomerAvatar.colorOf('Alex Morgan'),
+        CustomerAvatar.colorOf('Alex Morgan'),
+      );
+    });
+
+    testWidgets('summary pills equal height, chips one system', (
+      tester,
+    ) async {
+      await tester.pumpWidget(wrap(const CustomersPage()));
+      await tester.pumpAndSettle();
+      final debtors = tester.getSize(
+        find.byKey(const ValueKey('customer_summary_Debtors')),
+      );
+      final creditors = tester.getSize(
+        find.byKey(const ValueKey('customer_summary_Creditors')),
+      );
+      expect(debtors.height, closeTo(creditors.height, 0.01));
+      expect(
+        find.byKey(const ValueKey('customer_summary_amount_Debtors')),
+        findsOneWidget,
+      );
+      // Two-letter avatar initials, not a lone first letter.
+      expect(find.text('AM'), findsWidgets);
+      // Open filters: filter + sort chips share one chip system and
+      // no duplicate active-filter pill appears.
+      await tester.tap(find.byType(FilterToggleButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(FilterPill), findsNothing);
+      final chipHeights = tester
+          .widgetList<AppChoiceChip>(find.byType(AppChoiceChip))
+          .length;
+      expect(chipHeights, greaterThanOrEqualTo(6));
+      final firstChip = tester.getSize(find.byType(AppChoiceChip).first);
+      final lastChip = tester.getSize(find.byType(AppChoiceChip).last);
+      expect(firstChip.height, closeTo(lastChip.height, 0.01));
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('filters after the typing pause, not on every keystroke', (
       tester,

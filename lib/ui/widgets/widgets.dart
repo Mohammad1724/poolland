@@ -98,6 +98,64 @@ class CardBox extends StatelessWidget {
   }
 }
 
+
+/// Customer avatar used everywhere a customer appears (list, detail):
+/// first letters of first + last name (a single initial made half the
+/// list read «ا»/«ع»), tinted from the dashboard donut palette by a
+/// stable hash of the name, so the same customer keeps the same
+/// colour across the whole app.
+class CustomerAvatar extends StatelessWidget {
+  const CustomerAvatar({super.key, required this.name, this.radius = 20});
+
+  final String name;
+  final double radius;
+
+  static String initialsOf(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '؟';
+    String first(String part) => part.characters.first.toUpperCase();
+    return parts.length == 1
+        ? first(parts.first)
+        : '${first(parts.first)}${first(parts.last)}';
+  }
+
+  static Color colorOf(String name) {
+    var hash = 0;
+    for (final unit in name.trim().codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return DonutColors.palette[hash % DonutColors.palette.length];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = colorOf(name);
+    final hsl = HSLColor.fromColor(base);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ink = hsl
+        .withLightness(dark ? hsl.lightness.clamp(0.68, 1.0) : hsl.lightness.clamp(0.0, 0.36))
+        .toColor();
+    final initials = initialsOf(name);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: base.withValues(alpha: dark ? 0.22 : 0.16),
+      child: Text(
+        initials,
+        maxLines: 1,
+        style: TextStyle(
+          fontSize: initials.length > 1 ? FontSizes.body : FontSizes.title,
+          fontWeight: FontWeight.w800,
+          color: ink,
+        ),
+      ),
+    );
+  }
+}
+
 class SectionTitle extends StatelessWidget {
   const SectionTitle(
     this.title, {
@@ -1696,9 +1754,14 @@ class FilterToggleButton extends StatelessWidget {
                       ),
                       if (activeCount > 0)
                         PositionedDirectional(
-                          top: 8,
-                          end: 8,
+                          top: 4,
+                          end: 4,
                           child: Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 18,
+                              minHeight: 18,
+                            ),
+                            alignment: Alignment.center,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 5,
                               vertical: 1,

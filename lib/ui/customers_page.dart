@@ -131,12 +131,6 @@ class _CustomersPageState extends State<CustomersPage> {
     });
   }
 
-  String get _filterLabel => switch (_filter) {
-    _Filter.all => 'All',
-    _Filter.debtors => 'Debtors',
-    _Filter.creditors => 'Creditors',
-  };
-
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
@@ -232,10 +226,12 @@ class _CustomersPageState extends State<CustomersPage> {
               ),
               if (repo.activeCustomers.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _SummaryBalancePill(
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: _SummaryBalancePill(
                         label: 'Debtors'.tr,
                         count: debtorCustomers.length,
                         amount: totalDebt,
@@ -262,18 +258,8 @@ class _CustomersPageState extends State<CustomersPage> {
                               : _Filter.creditors;
                         }),
                       ),
-                    ),
-                  ],
-                ),
-              ],
-              if (_filter != _Filter.all) ...[
-                const SizedBox(height: Insets.sm),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FilterPill(
-                    label: _filterLabel.tr,
-                    icon: Icons.filter_alt_outlined,
-                    onClear: () => setState(() => _filter = _Filter.all),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -287,9 +273,10 @@ class _CustomersPageState extends State<CustomersPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            _panelLabel(context, 'Filter'),
                             Wrap(
                               spacing: Insets.sm,
-                              runSpacing: Insets.sm,
+                              runSpacing: Insets.xs,
                               children: [
                                 _chip(
                                   'All',
@@ -308,20 +295,12 @@ class _CustomersPageState extends State<CustomersPage> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: Insets.xs),
+                            _panelLabel(context, 'Sort by'),
                             Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: Insets.sm,
+                              runSpacing: Insets.xs,
                               children: [
-                                Text(
-                                  '${'Sort by'.tr}:',
-                                  style: TextStyle(
-                                    fontSize: FontSizes.caption,
-                                    fontWeight: FontWeight.w600,
-                                    color: onSurface.withValues(alpha: 0.6),
-                                  ),
-                                ),
                                 _sortPill('By name', _CustomerSort.name),
                                 _sortPill(
                                   'Highest debt',
@@ -365,7 +344,7 @@ class _CustomersPageState extends State<CustomersPage> {
                   color: Theme.of(context).colorScheme.primary,
                   child: ListView.separated(
                     controller: widget.controller,
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 132),
                     // ignore: deprecated_member_use
                     cacheExtent: 600,
                     itemCount: list.length,
@@ -388,7 +367,9 @@ class _CustomersPageState extends State<CustomersPage> {
                       return EnterMotion(
                         index: i,
                         child: RepaintBoundary(
-                          child: Dismissible(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(Radii.card),
+                            child: Dismissible(
                             key: ValueKey('customer-swipe-${c.id}'),
                             direction: DismissDirection.horizontal,
                             // A shortcut, not a full dismiss: a short swipe is
@@ -465,25 +446,13 @@ class _CustomersPageState extends State<CustomersPage> {
                                 // Long-press: the money shortcuts without opening the
                                 // detail page first.
                                 onLongPress: () => _customerActions(context, c),
-                                child: Row(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minHeight: 44,
+                                  ),
+                                  child: Row(
                                   children: [
-                                    CircleAvatar(
-                                      radius: 20,
-                                      backgroundColor: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withValues(alpha: 0.13),
-                                      child: Text(
-                                        c.initial,
-                                        style: TextStyle(
-                                          fontSize: FontSizes.title,
-                                          fontWeight: FontWeight.w700,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .primary,
-                                        ),
-                                      ),
-                                    ),
+                                    CustomerAvatar(name: c.name),
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Column(
@@ -532,35 +501,72 @@ class _CustomersPageState extends State<CustomersPage> {
                                             ],
                                           ),
                                           const SizedBox(height: 4),
-                                          Text(
-                                            latest == null
-                                                ? (c.phone.isEmpty
-                                                      ? 'No subscription'.tr
-                                                      : formatPhone(c.phone))
-                                                : '{plan} • until {date}'
-                                                      .trArgs({
-                                                        'plan':
-                                                            latest.planName.tr,
-                                                        'date': J.d(
-                                                          latest.endDate,
-                                                        ),
-                                                      }),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: FontSizes.caption,
-                                              color: onSurface.withValues(
-                                                alpha: 0.6,
+                                          if (latest == null &&
+                                              c.phone.isNotEmpty)
+                                            // Phone groups read left-to-right
+                                            // even in RTL; without this the
+                                            // number rendered reversed.
+                                            Align(
+                                              alignment: AlignmentDirectional
+                                                  .centerStart,
+                                              child: Directionality(
+                                                textDirection:
+                                                    TextDirection.ltr,
+                                                child: Text(
+                                                  formatPhone(c.phone),
+                                                  key: const ValueKey(
+                                                    'customer_phone',
+                                                  ),
+                                                  textDirection:
+                                                      TextDirection.ltr,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize:
+                                                        FontSizes.caption,
+                                                    color: onSurface.withValues(
+                                                      alpha: 0.6,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            )
+                                          else
+                                            Text(
+                                              latest == null
+                                                  ? 'No subscription'.tr
+                                                  : '{plan} • until {date}'
+                                                        .trArgs({
+                                                          'plan':
+                                                              latest.planName.tr,
+                                                          'date': J.d(
+                                                            latest.endDate,
+                                                          ),
+                                                        }),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: FontSizes.caption,
+                                                color: onSurface.withValues(
+                                                  alpha: 0.6,
+                                                ),
                                               ),
                                             ),
-                                          ),
                                         ],
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
+                                    // Fixed balance column: amounts and
+                                    // تسویه‌شده/بدهکار align down the list
+                                    // instead of drifting with name length.
+                                    SizedBox(
+                                      width: 96,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
                                       children: [
                                         balance.abs() < 1
                                             ? Text(
@@ -575,7 +581,9 @@ class _CustomersPageState extends State<CustomersPage> {
                                               )
                                             : CopyMoney(
                                                 value: balance,
-                                                child: Text(
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Text(
                                                   Money.text(
                                                     balance.abs(),
                                                     withSymbol: false,
@@ -590,6 +598,7 @@ class _CustomersPageState extends State<CustomersPage> {
                                                         : SemanticColors.of(
                                                             context,
                                                           ).info,
+                                                  ),
                                                   ),
                                                 ),
                                               ),
@@ -608,11 +617,14 @@ class _CustomersPageState extends State<CustomersPage> {
                                                         .info,
                                             ),
                                           ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                   ],
+                                  ),
                                 ),
                               ),
+                            ),
                             ),
                           ),
                         ),
@@ -637,40 +649,24 @@ class _CustomersPageState extends State<CustomersPage> {
     );
   }
 
-  Widget _sortPill(String label, _CustomerSort value) {
-    final selected = _sort == value;
-    final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: () => setState(() => _sort = value),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: selected
-                ? scheme.primary.withValues(alpha: 0.14)
-                : scheme.onSurface.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? scheme.primary.withValues(alpha: 0.35)
-                  : scheme.onSurface.withValues(alpha: 0.12),
-            ),
-          ),
-          child: Text(
-            label.tr,
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected
-                  ? scheme.primary
-                  : scheme.onSurface.withValues(alpha: 0.75),
-            ),
-          ),
-        ),
+  Widget _panelLabel(BuildContext context, String label) => Padding(
+    padding: const EdgeInsets.only(bottom: Insets.xs),
+    child: Text(
+      label.tr,
+      style: TextStyle(
+        fontSize: FontSizes.caption,
+        fontWeight: FontWeight.w700,
+        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
       ),
+    ),
+  );
+
+  Widget _sortPill(String label, _CustomerSort value) {
+    return AppChoiceChip(
+      selected: _sort == value,
+      onSelected: (_) => setState(() => _sort = value),
+      label: Text(label.tr),
+      showCheckmark: false,
     );
   }
 }
@@ -698,16 +694,19 @@ class _SummaryBalancePill extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
+      label: '$label (${Fmt.number(count)})',
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        key: ValueKey('customer_summary_$label'),
+        borderRadius: BorderRadius.circular(Radii.field),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: selected
                 ? color.withValues(alpha: 0.13)
                 : color.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(Radii.field),
             border: Border.all(
               color: selected
                   ? color.withValues(alpha: 0.45)
@@ -715,34 +714,48 @@ class _SummaryBalancePill extends StatelessWidget {
               width: selected ? 1.2 : 1.0,
             ),
           ),
-          child: Row(
+          // Two lines: label + count, then the compact amount in
+          // full («۱۲·۷ میلیون»). One line truncated the count to
+          // «(۲۵...)» on the phone.
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '$label (${Fmt.number(count)})',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    fontWeight: FontWeight.w600,
-                    color: onSurface.withValues(alpha: 0.78),
+              Row(
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '$label (${Fmt.number(count)})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        fontWeight: FontWeight.w600,
+                        color: onSurface.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 4),
-              Flexible(
+              const SizedBox(height: 2),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 13),
                 child: Text(
-                  Money.text(amount, withSymbol: false),
+                  Fmt.compactMoney(amount, symbol: ''),
+                  key: ValueKey('customer_summary_amount_$label'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: FontSizes.caption,
+                    fontSize: FontSizes.body,
                     fontWeight: FontWeight.w800,
                     color: color,
                   ),

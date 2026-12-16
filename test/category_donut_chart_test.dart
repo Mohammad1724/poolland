@@ -848,6 +848,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('kind switch animates row, centre and slices', (tester) async {
+      Motion.motionEnabled = true;
+      addTearDown(() => Motion.motionEnabled = false);
+      await tester.pumpWidget(
+        wrap(
+          const CategoryDonutChart(
+            expenseData: {'Home': 398, 'Loan': 355, 'Food': 100},
+            incomeData: {'Salary': 400},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
+      await tester.pump(const Duration(milliseconds: 60));
+      // Mid-transition: row is fading/sliding, not swapped instantly.
+      final transition = tester.widget<Opacity>(
+        find.byKey(const ValueKey('donut_kind_transition')),
+      );
+      expect(transition.opacity, lessThan(1));
+      expect(transition.opacity, greaterThan(0.25));
+      final transform = tester.widget<Transform>(
+        find.descendant(
+          of: find.byKey(const ValueKey('donut_kind_transition')),
+          matching: find.byType(Transform),
+        ),
+      );
+      expect(transform.transform.getTranslation().x, isNot(0));
+      await tester.pump(const Duration(milliseconds: 400));
+      final settled = tester.widget<Opacity>(
+        find.byKey(const ValueKey('donut_kind_transition')),
+      );
+      expect(settled.opacity, closeTo(1, 0.001));
+      expect(find.text('Total incomes'), findsOneWidget);
+      expect(centerAmount(tester), '400');
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('single category: compact, no ring emphasis, Persian 100%',
         (tester) async {
       AppLocalization.languageCode = 'fa';
