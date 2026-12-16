@@ -763,6 +763,88 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('card swipe switches expenses/incomes, taps still work',
+        (tester) async {
+      // RTL like the phone: expenses toggle sits right, incomes left,
+      // so swiping left on the card lands on incomes.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: const CategoryDonutChart(
+                  expenseData: {'Home': 398, 'Loan': 355},
+                  incomeData: {'Salary': 400, 'Sales': 100},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Total expenses'), findsOneWidget);
+
+      double glowHue() {
+        final panel = tester.widget<AnimatedContainer>(
+          find.byKey(const ValueKey('donut_glow_panel')),
+        );
+        final decoration = panel.decoration! as BoxDecoration;
+        return HSLColor.fromColor(decoration.border!.top.color).hue;
+      }
+
+      // A short, slow drag is not a swipe: kind stays expenses.
+      await tester.timedDrag(
+        find.byKey(const ValueKey('donut_legend_0')),
+        const Offset(-12, 0),
+        const Duration(seconds: 1),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Total expenses'), findsOneWidget);
+
+      // Deliberate swipe left starting on a legend row: incomes,
+      // green glow, and the legend tap does not also fire.
+      await tester.timedDrag(
+        find.byKey(const ValueKey('donut_legend_0')),
+        const Offset(-90, 0),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Total incomes'), findsOneWidget);
+      expect(glowHue(), inInclusiveRange(100, 180));
+      expect(centerAmount(tester), '500');
+
+      // Swipe right returns to expenses with the red glow.
+      await tester.timedDrag(
+        find.byKey(const ValueKey('donut_glow_panel')),
+        const Offset(90, 0),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Total expenses'), findsOneWidget);
+      expect(glowHue(), greaterThan(320));
+
+      // Swiping further right at the expenses end is a no-op.
+      await tester.timedDrag(
+        find.byKey(const ValueKey('donut_glow_panel')),
+        const Offset(90, 0),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Total expenses'), findsOneWidget);
+
+      // Legend tap still selects (amount only in the centre), and
+      // the toggle buttons still switch kind.
+      await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
+      await tester.pump();
+      expect(centerAmount(tester), '355');
+      await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Total incomes'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('single category: compact, no ring emphasis, Persian 100%',
         (tester) async {
       AppLocalization.languageCode = 'fa';

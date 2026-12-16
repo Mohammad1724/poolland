@@ -135,7 +135,10 @@ enum _DonutKind { expenses, incomes }
 /// percent already sit in the highlighted legend row, so repeating
 /// them inside the circle would be redundant. Tapping the aggregated
 /// «Other» slice instead opens a sheet listing the categories folded
-/// into it, largest first, with amounts and percents.
+/// into it, largest first, with amounts and percents. Swiping
+/// horizontally on the card also switches expenses/incomes (the
+/// toggle buttons remain); the page-level swipe keeps switching
+/// personal/business and the bottom tabs stay tap-only.
 class CategoryDonutChart extends StatefulWidget {
   const CategoryDonutChart({
     super.key,
@@ -172,6 +175,12 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   /// Reverts a tapped category back to the total after three seconds,
   /// per Mohammadreza's request; cancelled on toggle/dispose/re-tap.
   Timer? _selectionTimer;
+
+  /// Accumulated horizontal travel of a swipe that started on the
+  /// chart card itself (hybrid gesture model: page swipe switches
+  /// personal/business, card swipe switches expenses/incomes, bottom
+  /// tabs stay tap-only). Reset on every drag start/end/cancel.
+  double _kindDragDx = 0;
   late final AnimationController _sweep;
   bool _sweepStarted = false;
 
@@ -233,6 +242,34 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     }
   }
 
+  /// Card swipe: only a deliberate horizontal drag switches kind —
+  /// at least 28dp of travel, or a fast fling — so taps on slices,
+  /// legend rows and the toggle, and vertical page scrolling, are
+  /// never hijacked. Direction follows the toggle order: in RTL
+  /// expenses sit right and incomes left, so swiping left lands on
+  /// incomes and swiping right returns to expenses; LTR mirrors it.
+  /// At the already-selected end _setKind is a no-op (no haptic).
+  void _onKindDragStart(DragStartDetails details) => _kindDragDx = 0;
+
+  void _onKindDragUpdate(DragUpdateDetails details) =>
+      _kindDragDx += details.delta.dx;
+
+  void _onKindDragEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    final direction = _kindDragDx.abs() >= 28
+        ? _kindDragDx.sign
+        : velocity.abs() >= 350
+        ? velocity.sign
+        : 0.0;
+    _kindDragDx = 0;
+    if (direction == 0) return;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final toIncomes = isRtl ? direction < 0 : direction > 0;
+    _setKind(toIncomes ? _DonutKind.incomes : _DonutKind.expenses);
+  }
+
+  void _onKindDragCancel() => _kindDragDx = 0;
+
   void _clearSelection() {
     _selectionTimer?.cancel();
     _selectionTimer = null;
@@ -278,7 +315,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   }
 
   void _onDonutTap(
-    TapDownDetails details,
+    TapUpDetails details,
     CategoryDonutData data,
     double boxSize,
   ) {
@@ -335,72 +372,84 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     final semantic = SemanticColors.of(context);
     final kindColor = isExpenses ? semantic.expense : semantic.revenue;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return AnimatedContainer(
-      key: const ValueKey('donut_glow_panel'),
-      duration: Motion.on(context) ? Motion.quick : Duration.zero,
-      curve: Curves.easeOutCubic,
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-      decoration: BoxDecoration(
-        // Barely-there fill: the border + shadow carry the glow.
-        // A stronger fill turned the whole panel solid green/red
-        // in dark theme and fought the legend text.
-        color: kindColor.withValues(alpha: dark ? 0.06 : 0.04),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: kindColor.withValues(alpha: dark ? 0.55 : 0.45),
-          width: 1.2,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: kindColor.withValues(alpha: dark ? 0.26 : 0.20),
-            blurRadius: 22,
-            spreadRadius: -2,
-            offset: const Offset(0, 6),
+    // The card's own horizontal-drag recognizer is innermost in the
+    // gesture arena, so a swipe starting on the chart switches
+    // expenses/incomes instead of the dashboard's personal/business
+    // page swipe; vertical drags still belong to page scrolling.
+    return GestureDetector(
+      key: const ValueKey('donut_kind_swipe'),
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: _onKindDragStart,
+      onHorizontalDragUpdate: _onKindDragUpdate,
+      onHorizontalDragEnd: _onKindDragEnd,
+      onHorizontalDragCancel: _onKindDragCancel,
+      child: AnimatedContainer(
+        key: const ValueKey('donut_glow_panel'),
+        duration: Motion.on(context) ? Motion.quick : Duration.zero,
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+        decoration: BoxDecoration(
+          // Barely-there fill: the border + shadow carry the glow.
+          // A stronger fill turned the whole panel solid green/red
+          // in dark theme and fought the legend text.
+          color: kindColor.withValues(alpha: dark ? 0.06 : 0.04),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: kindColor.withValues(alpha: dark ? 0.55 : 0.45),
+            width: 1.2,
           ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _toggle(context),
-          const SizedBox(height: 4),
-          Semantics(
-            container: true,
-            label: summary,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Full approved size when there is room; shrink the
-                // donut (never below 112dp box) on narrow phones so
-                // donut + legend fit without overflow at large text.
-                // With only one or two categories the full-size ring
-                // left the card mostly empty, so it steps down.
-                final countBox = data.slices.length <= 1
-                    ? 108.0
-                    : data.slices.length == 2
-                    ? 120.0
-                    : _maxBoxSize;
-                final boxSize = constraints.maxWidth >= 320
-                    ? countBox
-                    : (constraints.maxWidth * 0.40).clamp(100.0, countBox);
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    _donut(
-                      context,
-                      data,
-                      selected,
-                      centerLabel,
-                      centerAmount,
-                      boxSize,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(child: _legend(context, data, selected)),
-                  ],
-                );
-              },
+          boxShadow: [
+            BoxShadow(
+              color: kindColor.withValues(alpha: dark ? 0.26 : 0.20),
+              blurRadius: 22,
+              spreadRadius: -2,
+              offset: const Offset(0, 6),
             ),
-          ),
-        ],
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _toggle(context),
+            const SizedBox(height: 4),
+            Semantics(
+              container: true,
+              label: summary,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Full approved size when there is room; shrink the
+                  // donut (never below 112dp box) on narrow phones so
+                  // donut + legend fit without overflow at large text.
+                  // With only one or two categories the full-size ring
+                  // left the card mostly empty, so it steps down.
+                  final countBox = data.slices.length <= 1
+                      ? 108.0
+                      : data.slices.length == 2
+                      ? 120.0
+                      : _maxBoxSize;
+                  final boxSize = constraints.maxWidth >= 320
+                      ? countBox
+                      : (constraints.maxWidth * 0.40).clamp(100.0, countBox);
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _donut(
+                        context,
+                        data,
+                        selected,
+                        centerLabel,
+                        centerAmount,
+                        boxSize,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(child: _legend(context, data, selected)),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -510,7 +559,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
             child: GestureDetector(
               key: const ValueKey('category_donut'),
               behavior: HitTestBehavior.opaque,
-              onTapDown: (details) => _onDonutTap(details, data, boxSize),
+              onTapUp: (details) => _onDonutTap(details, data, boxSize),
               child: AnimatedBuilder(
                 animation: _sweep,
                 builder: (context, _) => TweenAnimationBuilder<double>(
