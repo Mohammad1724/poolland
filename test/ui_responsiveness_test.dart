@@ -8,6 +8,7 @@ import 'package:poolland/core/localization.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/customers_page.dart';
+import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
 import 'package:poolland/ui/subscriptions_page.dart';
