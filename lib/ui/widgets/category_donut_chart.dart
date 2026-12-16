@@ -243,7 +243,8 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   }
 
   /// Card swipe: only a deliberate horizontal drag switches kind —
-  /// at least 28dp of travel, or a fast fling — so taps on slices,
+  /// at least 28dp of travel, or a fast fling with real travel — so
+  /// taps on slices,
   /// legend rows and the toggle, and vertical page scrolling, are
   /// never hijacked. Direction follows the toggle order: in RTL
   /// expenses sit right and incomes left, so swiping left lands on
@@ -258,7 +259,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     final velocity = details.primaryVelocity ?? 0;
     final direction = _kindDragDx.abs() >= 28
         ? _kindDragDx.sign
-        : velocity.abs() >= 350
+        : _kindDragDx.abs() >= 16 && velocity.abs() >= 350
         ? velocity.sign
         : 0.0;
     _kindDragDx = 0;
