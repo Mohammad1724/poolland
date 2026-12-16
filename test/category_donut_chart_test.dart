@@ -70,7 +70,11 @@ void main() {
       ),
     );
 
-    testWidgets('no pill by default; tap shows details for 3 seconds',
+    String centerAmount(WidgetTester tester) => tester
+        .widget<Text>(find.byKey(const ValueKey('donut_center_amount')))
+        .data!;
+
+    testWidgets('no pill by default; tap shows amount only for 3 seconds',
         (tester) async {
       await tester.pumpWidget(
         wrap(
@@ -91,43 +95,40 @@ void main() {
       expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.byKey(const ValueKey('donut_legend_3')), findsOneWidget);
 
-      // Tapping a legend row shows name + amount + percent in centre.
+      // Tapping a legend row shows ONLY the amount in the centre:
+      // name and percent already sit in the legend, so they are not
+      // repeated inside the circle (name appears once, in legend).
       await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
       await tester.pump();
       expect(find.text('Total expenses'), findsNothing);
-      expect(find.text('Loan'), findsWidgets);
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('donut_center_amount')))
-            .data,
-        '355',
-      );
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('donut_center_percent')))
-            .data,
-        contains('35.5%'),
-      );
+      expect(find.text('Loan'), findsOneWidget);
+      expect(centerAmount(tester), '355');
+      expect(find.byKey(const ValueKey('donut_center_label')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_dot')), findsNothing);
+      // Accessibility still announces category, amount and percent.
+      expect(find.bySemanticsLabel(RegExp(r'Loan: 355')), findsOneWidget);
 
       // Still there just before three seconds, gone at three seconds.
       await tester.pump(const Duration(milliseconds: 2999));
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
+      expect(centerAmount(tester), '355');
+      expect(find.byKey(const ValueKey('donut_center_label')), findsNothing);
       await tester.pump(const Duration(milliseconds: 1));
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.text('Total expenses'), findsOneWidget);
+      expect(find.byKey(const ValueKey('donut_center_label')), findsOneWidget);
 
-      // Tapping a donut segment itself also shows its details.
+      // Tapping a donut segment itself also shows its amount only.
       final centre = tester.getCenter(
         find.byKey(const ValueKey('category_donut')),
       );
       await tester.tapAt(centre + const Offset(45, -45));
       await tester.pump();
-      expect(find.text('Home'), findsWidgets);
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
+      expect(find.text('Home'), findsOneWidget);
+      expect(centerAmount(tester), '398');
+      expect(find.byKey(const ValueKey('donut_center_label')), findsNothing);
       // Same segment again dismisses immediately, timer cancelled.
       await tester.tapAt(centre + const Offset(45, -45));
       await tester.pump();
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.text('Total expenses'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('Total expenses'), findsOneWidget);
@@ -146,16 +147,17 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
       await tester.pump(const Duration(seconds: 2));
-      expect(find.text('Loan'), findsWidgets);
+      expect(find.text('Loan'), findsOneWidget);
+      expect(centerAmount(tester), '355');
       await tester.tap(find.byKey(const ValueKey('donut_legend_2')));
       await tester.pump(const Duration(seconds: 2));
       // Four seconds after the first tap, two after the second: the
-      // second category is still showing. Legend order is Home, Loan,
-      // Food, Other (Transport is aggregated into Other).
-      expect(find.text('Food'), findsWidgets);
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
+      // second category's amount is still showing. Legend order is
+      // Home, Loan, Food, Other (Transport aggregated into Other).
+      expect(find.text('Food'), findsOneWidget);
+      expect(centerAmount(tester), '160');
+      expect(find.byKey(const ValueKey('donut_center_label')), findsNothing);
       await tester.pump(const Duration(seconds: 1));
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
       expect(find.text('Total expenses'), findsOneWidget);
     });
 
@@ -171,11 +173,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
       await tester.pump(const Duration(seconds: 1));
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsOneWidget);
+      expect(centerAmount(tester), '355');
+      expect(find.byKey(const ValueKey('donut_center_label')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Total incomes'), findsOneWidget);
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_label')), findsOneWidget);
       expect(find.text('Salary'), findsOneWidget);
       // No lingering timer fires later or stays pending.
       await tester.pump(const Duration(seconds: 3));
@@ -298,21 +301,22 @@ void main() {
       // Ring: slice 1 emphasised (raised/thickened, others dimmed).
       expect(painter().selectedIndex, 1);
       expect(painter().selectionEmphasis, 1);
-      // Centre: dot + bold name/percent in a readable slice colour.
-      expect(find.byKey(const ValueKey('donut_center_dot')), findsOneWidget);
-      final label = tester.widget<Text>(
-        find.byKey(const ValueKey('donut_center_label')),
+      // Centre: amount only — no name/percent/dot repeated inside;
+      // the amount is larger and in a readable slice colour.
+      expect(find.byKey(const ValueKey('donut_center_dot')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_label')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+      expect(find.text('Loan'), findsOneWidget);
+      final amount = tester.widget<Text>(
+        find.byKey(const ValueKey('donut_center_amount')),
       );
-      expect(label.data, 'Loan');
-      expect(label.style!.fontWeight, FontWeight.w900);
+      expect(amount.data, '355');
+      expect(amount.style!.fontSize, FontSizes.display);
+      expect(amount.style!.fontWeight, FontWeight.w900);
       expect(
-        HSLColor.fromColor(label.style!.color!).lightness,
+        HSLColor.fromColor(amount.style!.color!).lightness,
         lessThanOrEqualTo(0.37),
       );
-      final percent = tester.widget<Text>(
-        find.byKey(const ValueKey('donut_center_percent')),
-      );
-      expect(percent.style!.color, label.style!.color);
       // Legend: selected row bordered/tinted/bold, others dimmed.
       final surface = tester.widget<AnimatedContainer>(
         find.byKey(const ValueKey('donut_legend_surface_1')),
@@ -341,6 +345,7 @@ void main() {
       expect(painter().selectedIndex, isNull);
       expect(painter().selectionEmphasis, 0);
       expect(find.byKey(const ValueKey('donut_center_dot')), findsNothing);
+      expect(find.text('Total expenses'), findsOneWidget);
       final restored = tester.widget<AnimatedOpacity>(
         find.ancestor(
           of: find.byKey(const ValueKey('donut_legend_surface_0')),
@@ -351,7 +356,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('long selected label wraps inside the hole, dark readable',
+    testWidgets('selected amount only fits the hole, dark readable',
         (tester) async {
       AppLocalization.languageCode = 'fa';
       Fmt.persianDigits = true;
@@ -393,29 +398,33 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('donut_legend_2')));
       await tester.pump();
 
-      final labelFinder = find.byKey(const ValueKey('donut_center_label'));
-      final label = tester.widget<Text>(labelFinder);
-      expect(label.data, 'حمل‌ونقل و سوخت');
-      expect(label.maxLines, 2);
-      expect(label.softWrap, isTrue);
-      // Label stays within the centre column, which itself is inside
+      // Long name stays only in the legend; centre is amount + unit.
+      expect(find.text('حمل‌ونقل و سوخت'), findsOneWidget);
+      expect(find.byKey(const ValueKey('donut_center_label')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+      expect(find.byKey(const ValueKey('donut_center_dot')), findsNothing);
+      final amountFinder = find.byKey(const ValueKey('donut_center_amount'));
+      final amount = tester.widget<Text>(amountFinder);
+      expect(amount.data, '۵·۳');
+      expect(find.text('میلیون'), findsOneWidget);
+      // Amount stays within the centre column, which itself is inside
       // the donut hole: it cannot run under the slices.
       final centreWidth = tester
           .getSize(find.byKey(const ValueKey('donut_center')))
           .width;
       expect(centreWidth, lessThanOrEqualTo(70));
       expect(
-        tester.getSize(labelFinder).width,
+        tester.getSize(amountFinder).width,
         lessThanOrEqualTo(centreWidth),
       );
-      // Dark theme: centre name lightened enough to read.
+      // Dark theme: centre amount lightened enough to read.
       expect(
-        HSLColor.fromColor(label.style!.color!).lightness,
+        HSLColor.fromColor(amount.style!.color!).lightness,
         greaterThanOrEqualTo(0.69),
       );
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 3));
-      expect(find.byKey(const ValueKey('donut_center_percent')), findsNothing);
+      expect(find.text('مجموع هزینه‌ها'), findsOneWidget);
     });
 
     testWidgets('empty state keeps the toggle working', (tester) async {

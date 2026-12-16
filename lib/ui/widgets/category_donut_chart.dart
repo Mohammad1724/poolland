@@ -98,7 +98,9 @@ enum _DonutKind { expenses, incomes }
 /// a subtle per-slice gradient. Expenses/incomes toggle on top, legend
 /// beside the donut. No percent pill sits on the chart: the centre
 /// shows the total, and tapping a slice (or legend row) briefly shows
-/// that category's name, amount and percent for three seconds.
+/// only that category's amount for three seconds — its name and
+/// percent already sit in the highlighted legend row, so repeating
+/// them inside the circle would be redundant.
 class CategoryDonutChart extends StatefulWidget {
   const CategoryDonutChart({
     super.key,
@@ -253,9 +255,11 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
             ? _selected
             : null;
     final isExpenses = _kind == _DonutKind.expenses;
-    final centerLabel = selected != null
-        ? data.slices[selected].label.tr
-        : (isExpenses ? 'Total expenses' : 'Total incomes').tr;
+    // The centre label is only the total's label: while a category is
+    // tapped the centre shows just its amount (name/percent live in
+    // the highlighted legend row). The semantics summary still names
+    // the category, amount and percent for screen readers.
+    final centerLabel = (isExpenses ? 'Total expenses' : 'Total incomes').tr;
     final centerAmount = selected != null
         ? data.slices[selected].amount
         : data.total;
@@ -263,7 +267,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         ? 'No transactions this month'.tr
         : selected != null
         ? 'Category donut. {label}: {amount}, {percent}.'.trArgs({
-            'label': centerLabel,
+            'label': data.slices[selected].label.tr,
             'amount': Fmt.compactMoney(centerAmount, symbol: ''),
             'percent': Fmt.percent(data.slices[selected].share),
           })
@@ -432,6 +436,9 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // Default centre carries the total's label; a tapped
+                  // category shows only its amount below — no name,
+                  // percent or dot repeated inside the circle.
                   if (selected == null)
                     FittedBox(
                       fit: BoxFit.scaleDown,
@@ -447,43 +454,6 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                           color: scheme.onSurface.withValues(alpha: 0.6),
                         ),
                       ),
-                    )
-                  else
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          key: const ValueKey('donut_center_dot'),
-                          width: 8,
-                          height: 8,
-                          margin: const EdgeInsets.only(top: 3),
-                          decoration: BoxDecoration(
-                            color: data.slices[selected].color,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            centerLabel,
-                            key: const ValueKey('donut_center_label'),
-                            // Long names wrap inside the hole
-                            // («حمل‌ونقل و سوخت» on two lines)
-                            // instead of running under the slices.
-                            maxLines: 2,
-                            softWrap: true,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              height: 1.15,
-                              fontWeight: FontWeight.w900,
-                              color: selectedColor,
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                   FittedBox(
                     fit: BoxFit.scaleDown,
@@ -499,10 +469,15 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                         softWrap: false,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: FontSizes.headline,
+                          // Slightly larger and in the slice's readable
+                          // colour while tapped, tying the amount to
+                          // the popped segment and legend row.
+                          fontSize: selected == null
+                              ? FontSizes.headline
+                              : FontSizes.display,
                           height: 1.15,
                           fontWeight: FontWeight.w900,
-                          color: scheme.onSurface,
+                          color: selectedColor ?? scheme.onSurface,
                         ),
                       ),
                     ),
@@ -519,29 +494,6 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                           fontSize: FontSizes.caption,
                           height: 1.2,
                           color: scheme.onSurface.withValues(alpha: 0.65),
-                        ),
-                      ),
-                    ),
-                  // Percent appears only while a category is tapped
-                  // (three seconds); never as a pill on the chart.
-                  if (selected != null)
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Text(
-                          Fmt.percent(data.slices[selected].share),
-                          key: const ValueKey('donut_center_percent'),
-                          textDirection: TextDirection.ltr,
-                          maxLines: 1,
-                          softWrap: false,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: FontSizes.body,
-                            height: 1.2,
-                            fontWeight: FontWeight.w900,
-                            color: selectedColor,
-                          ),
                         ),
                       ),
                     ),
