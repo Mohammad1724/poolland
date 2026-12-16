@@ -31,9 +31,10 @@ class Insets {
 ///
 /// Every `fontSize` in `lib/ui` names one of these. The single documented
 /// exceptions are [chartAxis] (axis tick labels inside a chart plot
-/// area, where 12 would collide between neighbouring ticks) and
-/// [legendNameMin] (the floor a donut legend name auto-shrinks to so
-/// a long category name shows in full instead of ellipsizing).
+/// area, where 12 would collide between neighbouring ticks) and the
+/// donut legend name range [legendNameMax]..[legendNameMin] (legend
+/// names sit smaller than body text and auto-shrink within that range
+/// so a long category name shows in full instead of ellipsizing).
 class FontSizes {
   FontSizes._();
 
@@ -59,7 +60,12 @@ class FontSizes {
   static const double chartAxis = 10;
 
   /// EXCEPTION, donut legend names only — see the class doc.
-  static const double legendNameMin = 11;
+  /// The cap a legend name starts at before auto-shrinking.
+  static const double legendNameMax = 12.5;
+
+  /// EXCEPTION, donut legend names only — see the class doc.
+  /// The floor a legend name auto-shrinks to.
+  static const double legendNameMin = 10.5;
 }
 
 /// Corner radii for cards, sheets, and fields.

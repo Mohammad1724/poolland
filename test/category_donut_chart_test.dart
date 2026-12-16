@@ -289,41 +289,57 @@ void main() {
       expect(find.textContaining('٪'), findsWidgets);
       expect(find.textContaining('%'), findsNothing);
       expect(Fmt.percent(0.398), contains('۳۹·۸٪'));
-      // Legend rows are single-line and equal height, and percents
-      // line up in their fixed column. Long names auto-shrink to
-      // fit in full instead of ellipsizing half the text away.
+      // Legend rows are single-line and equal height; percent chips
+      // pin to the far-left edge in one aligned column, and each
+      // share bar's fill is the slice's honest fraction of the
+      // total. Long names auto-shrink (smaller cap now) to fit in
+      // full instead of ellipsizing half the text away.
       final legendName = tester.widget<Text>(
         find.text('اینترنت و ابزارهای آنلاین'),
       );
       expect(legendName.maxLines, 1);
       expect(legendName.softWrap, isFalse);
-      expect(legendName.style!.fontSize, greaterThanOrEqualTo(11));
-      expect(legendName.style!.fontSize, lessThanOrEqualTo(14));
-      final rowHeights = [
+      expect(legendName.style!.fontSize, greaterThanOrEqualTo(10.5));
+      expect(legendName.style!.fontSize, lessThanOrEqualTo(12.5));
+      final rowRects = [
         for (var i = 0; i < 4; i++)
-          tester
-              .getSize(find.byKey(ValueKey('donut_legend_surface_$i')))
-              .height,
+          tester.getRect(find.byKey(ValueKey('donut_legend_surface_$i'))),
       ];
-      expect(rowHeights, everyElement(40));
-      final percentRects = [
-        for (var i = 0; i < 4; i++)
-          tester.getRect(find.byKey(ValueKey('donut_legend_percent_$i'))),
-      ];
-      for (final rect in percentRects) {
-        expect(rect.width, 50);
-        expect(rect.left, closeTo(percentRects.first.left, 0.5));
-        expect(rect.right, closeTo(percentRects.first.right, 0.5));
+      for (final row in rowRects) {
+        expect(row.height, closeTo(44, 0.01));
       }
-      // Name and percent share one baseline row: their vertical
-      // centres match within the row.
-      final nameRect = tester.getRect(
-        find.byKey(const ValueKey('donut_legend_name_0')),
-      );
-      expect(
-        nameRect.center.dy,
-        closeTo(percentRects.first.center.dy, 2),
-      );
+      final chipRects = [
+        for (var i = 0; i < 4; i++)
+          tester.getRect(
+            find.byKey(ValueKey('donut_legend_percent_chip_$i')),
+          ),
+      ];
+      for (var i = 0; i < 4; i++) {
+        // Chip hugs the row's left edge (only the 4dp row padding
+        // plus border) and chips align down the column.
+        expect(chipRects[i].left, closeTo(rowRects[i].left + 5.5, 1));
+        expect(chipRects[i].left, closeTo(chipRects.first.left, 0.5));
+        expect(chipRects[i].right, closeTo(chipRects.first.right, 0.5));
+        expect(chipRects[i].center.dy, closeTo(rowRects[i].center.dy, 1));
+      }
+      // Share bars: fill width / track width = slice share.
+      const total = 24310000 + 21710000 + 5320000 + 9780000;
+      const expectedShares = [
+        24310000 / total,
+        21710000 / total,
+        9780000 / total,
+        5320000 / total,
+      ];
+      for (var i = 0; i < 4; i++) {
+        final track = tester.getRect(
+          find.byKey(ValueKey('donut_legend_share_track_$i')),
+        );
+        final fill = tester.getRect(
+          find.byKey(ValueKey('donut_legend_share_fill_$i')),
+        );
+        expect(fill.width / track.width, closeTo(expectedShares[i], 0.02));
+        expect(fill.height, closeTo(3, 0.01));
+      }
       expect(tester.takeException(), isNull);
     });
 
@@ -880,8 +896,8 @@ void main() {
         expect(find.text(name), findsOneWidget, reason: name);
         final text = tester.widget<Text>(find.text(name));
         expect(text.overflow, TextOverflow.visible, reason: name);
-        expect(text.style!.fontSize, greaterThanOrEqualTo(11), reason: name);
-        expect(text.style!.fontSize, lessThanOrEqualTo(14), reason: name);
+        expect(text.style!.fontSize, greaterThanOrEqualTo(10.5), reason: name);
+        expect(text.style!.fontSize, lessThanOrEqualTo(12.5), reason: name);
       }
       for (var i = 0; i < 2; i++) {
         final row = tester.getRect(
@@ -890,7 +906,7 @@ void main() {
         final nameRect = tester.getRect(
           find.byKey(ValueKey('donut_legend_name_$i')),
         );
-        expect(row.height, closeTo(40, 0.01));
+        expect(row.height, closeTo(44, 0.01));
         expect(nameRect.left, greaterThanOrEqualTo(row.left - 0.5));
         expect(nameRect.right, lessThanOrEqualTo(row.right + 0.5));
       }

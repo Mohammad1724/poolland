@@ -698,10 +698,11 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                 child: AnimatedContainer(
                   key: ValueKey('donut_legend_surface_$i'),
                   duration: Motion.on(context) ? Motion.quick : Duration.zero,
-                  // Every row the same height, name and percent on
-                  // one baseline: two-line names made the legend
-                  // look messy and uneven on the phone.
-                  height: 40,
+                  // Every row the same height: one-line name, a thin
+                  // share bar under it, percent chip pinned to the
+                  // far edge. Two-line names made the legend look
+                  // messy and uneven on the phone.
+                  height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(
                     color: selected == i
@@ -731,25 +732,48 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                       ),
                       const SizedBox(width: 5),
                       Expanded(
-                        child: _legendName(
-                          context,
-                          data.slices[i].label.tr,
-                          index: i,
-                          selected: selected == i,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _legendName(
+                              context,
+                              data.slices[i].label.tr,
+                              index: i,
+                              selected: selected == i,
+                            ),
+                            const SizedBox(height: 4),
+                            _shareBar(context, data.slices[i], index: i),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      // Fixed percent column: percents line up down
-                      // the legend and never glue to the name.
-                      SizedBox(
-                        width: 50,
+                      const SizedBox(width: 6),
+                      // Percent chip pinned to the far edge of the
+                      // legend (left in RTL): a soft tint of the
+                      // slice colour with readable coloured text,
+                      // aligned in one column down the legend.
+                      Container(
+                        key: ValueKey('donut_legend_percent_chip_$i'),
+                        width: 56,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: data.slices[i].color.withValues(
+                            alpha: scheme.brightness == Brightness.dark
+                                ? 0.22
+                                : 0.16,
+                          ),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: Text(
                             Fmt.percent(data.slices[i].share),
                             key: ValueKey('donut_legend_percent_$i'),
                             textDirection: TextDirection.ltr,
-                            textAlign: TextAlign.end,
+                            textAlign: TextAlign.center,
                             maxLines: 1,
                             softWrap: false,
                             style: TextStyle(
@@ -759,12 +783,10 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                                 FontFeature.tabularFigures(),
                               ],
                               fontWeight: FontWeight.w900,
-                              color: selected == i
-                                  ? _readableSliceColor(
-                                      data.slices[i].color,
-                                      scheme.brightness,
-                                    )
-                                  : scheme.onSurface,
+                              color: _readableSliceColor(
+                                data.slices[i].color,
+                                scheme.brightness,
+                              ),
                             ),
                           ),
                         ),
@@ -779,13 +801,57 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     );
   }
 
+  /// Thin share bar under the legend name: a faint track with a
+  /// rounded fill in the slice colour whose width is the slice's
+  /// honest share of the total, so relative size reads at a glance
+  /// without doing percent maths. Animates when the share changes
+  /// (toggle/data); instant under reduced motion and in tests.
+  /// Dimming with the rest of the row comes from the row's
+  /// [AnimatedOpacity] while another category is selected.
+  Widget _shareBar(
+    BuildContext context,
+    CategoryDonutSlice slice, {
+    required int index,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Container(
+          key: ValueKey('donut_legend_share_track_$index'),
+          height: 3,
+          decoration: BoxDecoration(
+            color: scheme.onSurface.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: slice.share.clamp(0.0, 1.0)),
+              duration: Motion.on(context) ? Motion.quick : Duration.zero,
+              curve: Curves.easeOutCubic,
+              builder: (context, fraction, _) => Container(
+                key: ValueKey('donut_legend_share_fill_$index'),
+                width: constraints.maxWidth * fraction,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: slice.color,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   /// Legend name on one line, shown IN FULL: the font auto-shrinks
-  /// from body size down to [FontSizes.legendNameMin] to fit the
-  /// available width (long names like «اینترنت و ابزارهای کاری» were
-  /// ellipsizing to «اینترنت و ابزا...» — half the text invisible).
-  /// Ellipsis is only the last resort below that floor. Measured
-  /// with a [TextPainter] so the chosen size is exact, and every row
-  /// keeps the same 40dp height/baseline whatever size it lands on.
+  /// from [FontSizes.legendNameMax] down to [FontSizes.legendNameMin]
+  /// to fit the available width (long names like «اینترنت و ابزارهای
+  /// کاری» were ellipsizing to «اینترنت و ابزا...» — half the text
+  /// invisible). Ellipsis is only the last resort below that floor.
+  /// Measured with a [TextPainter] so the chosen size is exact, and
+  /// every row keeps the same 44dp height whatever size it lands on.
   Widget _legendName(
     BuildContext context,
     String label, {
@@ -820,13 +886,13 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
           return width;
         }
 
-        var size = FontSizes.body;
+        var size = FontSizes.legendNameMax;
         final fullWidth = measure(size);
         if (fullWidth > constraints.maxWidth && fullWidth > 0) {
           // Scale down proportionally, floored at the legend minimum.
           size = (size * constraints.maxWidth / fullWidth).clamp(
             FontSizes.legendNameMin,
-            FontSizes.body,
+            FontSizes.legendNameMax,
           );
         }
         final fits = measure(size) <= constraints.maxWidth + 0.5;
