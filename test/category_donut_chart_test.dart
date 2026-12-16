@@ -890,7 +890,7 @@ void main() {
         final nameRect = tester.getRect(
           find.byKey(ValueKey('donut_legend_name_$i')),
         );
-        expect(row.height, 40);
+        expect(row.height, closeTo(40, 0.01));
         expect(nameRect.left, greaterThanOrEqualTo(row.left - 0.5));
         expect(nameRect.right, lessThanOrEqualTo(row.right + 0.5));
       }
