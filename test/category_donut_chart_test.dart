@@ -801,7 +801,10 @@ void main() {
         const Duration(seconds: 1),
       );
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('Total expenses'), findsOneWidget);
+      // Still expenses (red glow); the centre label may be replaced
+      // by a tapped category amount, so assert on the glow instead.
+      expect(glowHue(), greaterThan(320));
+      expect(find.text('Total incomes'), findsNothing);
 
       // Deliberate swipe left starting on a legend row: incomes,
       // green glow, and the legend tap does not also fire.
