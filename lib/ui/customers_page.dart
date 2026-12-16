@@ -540,7 +540,9 @@ class _CustomersPageState extends State<CustomersPage> {
                                             // ellipsizing: the expiry date
                                             // was cut to «تا ۱۴۰...» on
                                             // the phone.
-                                            FittedBox(
+                                            SizedBox(
+                                              width: double.infinity,
+                                              child: FittedBox(
                                               fit: BoxFit.scaleDown,
                                               alignment: AlignmentDirectional
                                                   .centerStart,
@@ -568,6 +570,7 @@ class _CustomersPageState extends State<CustomersPage> {
                                                   ),
                                                 ),
                                               ),
+                                              ),
                                             ),
                                         ],
                                       ),
@@ -587,6 +590,8 @@ class _CustomersPageState extends State<CustomersPage> {
                                         balance.abs() < 1
                                             ? Text(
                                                 'Settled'.tr,
+                                                maxLines: 1,
+                                                softWrap: false,
                                                 style: TextStyle(
                                                   fontSize: FontSizes.body,
                                                   fontWeight: FontWeight.w700,
@@ -719,7 +724,11 @@ class _SummaryBalancePill extends StatelessWidget {
       fontWeight: FontWeight.w800,
       color: color,
     );
-    return Row(
+    // FittedBox: at narrow width / large text the number+unit row
+    // is wider than half the screen and overflowed the pill.
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -739,6 +748,7 @@ class _SummaryBalancePill extends StatelessWidget {
           Text(unit, maxLines: 1, softWrap: false, style: style),
         ],
       ],
+      ),
     );
   }
 
@@ -779,7 +789,6 @@ class _SummaryBalancePill extends StatelessWidget {
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
                     width: 7,
