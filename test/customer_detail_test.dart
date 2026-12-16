@@ -65,6 +65,11 @@ void main() {
     tester,
   ) async {
     final customer = richCustomer();
+    // Tall surface: the page is a lazy ListView and the summary card
+    // sits below the fold at the default 800x600 test size.
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(wrap(CustomerDetailPage(customer: customer)));
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -101,19 +106,22 @@ void main() {
     await tester.pumpWidget(wrap(CustomerDetailPage(customer: customer)));
     await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.byTooltip('More').first);
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byType(PopupMenuButton<String>).first);
+    await tester.pumpAndSettle();
     expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Copy summary'), findsOneWidget);
     expect(find.text('PDF statement'), findsOneWidget);
     expect(find.text('Delete customer'), findsOneWidget);
     await tester.tapAt(const Offset(20, 400));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
 
     // Current subscription overflow: renew/edit/delete, no big circles.
-    await tester.scrollUntilVisible(find.byTooltip('More').last, 200);
-    await tester.tap(find.byTooltip('More').last);
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.scrollUntilVisible(
+      find.byType(PopupMenuButton<String>).last,
+      200,
+    );
+    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    await tester.pumpAndSettle();
     expect(find.text('Edit subscription'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
     expect(tester.takeException(), isNull);

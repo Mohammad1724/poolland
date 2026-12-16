@@ -310,7 +310,7 @@ void main() {
     expect(find.textContaining('Budget near its limit'), findsOneWidget);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  testWidgets('txn row: no duplicate title, no No customer, one info line',
+  testWidgets('txn row: no duplicate title, no No customer, full subtitle',
       (tester) async {
     final now = DateTime(2026, 12, 15, 11, 19);
     await tester.pumpWidget(
@@ -333,13 +333,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Supermarket'), findsOneWidget);
     expect(find.textContaining('No customer'), findsNothing);
-    // Date first, note after: the note ellipsizes, never the date.
+    // Date first, note after, shown in full: the subtitle wraps
+    // instead of ellipsizing (the date/note were cut on the
+    // customer page).
     final sub = find.textContaining('Blue Bank');
     expect(sub, findsOneWidget);
     final subData = tester.widget<Text>(sub).data!;
     expect(subData, contains('Cash'));
     expect(subData.indexOf('Blue Bank'), greaterThan(0));
-    expect(tester.widget<Text>(sub).maxLines, 1);
+    expect(tester.widget<Text>(sub).maxLines, isNull);
+    expect(tester.widget<Text>(sub).overflow, isNot(TextOverflow.ellipsis));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('txn row: contained category segment is not repeated',
