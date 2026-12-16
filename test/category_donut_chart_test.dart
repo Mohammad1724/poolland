@@ -758,7 +758,7 @@ void main() {
       // Percent is Persian «۱۰۰٪», never Latin 100%.
       expect(find.textContaining('۱۰۰٪'), findsOneWidget);
       expect(find.textContaining('100%'), findsNothing);
-      expect(Fmt.percent(1, persian: true), '⁦۱۰۰٪⁩');
+      expect(Fmt.percent(1, persian: true), '\u2066۱۰۰٪\u2069');
 
       await tester.tap(find.byKey(const ValueKey('donut_legend_0')));
       await tester.pump();
