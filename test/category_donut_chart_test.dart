@@ -33,6 +33,28 @@ void main() {
       );
       // Palette lives in the design tokens, not the widget file.
       expect(CategoryDonutData.palette, DonutColors.palette);
+      // «Other» retains its aggregated categories, largest first,
+      // with shares of the overall total for the breakdown sheet.
+      expect(data.slices.last.breakdown.map((e) => e.label), [
+        'Transport',
+        'Fun',
+      ]);
+      expect(data.slices.last.breakdown.map((e) => e.amount), [87, 60]);
+      expect(data.slices.last.breakdown.first.share, closeTo(0.087, 0.000001));
+      expect(data.slices.first.breakdown, isEmpty);
+    });
+
+    test('exactly four categories: Other holds the single smallest', () {
+      final data = CategoryDonutData.prepare({
+        'Home': 398,
+        'Loan': 355,
+        'Food': 160,
+        'Transport': 87,
+      });
+      expect(data.slices.length, 4);
+      expect(data.slices.last.isOther, isTrue);
+      expect(data.slices.last.breakdown.single.label, 'Transport');
+      expect(data.slices.last.breakdown.single.amount, 87);
     });
 
     test('three or fewer categories get no Other slice', () {
@@ -425,6 +447,151 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('مجموع هزینه‌ها'), findsOneWidget);
+    });
+
+    testWidgets('tapping Other opens its breakdown sheet', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          const CategoryDonutChart(
+            expenseData: {
+              'Home': 398,
+              'Loan': 355,
+              'Food': 160,
+              'Transport': 87,
+              'Fun': 60,
+              'Gifts': 40,
+            },
+            incomeData: {'Salary': 400},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Select a normal category first: opening the sheet must clear
+      // that selection so no 3-second timer runs behind the sheet.
+      await tester.tap(find.byKey(const ValueKey('donut_legend_1')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(centerAmount(tester), '355');
+
+      await tester.tap(find.byKey(const ValueKey('donut_legend_3')));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Sheet: title, total at the top, aggregated categories
+      // largest first with amount and percent of the overall total
+      // (1100): Transport 87 = 7.9%, Fun 60 = 5.5%, Gifts 40 = 3.6%.
+      expect(find.byKey(const ValueKey('donut_other_sheet')), findsOneWidget);
+      expect(find.text('Other expenses'), findsOneWidget);
+      expect(find.text('187 Toman'), findsOneWidget);
+      expect(find.text('Transport'), findsOneWidget);
+      expect(find.text('87 Toman'), findsOneWidget);
+      expect(find.text('7.9%'), findsOneWidget);
+      expect(find.text('Fun'), findsOneWidget);
+      expect(find.text('60 Toman'), findsOneWidget);
+      expect(find.text('5.5%'), findsOneWidget);
+      expect(find.text('Gifts'), findsOneWidget);
+      expect(find.text('40 Toman'), findsOneWidget);
+      expect(find.text('3.6%'), findsOneWidget);
+      final rowTops = [
+        for (var i = 0; i < 3; i++)
+          tester.getTopLeft(find.byKey(ValueKey('donut_other_row_$i'))).dy,
+      ];
+      expect(rowTops, orderedEquals([...rowTops]..sort()));
+      // Centre is back to the total behind the sheet.
+      expect(find.text('Total expenses'), findsOneWidget);
+
+      // The sheet stays until dismissed; no timer closes it.
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(const ValueKey('donut_other_sheet')), findsOneWidget);
+
+      // Tap outside dismisses.
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('donut_other_sheet')), findsNothing);
+      expect(find.text('Total expenses'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Other sheet title follows the incomes toggle',
+        (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          const CategoryDonutChart(
+            expenseData: {'Home': 398},
+            incomeData: {
+              'Salary': 500,
+              'Sales': 300,
+              'Rent': 200,
+              'Interest': 60,
+              'Gifts': 40,
+            },
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('donut_legend_3')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Other incomes'), findsOneWidget);
+      expect(find.text('100 Toman'), findsOneWidget);
+      expect(find.text('Interest'), findsOneWidget);
+      expect(find.text('5.5%'), findsOneWidget);
+      expect(find.text('Gifts'), findsOneWidget);
+      expect(find.text('3.6%'), findsOneWidget);
+
+      // Back dismisses the sheet, not the page.
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      await navigator.maybePop();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('donut_other_sheet')), findsNothing);
+      expect(find.text('Total incomes'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Other sheet is Persian RTL with Persian percents',
+        (tester) async {
+      AppLocalization.languageCode = 'fa';
+      Fmt.persianDigits = true;
+      addTearDown(() {
+        AppLocalization.languageCode = 'en';
+        Fmt.persianDigits = false;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: const CategoryDonutChart(
+                  expenseData: {
+                    'خرجی منزل': 39800000,
+                    'وام بانکی': 35500000,
+                    'خوراکی': 16000000,
+                    'درمان': 5300000,
+                    'پوشاک': 4200000,
+                  },
+                  incomeData: {'حقوق': 40000000},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.byKey(const ValueKey('donut_legend_3')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('سایر هزینه‌ها'), findsOneWidget);
+      expect(find.text('درمان'), findsOneWidget);
+      expect(find.text('پوشاک'), findsOneWidget);
+      // Percent of the overall total (110M): 5.3M = ۴·۸٪, Persian
+      // digits with the centred-dot decimal, no Latin %.
+      expect(find.textContaining('۴·۸٪'), findsOneWidget);
+      expect(find.textContaining('%'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byKey(const ValueKey('donut_other_sheet')), findsNothing);
     });
 
     testWidgets('empty state keeps the toggle working', (tester) async {

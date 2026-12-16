@@ -7,6 +7,24 @@ import '../../core/format_utils.dart';
 import '../../core/haptics.dart';
 import '../../core/localization.dart';
 import '../design.dart';
+import '../motion_kit.dart';
+import 'widgets.dart';
+
+/// One category inside the aggregated «Other» slice, retained so
+/// tapping «Other» can list exactly what was folded into it.
+class CategoryDonutEntry {
+  const CategoryDonutEntry({
+    required this.label,
+    required this.amount,
+    required this.share,
+  });
+
+  final String label;
+  final double amount;
+
+  /// Fraction of the overall total, 0..1 (same basis as slice shares).
+  final double share;
+}
 
 /// One slice of the compact category donut.
 class CategoryDonutSlice {
@@ -16,6 +34,7 @@ class CategoryDonutSlice {
     required this.share,
     required this.color,
     this.isOther = false,
+    this.breakdown = const [],
   });
 
   final String label;
@@ -25,6 +44,10 @@ class CategoryDonutSlice {
   final double share;
   final Color color;
   final bool isOther;
+
+  /// For the «Other» slice: the aggregated categories, largest first.
+  /// Empty for ordinary slices.
+  final List<CategoryDonutEntry> breakdown;
 }
 
 /// Prepared donut data: the top categories plus an aggregated «Other».
@@ -82,6 +105,16 @@ class CategoryDonutData {
           share: restTotal / total,
           color: palette[shown.length % palette.length],
           isOther: true,
+          // Entries are already sorted largest first; keep them so
+          // the «Other» sheet lists the real aggregated categories.
+          breakdown: [
+            for (final e in rest)
+              CategoryDonutEntry(
+                label: e.key,
+                amount: e.value,
+                share: e.value / total,
+              ),
+          ],
         ),
       );
     }
@@ -100,7 +133,9 @@ enum _DonutKind { expenses, incomes }
 /// shows the total, and tapping a slice (or legend row) briefly shows
 /// only that category's amount for three seconds — its name and
 /// percent already sit in the highlighted legend row, so repeating
-/// them inside the circle would be redundant.
+/// them inside the circle would be redundant. Tapping the aggregated
+/// «Other» slice instead opens a sheet listing the categories folded
+/// into it, largest first, with amounts and percents.
 class CategoryDonutChart extends StatefulWidget {
   const CategoryDonutChart({
     super.key,
@@ -201,8 +236,25 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     _selected = null;
   }
 
-  void _toggleSlice(int index) {
+  void _toggleSlice(int index, CategoryDonutData data) {
     Haptics.selection();
+    final slice = data.slices[index];
+    if (slice.isOther && slice.breakdown.isNotEmpty) {
+      // «Other» opens its breakdown sheet instead of the 3-second
+      // centre amount; clear any running selection first so no timer
+      // fires behind the sheet.
+      setState(_clearSelection);
+      showLedgerSheet<void>(
+        context,
+        builder: (_) => _OtherBreakdownSheet(
+          titleKey: _kind == _DonutKind.expenses
+              ? 'Other expenses'
+              : 'Other incomes',
+          slice: slice,
+        ),
+      );
+      return;
+    }
     if (_selected == index) {
       // Tapping the same slice again dismisses immediately.
       setState(_clearSelection);
@@ -241,7 +293,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     for (var i = 0; i < data.slices.length; i++) {
       cumulative += data.slices[i].share;
       if (fraction <= cumulative || i == data.slices.length - 1) {
-        _toggleSlice(i);
+        _toggleSlice(i, data);
         return;
       }
     }
@@ -570,7 +622,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
             child: InkWell(
               key: ValueKey('donut_legend_$i'),
               borderRadius: BorderRadius.circular(12),
-              onTap: () => _toggleSlice(i),
+              onTap: () => _toggleSlice(i, data),
               child: AnimatedOpacity(
                 // Unselected rows step back while one category is
                 // showing, mirroring the dimmed slices.
@@ -661,6 +713,165 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Breakdown sheet for the aggregated «Other» slice: title and total
+/// at the top, then every folded-in category largest first with its
+/// amount and its percent of the overall total. The list scrolls
+/// inside the sheet (capped at 70% of the screen) however many
+/// categories were aggregated. Dismissal (drag down, tap outside,
+/// back) is [showLedgerSheet]'s, like every sheet in the app.
+class _OtherBreakdownSheet extends StatelessWidget {
+  const _OtherBreakdownSheet({required this.titleKey, required this.slice});
+
+  /// 'Other expenses' or 'Other incomes', matching the toggle.
+  final String titleKey;
+  final CategoryDonutSlice slice;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      top: false,
+      child: Container(
+        key: const ValueKey('donut_other_sheet'),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        ),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(Radii.sheet),
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetHandle(),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: slice.color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    titleKey.tr,
+                    key: const ValueKey('donut_other_title'),
+                    style: TextStyle(
+                      fontSize: FontSizes.headline,
+                      fontWeight: FontWeight.w800,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                // Fixed percent column, same as the legend and rows.
+                SizedBox(
+                  width: 56,
+                  child: Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Text(
+                      Fmt.percent(slice.share),
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: FontSizes.body,
+                        fontWeight: FontWeight.w900,
+                        color: scheme.onSurface.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            MoneyText(
+              slice.amount,
+              key: const ValueKey('donut_other_total'),
+              style: TextStyle(
+                fontSize: FontSizes.title,
+                fontWeight: FontWeight.w900,
+                color: scheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: slice.breakdown.length,
+                separatorBuilder: (_, _) => Divider(
+                  height: 1,
+                  color: scheme.onSurface.withValues(alpha: 0.08),
+                ),
+                itemBuilder: (context, i) {
+                  final entry = slice.breakdown[i];
+                  return Padding(
+                    key: ValueKey('donut_other_row_$i'),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            entry.label.tr,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: FontSizes.body,
+                              height: 1.25,
+                              fontWeight: FontWeight.w500,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        MoneyText(
+                          entry.amount,
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
+                            fontWeight: FontWeight.w800,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 56,
+                          child: Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              Fmt.percent(entry.share),
+                              textDirection: TextDirection.ltr,
+                              textAlign: TextAlign.end,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: FontSizes.body,
+                                fontWeight: FontWeight.w900,
+                                color: scheme.onSurface.withValues(
+                                  alpha: 0.65,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -533,6 +533,7 @@ class AppLocalization {
     'Total expenses': 'مجموع هزینه‌ها',
     'Total incomes': 'مجموع درآمدها',
     'Other': 'سایر',
+    'Other incomes': 'سایر درآمدها',
     'Category donut. {label}: {amount}, {percent}.':
         'نمودار دسته‌بندی. {label}: {amount}، {percent}.',
     'Category breakdown': 'تفکیک دسته‌ها',
