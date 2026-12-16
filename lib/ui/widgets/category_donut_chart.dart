@@ -154,11 +154,13 @@ class CategoryDonutChart extends StatefulWidget {
 
 class _CategoryDonutChartState extends State<CategoryDonutChart>
     with SingleTickerProviderStateMixin {
-  /// Approved size on normal phones: 128dp donut in a 140dp box,
-  /// leaving the legend enough width for single-line names.
+  /// Approved size on normal phones: 116dp donut in a 128dp box.
+  /// The donut stepped down from 140 so long Persian category names
+  /// («اینترنت و ابزارهای کاری») fit the legend in full on one line
+  /// instead of ellipsizing away half the text.
   /// On very narrow screens the box shrinks (see build) so the legend
   /// keeps room instead of overflowing the card.
-  static const double _maxBoxSize = 140;
+  static const double _maxBoxSize = 128;
 
   _DonutKind _kind = _DonutKind.expenses;
   int? _selected;
@@ -373,13 +375,13 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                 // With only one or two categories the full-size ring
                 // left the card mostly empty, so it steps down.
                 final countBox = data.slices.length <= 1
-                    ? 114.0
+                    ? 108.0
                     : data.slices.length == 2
-                    ? 128.0
+                    ? 120.0
                     : _maxBoxSize;
-                final boxSize = constraints.maxWidth >= 330
+                final boxSize = constraints.maxWidth >= 320
                     ? countBox
-                    : (constraints.maxWidth * 0.42).clamp(104.0, countBox);
+                    : (constraints.maxWidth * 0.40).clamp(100.0, countBox);
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
@@ -391,7 +393,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                       centerAmount,
                       boxSize,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Expanded(child: _legend(context, data, selected)),
                   ],
                 );
@@ -496,7 +498,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         ? null
         : _readableSliceColor(data.slices[selected].color, scheme.brightness);
     final donutSize = boxSize - 12;
-    final thickness = (donutSize * 26 / 138).clamp(20.0, 26.0);
+    final thickness = (donutSize * 26 / 138).clamp(18.0, 26.0);
     final innerDiameter = donutSize - thickness * 2;
     return SizedBox(
       width: boxSize,
@@ -547,7 +549,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               // Stay inside the actual hole with padding on both
               // sides, even when the selected slice grows inward:
               // centre text can never slide under the ring.
-              width: (innerDiameter - 18).clamp(44.0, 70.0),
+              width: (innerDiameter - 16).clamp(40.0, 70.0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -700,7 +702,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   // one baseline: two-line names made the legend
                   // look messy and uneven on the phone.
                   height: 40,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(
                     color: selected == i
                         ? data.slices[i].color.withValues(
@@ -720,39 +722,27 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   child: Row(
                     children: [
                       Container(
-                        width: 10,
-                        height: 10,
+                        width: 9,
+                        height: 9,
                         decoration: BoxDecoration(
                           color: data.slices[i].color,
                           shape: BoxShape.circle,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Expanded(
-                        child: Text(
+                        child: _legendName(
+                          context,
                           data.slices[i].label.tr,
-                          key: ValueKey('donut_legend_name_$i'),
-                          // Single line always; a too-long name ends
-                          // in a clean ellipsis instead of wrapping
-                          // to a ragged second line.
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: FontSizes.body,
-                            height: 1.2,
-                            fontWeight: selected == i
-                                ? FontWeight.w900
-                                : FontWeight.w500,
-                            color: scheme.onSurface,
-                          ),
+                          index: i,
+                          selected: selected == i,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 4),
                       // Fixed percent column: percents line up down
                       // the legend and never glue to the name.
                       SizedBox(
-                        width: 54,
+                        width: 50,
                         child: Directionality(
                           textDirection: TextDirection.ltr,
                           child: Text(
@@ -763,7 +753,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                             maxLines: 1,
                             softWrap: false,
                             style: TextStyle(
-                              fontSize: FontSizes.body,
+                              fontSize: FontSizes.caption,
                               height: 1.2,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
@@ -786,6 +776,72 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
             ),
           ),
       ],
+    );
+  }
+
+  /// Legend name on one line, shown IN FULL: the font auto-shrinks
+  /// from body size down to [FontSizes.legendNameMin] to fit the
+  /// available width (long names like «اینترنت و ابزارهای کاری» were
+  /// ellipsizing to «اینترنت و ابزا...» — half the text invisible).
+  /// Ellipsis is only the last resort below that floor. Measured
+  /// with a [TextPainter] so the chosen size is exact, and every row
+  /// keeps the same 40dp height/baseline whatever size it lands on.
+  Widget _legendName(
+    BuildContext context,
+    String label, {
+    required int index,
+    required bool selected,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final weight = selected ? FontWeight.w900 : FontWeight.w500;
+    // Same family the Text will render with, or the measurement
+    // below would use the wrong font's metrics.
+    final family = DefaultTextStyle.of(context).style.fontFamily;
+    TextStyle style(double size) => TextStyle(
+      fontFamily: family,
+      fontSize: size,
+      height: 1.2,
+      fontWeight: weight,
+      color: scheme.onSurface,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final direction = Directionality.of(context);
+        final scaler = MediaQuery.textScalerOf(context);
+        double measure(double size) {
+          final painter = TextPainter(
+            text: TextSpan(text: label, style: style(size)),
+            maxLines: 1,
+            textDirection: direction,
+            textScaler: scaler,
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width;
+        }
+
+        var size = FontSizes.body;
+        final fullWidth = measure(size);
+        if (fullWidth > constraints.maxWidth && fullWidth > 0) {
+          // Scale down proportionally, floored at the legend minimum.
+          size = (size * constraints.maxWidth / fullWidth).clamp(
+            FontSizes.legendNameMin,
+            FontSizes.body,
+          );
+        }
+        final fits = measure(size) <= constraints.maxWidth + 0.5;
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            label,
+            key: ValueKey('donut_legend_name_$index'),
+            maxLines: 1,
+            softWrap: false,
+            overflow: fits ? TextOverflow.visible : TextOverflow.ellipsis,
+            style: style(size),
+          ),
+        );
+      },
     );
   }
 }
@@ -978,7 +1034,7 @@ class CategoryDonutPainter extends CustomPainter {
   /// other slices dimmed. Animated by the widget.
   final double selectionEmphasis;
 
-  double get _thickness => (donutSize * 26 / 138).clamp(20.0, 26.0);
+  double get _thickness => (donutSize * 26 / 138).clamp(18.0, 26.0);
   static const double _gapAngle = 0.045; // narrow white gap between slices
   static const double _cornerRadius = 6;
 

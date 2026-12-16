@@ -1282,7 +1282,7 @@ class _DashboardPageState extends State<DashboardPage>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: first),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(child: second),
         ],
       ),
@@ -1306,7 +1306,7 @@ class _DashboardPageState extends State<DashboardPage>
               color: semantic.revenue,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           metricRow(
             _customerMetric(
               context,
@@ -1324,7 +1324,7 @@ class _DashboardPageState extends State<DashboardPage>
             ),
           ),
           if (stats.missingVolumeSubscriptions > 0) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
               child: Row(
@@ -1374,7 +1374,10 @@ class _DashboardPageState extends State<DashboardPage>
       child: ExcludeSemantics(
         child: Container(
           key: ValueKey('customer_metric_$label'),
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          // Compact cell: label and value grouped tightly instead
+          // of a big empty box with the value floating far below
+          // its label (phone screenshot).
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
           decoration: BoxDecoration(
             color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
             border: Border.all(
@@ -1386,24 +1389,29 @@ class _DashboardPageState extends State<DashboardPage>
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Fixed two-line label box: long labels («مشتریان در
-              // حال محدود شدن») and short ones end at the same
-              // height, so the values below line up.
-              SizedBox(
-                height: 34,
-                child: Text(
-                  label.tr,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    height: 1.35,
-                    fontWeight: FontWeight.w700,
-                    color: onSurface.withValues(alpha: 0.65),
+              // Single-line label that auto-shrinks to fit («مشتریان
+              // در حال محدود شدن» included): every cell's label is
+              // one line at the same height, so values line up and
+              // no cell carries a reserved empty second line.
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    label.tr,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: FontSizes.caption,
+                      height: 1.25,
+                      fontWeight: FontWeight.w700,
+                      color: onSurface.withValues(alpha: 0.65),
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               // Explicit line height + forced strut: Vazirmatn
               // Persian digits (۱, ۰) extend past the default line
               // box and were clipped top/bottom on the phone. The
@@ -1414,22 +1422,24 @@ class _DashboardPageState extends State<DashboardPage>
                 maxLines: 1,
                 softWrap: false,
                 strutStyle: const StrutStyle(
-                  fontSize: FontSizes.headline,
-                  height: 1.35,
+                  fontSize: FontSizes.display,
+                  height: 1.2,
                   forceStrutHeight: true,
                 ),
                 style: TextStyle(
-                  fontSize: FontSizes.headline,
-                  height: 1.35,
+                  // Display size for every count alike: at headline
+                  // size the Persian «۰» read as a tiny dot.
+                  fontSize: FontSizes.display,
+                  height: 1.2,
                   fontWeight: FontWeight.w800,
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: color,
                 ),
               ),
               if (detail != null || reserveDetail) ...[
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 SizedBox(
-                  height: 18,
+                  height: 16,
                   child: detail == null
                       ? null
                       : Text(

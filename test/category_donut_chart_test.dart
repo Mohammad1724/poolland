@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/core/format_utils.dart';
 import 'package:poolland/core/localization.dart';
@@ -288,15 +289,16 @@ void main() {
       expect(find.textContaining('٪'), findsWidgets);
       expect(find.textContaining('%'), findsNothing);
       expect(Fmt.percent(0.398), contains('۳۹·۸٪'));
-      // Legend rows are single-line and equal height: long names
-      // ellipsize cleanly instead of wrapping to a ragged second
-      // line, and percents line up in their fixed column.
+      // Legend rows are single-line and equal height, and percents
+      // line up in their fixed column. Long names auto-shrink to
+      // fit in full instead of ellipsizing half the text away.
       final legendName = tester.widget<Text>(
         find.text('اینترنت و ابزارهای آنلاین'),
       );
       expect(legendName.maxLines, 1);
       expect(legendName.softWrap, isFalse);
-      expect(legendName.overflow, TextOverflow.ellipsis);
+      expect(legendName.style!.fontSize, greaterThanOrEqualTo(11));
+      expect(legendName.style!.fontSize, lessThanOrEqualTo(14));
       final rowHeights = [
         for (var i = 0; i < 4; i++)
           tester
@@ -309,7 +311,7 @@ void main() {
           tester.getRect(find.byKey(ValueKey('donut_legend_percent_$i'))),
       ];
       for (final rect in percentRects) {
-        expect(rect.width, 54);
+        expect(rect.width, 50);
         expect(rect.left, closeTo(percentRects.first.left, 0.5));
         expect(rect.right, closeTo(percentRects.first.right, 0.5));
       }
@@ -778,7 +780,7 @@ void main() {
       // Four expense slices keep the full approved box.
       expect(
         tester.getSize(find.byKey(const ValueKey('category_donut'))).height,
-        140,
+        128,
       );
 
       await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
@@ -787,7 +789,7 @@ void main() {
       // leaving a mostly-empty card.
       expect(
         tester.getSize(find.byKey(const ValueKey('category_donut'))).height,
-        114,
+        108,
       );
       // Percent is Persian «۱۰۰٪», never Latin 100%.
       expect(find.textContaining('۱۰۰٪'), findsOneWidget);
@@ -818,6 +820,85 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('مجموع درآمدها'), findsOneWidget);
+    });
+
+
+    testWidgets('long Persian legend names show in full on a phone',
+        (tester) async {
+      AppLocalization.languageCode = 'fa';
+      Fmt.persianDigits = true;
+      addTearDown(() {
+        AppLocalization.languageCode = 'en';
+        Fmt.persianDigits = false;
+      });
+      // Real Vazirmatn metrics: the test font is far wider than the
+      // phone font and would ellipsize names that fit on device.
+      await tester.runAsync(() async {
+        final loader = FontLoader('Vazirmatn')
+          ..addFont(
+            rootBundle.load('assets/fonts/Vazirmatn-Regular.ttf'),
+          )
+          ..addFont(rootBundle.load('assets/fonts/Vazirmatn-Medium.ttf'))
+          ..addFont(rootBundle.load('assets/fonts/Vazirmatn-Bold.ttf'));
+        await loader.load();
+      });
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(fontFamily: 'Vazirmatn'),
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: const CategoryDonutChart(
+                  expenseData: {
+                    'خرید سرور / VPS': 4900000,
+                    'اینترنت و ابزارهای کاری': 1000000,
+                  },
+                  incomeData: {
+                    'فروش اشتراک': 12500000,
+                    'تمدید اشتراک': 2500000,
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      // Two categories: donut stepped down to 120 for legend width.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('category_donut'))).height,
+        120,
+      );
+      for (final name in ['خرید سرور / VPS', 'اینترنت و ابزارهای کاری']) {
+        // Full name present, no ellipsis, auto-shrunk within bounds,
+        // and its rendered rect stays inside its legend row.
+        expect(find.text(name), findsOneWidget, reason: name);
+        final text = tester.widget<Text>(find.text(name));
+        expect(text.overflow, TextOverflow.visible, reason: name);
+        expect(text.style!.fontSize, greaterThanOrEqualTo(11), reason: name);
+        expect(text.style!.fontSize, lessThanOrEqualTo(14), reason: name);
+      }
+      for (var i = 0; i < 2; i++) {
+        final row = tester.getRect(
+          find.byKey(ValueKey('donut_legend_surface_$i')),
+        );
+        final nameRect = tester.getRect(
+          find.byKey(ValueKey('donut_legend_name_$i')),
+        );
+        expect(row.height, 40);
+        expect(nameRect.left, greaterThanOrEqualTo(row.left - 0.5));
+        expect(nameRect.right, lessThanOrEqualTo(row.right + 0.5));
+      }
+      await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('فروش اشتراک'), findsOneWidget);
+      expect(find.text('تمدید اشتراک'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     test('dashboard arrange button is called Customize', () {

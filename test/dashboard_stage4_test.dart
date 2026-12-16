@@ -105,7 +105,7 @@ void main() {
       final cellRect = tester.getRect(
         find.byKey(ValueKey('customer_metric_$label')),
       );
-      expect(valueRect.height, greaterThanOrEqualTo(20 * 1.3), reason: label);
+      expect(valueRect.height, greaterThanOrEqualTo(24 * 1.15), reason: label);
       expect(
         valueRect.left,
         greaterThanOrEqualTo(cellRect.left),
@@ -142,6 +142,17 @@ void main() {
         0.5,
       ),
     );
+    // Compact cells, not big empty boxes: label+value grouped, and
+    // every count (zero included) at the same display size so the
+    // Persian «۰» never reads as a tiny dot.
+    expect(cellHeight(labels[0]), lessThan(72));
+    expect(cellHeight(labels[2]), lessThan(92));
+    for (final label in labels) {
+      final value = tester.widget<Text>(
+        find.byKey(ValueKey('customer_count_$label')),
+      );
+      expect(value.style!.fontSize, 24, reason: label);
+    }
 
     // The old default sections are hidden until arranged back in.
     expect(find.text('Cash profit'), findsNothing);

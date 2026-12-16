@@ -30,9 +30,10 @@ class Insets {
 /// The type scale: six sizes, nothing below 12 for UI text.
 ///
 /// Every `fontSize` in `lib/ui` names one of these. The single documented
-/// exception is [chartAxis]: axis tick labels inside a chart plot area,
-/// where 12 would collide between neighbouring ticks; the same values are
-/// always also readable at [caption] or larger in the legend/tooltip.
+/// exceptions are [chartAxis] (axis tick labels inside a chart plot
+/// area, where 12 would collide between neighbouring ticks) and
+/// [legendNameMin] (the floor a donut legend name auto-shrinks to so
+/// a long category name shows in full instead of ellipsizing).
 class FontSizes {
   FontSizes._();
 
@@ -56,6 +57,9 @@ class FontSizes {
 
   /// EXCEPTION, chart axis ticks only — see the class doc.
   static const double chartAxis = 10;
+
+  /// EXCEPTION, donut legend names only — see the class doc.
+  static const double legendNameMin = 11;
 }
 
 /// Corner radii for cards, sheets, and fields.
