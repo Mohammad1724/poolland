@@ -662,6 +662,139 @@ void main() {
       expect(find.text('درمان'), findsNothing);
     });
 
+    testWidgets('expense glow is red, income glow is green', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          const CategoryDonutChart(
+            expenseData: {'Home': 398, 'Loan': 355},
+            incomeData: {'Salary': 400, 'Sales': 100},
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      BoxDecoration glow() =>
+          tester
+                  .widget<AnimatedContainer>(
+                    find.byKey(const ValueKey('donut_glow_panel')),
+                  )
+                  .decoration!
+              as BoxDecoration;
+      double glowHue() => HSLColor.fromColor(glow().border!.top.color).hue;
+      BoxDecoration toggleSurface(String kind) =>
+          tester
+                  .widget<AnimatedContainer>(
+                    find.byKey(ValueKey('donut_toggle_surface_$kind')),
+                  )
+                  .decoration!
+              as BoxDecoration;
+
+      // Expenses: red/rose glow + tinted selected segment.
+      expect(glowHue(), greaterThan(320));
+      expect(glow().boxShadow, isNotEmpty);
+      expect(
+        HSLColor.fromColor(toggleSurface('expenses').border!.top.color).hue,
+        greaterThan(320),
+      );
+      expect(toggleSurface('incomes').border!.top.color, Colors.transparent);
+
+      await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Incomes: the same panel and segment turn green.
+      expect(glowHue(), inInclusiveRange(100, 180));
+      expect(
+        HSLColor.fromColor(toggleSurface('incomes').border!.top.color).hue,
+        inInclusiveRange(100, 180),
+      );
+      expect(toggleSurface('expenses').border!.top.color, Colors.transparent);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('single category: compact, no ring emphasis, Persian 100%',
+        (tester) async {
+      AppLocalization.languageCode = 'fa';
+      Fmt.persianDigits = true;
+      addTearDown(() {
+        AppLocalization.languageCode = 'en';
+        Fmt.persianDigits = false;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.rtl,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: const CategoryDonutChart(
+                  expenseData: {
+                    'خرجی منزل': 24300000,
+                    'وام بانکی': 21700000,
+                    'حمل‌ونقل و سوخت': 5500000,
+                    'خوراکی': 10000000,
+                  },
+                  incomeData: {'حقوق': 39900000},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      // Four expense slices keep the full approved box.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('category_donut'))).height,
+        150,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
+      await tester.pump(const Duration(milliseconds: 100));
+      // One income category compacts the chart area instead of
+      // leaving a mostly-empty card.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('category_donut'))).height,
+        122,
+      );
+      // Percent is Persian «۱۰۰٪», never Latin 100%.
+      expect(find.textContaining('۱۰۰٪'), findsOneWidget);
+      expect(find.textContaining('100%'), findsNothing);
+      expect(Fmt.percent(1, persian: true), '⁦۱۰۰٪⁩');
+
+      await tester.tap(find.byKey(const ValueKey('donut_legend_0')));
+      await tester.pump();
+      // Ring unchanged (no pop/thicken emphasis with nothing to dim),
+      // but the legend row highlights and the centre shows the amount.
+      final painter =
+          tester
+                  .widget<CustomPaint>(
+                    find.byKey(const ValueKey('donut_painter')),
+                  )
+                  .painter!
+              as CategoryDonutPainter;
+      expect(painter.selectionEmphasis, 0);
+      expect(painter.selectedIndex, isNull);
+      final surface = tester.widget<AnimatedContainer>(
+        find.byKey(const ValueKey('donut_legend_surface_0')),
+      );
+      expect(
+        (surface.decoration! as BoxDecoration).border!.top.color,
+        isNot(Colors.transparent),
+      );
+      expect(centerAmount(tester), '۳۹·۹');
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('مجموع درآمدها'), findsOneWidget);
+    });
+
+    test('dashboard arrange button is called Customize', () {
+      AppLocalization.languageCode = 'fa';
+      addTearDown(() => AppLocalization.languageCode = 'en');
+      expect('Customize'.tr, 'شخصی‌سازی');
+      expect('Customize dashboard'.tr, 'شخصی‌سازی داشبورد');
+      AppLocalization.languageCode = 'en';
+      expect('Customize'.tr, 'Customize');
+    });
+
     testWidgets('empty state keeps the toggle working', (tester) async {
       await tester.pumpWidget(
         wrap(

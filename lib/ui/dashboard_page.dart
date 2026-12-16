@@ -577,7 +577,7 @@ class _DashboardPageState extends State<DashboardPage>
           ),
           onPressed: () => _showLayoutEditor(context, repo),
           icon: const Icon(Icons.dashboard_customize_outlined, size: 18),
-          label: Text('Arrange'.tr),
+          label: Text('Customize'.tr),
         ),
       ],
     );
@@ -777,7 +777,7 @@ class _DashboardPageState extends State<DashboardPage>
     DashboardSection.customers => Icons.people_outline_rounded,
   };
 
-  /// Arrange mode for the current scope: every section with a show/hide
+  /// Customize mode for the current scope: every section with a show/hide
   /// switch, drag handle, and up/down buttons (the accessible path —
   /// drag alone is not reachable with TalkBack). Every change saves
   /// immediately, so closing the sheet never loses an arrangement.
@@ -814,7 +814,7 @@ class _DashboardPageState extends State<DashboardPage>
                       children: [
                         Expanded(
                           child: Text(
-                            'Arrange dashboard'.tr,
+                            'Customize dashboard'.tr,
                             style: const TextStyle(
                               fontSize: FontSizes.title,
                               fontWeight: FontWeight.w800,
@@ -976,7 +976,7 @@ class _DashboardPageState extends State<DashboardPage>
                   minimumSize: const Size(48, Taps.minHeight),
                 ),
                 onPressed: () => _showLayoutEditor(context, repo),
-                child: Text('Arrange dashboard'.tr),
+                child: Text('Customize dashboard'.tr),
               ),
             ],
           ),

@@ -325,48 +325,91 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
           })
         : '$centerLabel: ${Fmt.compactMoney(centerAmount, symbol: '')}';
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _toggle(context),
-        const SizedBox(height: 4),
-        Semantics(
-          container: true,
-          label: summary,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // Full approved size when there is room; shrink the
-              // donut (never below 112dp box) on narrow phones so
-              // donut + legend fit without overflow at large text.
-              final boxSize = constraints.maxWidth >= 340
-                  ? _maxBoxSize
-                  : (constraints.maxWidth * 0.44).clamp(112.0, _maxBoxSize);
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _donut(
-                    context,
-                    data,
-                    selected,
-                    centerLabel,
-                    centerAmount,
-                    boxSize,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(child: _legend(context, data, selected)),
-                ],
-              );
-            },
-          ),
+    // Expense vs income must read at a glance: the whole chart panel
+    // carries a soft red glow for expenses and a soft green glow for
+    // incomes (semantic colours, animated between the two), so the
+    // two states can never be confused even before reading the toggle.
+    final semantic = SemanticColors.of(context);
+    final kindColor = isExpenses ? semantic.expense : semantic.revenue;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnimatedContainer(
+      key: const ValueKey('donut_glow_panel'),
+      duration: Motion.on(context) ? Motion.quick : Duration.zero,
+      curve: Curves.easeOutCubic,
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      decoration: BoxDecoration(
+        color: kindColor.withValues(alpha: dark ? 0.10 : 0.055),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: kindColor.withValues(alpha: dark ? 0.55 : 0.45),
+          width: 1.2,
         ),
-      ],
+        boxShadow: [
+          BoxShadow(
+            color: kindColor.withValues(alpha: dark ? 0.30 : 0.24),
+            blurRadius: 22,
+            spreadRadius: -2,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _toggle(context),
+          const SizedBox(height: 4),
+          Semantics(
+            container: true,
+            label: summary,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                // Full approved size when there is room; shrink the
+                // donut (never below 112dp box) on narrow phones so
+                // donut + legend fit without overflow at large text.
+                // With only one or two categories the full-size ring
+                // left the card mostly empty, so it steps down.
+                final countBox = data.slices.length <= 1
+                    ? 122.0
+                    : data.slices.length == 2
+                    ? 136.0
+                    : _maxBoxSize;
+                final boxSize = constraints.maxWidth >= 340
+                    ? countBox
+                    : (constraints.maxWidth * 0.44).clamp(112.0, countBox);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    _donut(
+                      context,
+                      data,
+                      selected,
+                      centerLabel,
+                      centerAmount,
+                      boxSize,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: _legend(context, data, selected)),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _toggle(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final semantic = SemanticColors.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
     Widget option(_DonutKind kind, String label) {
       final active = _kind == kind;
+      // The selected segment carries its kind's colour — red for
+      // expenses, green for incomes — matching the panel glow.
+      final kindColor = kind == _DonutKind.expenses
+          ? semantic.expense
+          : semantic.revenue;
       return Expanded(
         child: Semantics(
           inMutuallyExclusiveGroup: true,
@@ -377,17 +420,28 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
             key: ValueKey('donut_toggle_${kind.name}'),
             borderRadius: BorderRadius.circular(99),
             onTap: () => _setKind(kind),
-            child: Container(
+            child: AnimatedContainer(
+              key: ValueKey('donut_toggle_surface_${kind.name}'),
+              duration: Motion.on(context) ? Motion.quick : Duration.zero,
+              curve: Curves.easeOutCubic,
               // Visual 40dp; container padding brings the row to the 48dp target.
               constraints: const BoxConstraints(minHeight: 40),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: active ? scheme.surface : Colors.transparent,
+                color: active
+                    ? kindColor.withValues(alpha: dark ? 0.24 : 0.14)
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(99),
+                border: Border.all(
+                  color: active
+                      ? kindColor.withValues(alpha: 0.55)
+                      : Colors.transparent,
+                  width: 1.2,
+                ),
                 boxShadow: active
                     ? [
                         BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.07),
+                          color: kindColor.withValues(alpha: 0.22),
                           blurRadius: 10,
                           offset: const Offset(0, 3),
                         ),
@@ -400,7 +454,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   fontSize: FontSizes.body,
                   fontWeight: active ? FontWeight.w800 : FontWeight.w500,
                   color: active
-                      ? scheme.onSurface
+                      ? kindColor
                       : scheme.onSurface.withValues(alpha: 0.6),
                 ),
               ),
@@ -455,8 +509,13 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                 animation: _sweep,
                 builder: (context, _) => TweenAnimationBuilder<double>(
                   // Short emphasis transition; instant under
-                  // reduced motion (and in widget tests).
-                  tween: Tween<double>(end: selected == null ? 0 : 1),
+                  // reduced motion (and in widget tests). A single
+                  // slice never pops/thickens: with nothing to dim
+                  // the full ring just looked swollen — the legend
+                  // highlight and centre amount carry the tap.
+                  tween: Tween<double>(
+                    end: selected == null || data.slices.length <= 1 ? 0 : 1,
+                  ),
                   duration: Motion.on(context)
                       ? Motion.quick
                       : Duration.zero,
@@ -524,7 +583,8 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                           // Slightly larger and in the slice's readable
                           // colour while tapped, tying the amount to
                           // the popped segment and legend row.
-                          fontSize: selected == null
+                          fontSize:
+                              selected == null || data.slices.length <= 1
                               ? FontSizes.headline
                               : FontSizes.display,
                           height: 1.15,

@@ -74,7 +74,7 @@ class DashboardLayout {
   /// Personal: income/expense chart, unregistered transactions, recent
   /// transactions. Business: income/expense chart, then the customer
   /// counts card. Every older optional section stays available in
-  /// Arrange, after the specified ones and hidden.
+  /// Customize, after the specified ones and hidden.
   static DashboardLayout defaults(TxnScope scope) {
     final shown = scope == TxnScope.personal
         ? const [

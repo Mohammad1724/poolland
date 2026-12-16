@@ -19,7 +19,7 @@ import 'package:poolland/ui/widgets/widgets.dart';
 /// income/expense chart, unregistered transactions (collapsible), 10
 /// recent transactions (collapsible); business = income/expense chart
 /// and customer counts. Older sections (cash profit, forecast,
-/// timeline) remain available through Arrange.
+/// timeline) remain available through Customize.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
