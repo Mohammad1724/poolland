@@ -1425,7 +1425,21 @@ class TxnTile extends StatelessWidget {
     final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
     final compactAmounts = MediaQuery.sizeOf(context).width < 360;
     final hasNote = txn.note.trim().isNotEmpty;
-    final noteText = hasNote ? txn.note.trim().tr : '';
+    // Stored notes from older builds carry English prefixes
+    // («Sale: ۲ ماهه…»); translate the known generated prefixes at
+    // display time so they never leak into the Persian UI. User-typed
+    // notes pass through untouched.
+    String displayNote(String raw) {
+      for (final prefix in ['Sale: ', 'Renewal: ', 'Payment for ']) {
+        if (raw.startsWith(prefix)) {
+          final key = '${prefix.trim()} {plan}';
+          return key.trArgs({'plan': raw.substring(prefix.length).tr});
+        }
+      }
+      return raw.tr;
+    }
+
+    final noteText = hasNote ? displayNote(txn.note.trim()) : '';
     // Collapse repeated path segments («سوپرمارکت › سوپرمارکت» → one name)
     // wherever the category label came from.
     final catParts = categoryName
@@ -1486,10 +1500,10 @@ class TxnTile extends StatelessWidget {
           fontWeight: FontWeight.w700,
         ),
       ),
+      // Full subtitle, wrapping instead of ellipsizing: the date and
+      // note were cut («تا ۱۴۰...») on the customer page.
       subtitle: Text(
         sub,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: FontSizes.caption,
           color: onSurfaceVariant,

@@ -1,0 +1,152 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:poolland/core/localization.dart';
+import 'package:poolland/data/models.dart';
+import 'package:poolland/data/repository.dart';
+import 'package:poolland/data/store.dart';
+import 'package:poolland/ui/customer_detail_page.dart';
+import 'package:poolland/ui/theme.dart';
+import 'package:poolland/ui/widgets/widgets.dart';
+import 'package:provider/provider.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory tmp;
+  late LocalStore store;
+  late AppRepository repo;
+
+  setUp(() async {
+    tmp = await Directory.systemTemp.createTemp('poolland_detail');
+    store = await LocalStore.openAt(tmp.path);
+    repo = AppRepository(store: store);
+    await repo.loadDemoData();
+    await repo.updateSettings(repo.settings.copyWith(persianDigits: false));
+  });
+
+  tearDown(() async {
+    await store.close();
+    await tmp.delete(recursive: true);
+  });
+
+  Widget wrap(Widget child, {bool fa = false}) {
+    AppLocalization.languageCode = fa ? 'fa' : 'en';
+    return ChangeNotifierProvider<AppRepository>.value(
+      value: repo,
+      child: MaterialApp(
+        locale: Locale(fa ? 'fa' : 'en'),
+        supportedLocales: const [Locale('en'), Locale('fa')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: AppTheme.dark(),
+        builder: (context, c) => Directionality(
+          textDirection: fa ? TextDirection.rtl : TextDirection.ltr,
+          child: c ?? const SizedBox(),
+        ),
+        home: child,
+      ),
+    );
+  }
+
+  Customer richCustomer() => repo.customers.firstWhere(
+    (c) =>
+        repo.subsOfCustomer(c.id).length >= 2 &&
+        repo.txnsOfCustomer(c.id).isNotEmpty,
+    orElse: () => repo.customers.first,
+  );
+
+  testWidgets('calm layout: status, three actions, closed history', (
+    tester,
+  ) async {
+    final customer = richCustomer();
+    await tester.pumpWidget(wrap(CustomerDetailPage(customer: customer)));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Account status'), findsOneWidget);
+    expect(find.text('Receive'), findsOneWidget);
+    expect(find.text('Sale'), findsOneWidget);
+    expect(find.text('Renew'), findsOneWidget);
+    expect(find.text('Current subscription'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Previous subscriptions'), findsOneWidget);
+    expect(find.text('Transactions'), findsOneWidget);
+    expect(find.text('12-month summary'), findsOneWidget);
+    // History starts closed: no transaction rows, no summary values.
+    expect(find.byType(TxnTile), findsNothing);
+    expect(find.text('Total purchases'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Opening transactions reveals the rows.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('customer_transactions')),
+      200,
+    );
+    await tester.tap(find.byKey(const ValueKey('customer_transactions')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(TxnTile), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('header and subscription overflow keep every action', (
+    tester,
+  ) async {
+    final customer = richCustomer();
+    await tester.pumpWidget(wrap(CustomerDetailPage(customer: customer)));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byTooltip('More').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Edit'), findsOneWidget);
+    expect(find.text('Copy summary'), findsOneWidget);
+    expect(find.text('PDF statement'), findsOneWidget);
+    expect(find.text('Delete customer'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 400));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Current subscription overflow: renew/edit/delete, no big circles.
+    await tester.scrollUntilVisible(find.byTooltip('More').last, 200);
+    await tester.tap(find.byTooltip('More').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Edit subscription'), findsOneWidget);
+    expect(find.text('Delete'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('stored English note prefix renders in Persian, in full', (
+    tester,
+  ) async {
+    final txn = Txn(
+      id: 't1',
+      kind: TxnKind.income,
+      amount: 580000,
+      date: DateTime(2026, 12, 1),
+      credit: true,
+      note: 'Sale: 2 ماهه 100 گیگ نامحدود تک کاربره',
+      createdAt: DateTime(2026, 12, 1),
+    );
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: TxnTile(
+            txn: txn,
+            categoryName: 'Subscription sale',
+            showCustomer: false,
+          ),
+        ),
+        fa: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('Sale:'), findsNothing);
+    expect(find.textContaining('فروش:'), findsOneWidget);
+    expect(find.textContaining('نامحدود تک کاربره'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

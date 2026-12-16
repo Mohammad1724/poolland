@@ -1,7 +1,4 @@
 import 'package:flutter/material.dart';
-
-import 'design.dart';
-
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -10,20 +7,25 @@ import '../core/backup.dart';
 import '../core/csv_export.dart';
 import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
+import '../core/localization.dart';
 import '../core/money.dart';
 import '../data/ledger.dart';
 import '../data/models.dart';
 import '../data/pdf_service.dart';
 import '../data/repository.dart';
+import 'design.dart';
 import 'forms/contact_edit_page.dart';
 import 'forms/payment_sheet.dart';
 import 'forms/sell_subscription_page.dart';
 import 'forms/transaction_edit_page.dart';
-import 'widgets/widgets.dart';
 import 'widgets/txn_actions.dart';
+import 'widgets/widgets.dart';
 
-import '../core/localization.dart';
-
+/// Calm customer detail (approved mockup): identity + account status +
+/// three main actions + current subscription first; history, previous
+/// subscriptions and the 12-month summary stay in closed collapsibles.
+/// Every former feature remains reachable — secondary actions live in
+/// the header overflow, per-subscription actions in its own overflow.
 class CustomerDetailPage extends StatelessWidget {
   const CustomerDetailPage({super.key, required this.customer});
 
@@ -36,9 +38,17 @@ class CustomerDetailPage extends StatelessWidget {
     final balance = repo.balanceOf(c);
     final subs = repo.subsOfCustomer(c.id);
     final txns = repo.txnsOfCustomer(c.id);
+    final semantic = SemanticColors.of(context);
     final onSurface = Theme.of(context).colorScheme.onSurface;
+
+    final supersededIds = Ledger.supersededIds(subs);
+    final current = subs
+        .where((s) => !supersededIds.contains(s.id))
+        .firstOrNull;
+    final previous = subs.where((s) => s.id != current?.id).toList();
+
     final monthStart = J.startOfMonth(J.addMonths(DateTime.now(), -11));
-    final customerSummary = Ledger.summarize(
+    final summary = Ledger.summarize(
       repo.transactions,
       from: monthStart,
       customerId: c.id,
@@ -49,81 +59,55 @@ class CustomerDetailPage extends StatelessWidget {
       baseCurrency: repo.settings.baseCurrency,
     );
 
+    final settled = balance.abs() < 1;
+    final balanceColor = settled
+        ? onSurface
+        : balance > 0
+        ? semantic.expense
+        : semantic.info;
+
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 0,
         title: Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
-            CustomerAvatar(name: c.name, radius: 15),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            CustomerAvatar(name: c.name, radius: 20),
+            const SizedBox(width: Insets.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: FontSizes.title,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    _headerStatus(context, repo, current),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: FontSizes.caption,
+                      color: semantic.muted,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
-        actions: [
-          IconButton(
-            tooltip: 'Edit'.tr,
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => ContactEditPage(existing: c)),
-            ),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (v) async {
-              switch (v) {
-                case 'statement':
-                  final bytes = await PdfService.buildCustomerStatement(
-                    repo: repo,
-                    customer: c,
-                    from: J.addMonths(DateTime.now(), -12),
-                    to: DateTime.now(),
-                  );
-                  final ok = await Backup.shareBytes(
-                    fileName:
-                        'statement-${CsvExport.safeFileComponent(c.name)}-${CsvExport.fileDate(DateTime.now())}.pdf',
-                    bytes: bytes,
-                    mimeType: 'application/pdf',
-                  );
-                  if (ok && context.mounted) {
-                    showSnack(context, 'Statement created');
-                  }
-                  break;
-                case 'delete':
-                  final ok = await confirmDialog(
-                    context,
-                    title: 'Delete customer'.tr,
-                    message: 'Delete customer "{name}" with {transactions} transactions and {subscriptions} subscriptions? This cannot be undone.'
-                        .trArgs({
-                          'name': c.name,
-                          'transactions': txns.length,
-                          'subscriptions': subs.length,
-                        }),
-                    okLabel: 'Delete'.tr,
-                    danger: true,
-                  );
-                  if (!ok) return;
-                  await repo.deleteCustomer(c.id);
-                  if (context.mounted) Navigator.pop(context);
-                  break;
-              }
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'statement',
-                child: Text('PDF statement'.tr),
-              ),
-              PopupMenuItem(value: 'delete', child: Text('Delete customer'.tr)),
-            ],
-          ),
-        ],
+        actions: [_headerMenu(context, repo, c, balance, subs, txns)],
       ),
       body: RepaintBoundary(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
           children: [
-            // ---------- Account balance ----------
+            // ---------- Account status ----------
             CardBox(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -135,113 +119,63 @@ class CustomerDetailPage extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    balance.abs() < 1
-                                        ? 'Settled'.tr
-                                        : balance > 0
-                                        ? 'Owes you'.tr
-                                        : 'You owe them'.tr,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: FontSizes.caption,
-                                      color: onSurface.withValues(alpha: 0.65),
-                                    ),
-                                  ),
-                                ),
-                                if (balance.abs() >= 1) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          (balance > 0
-                                                  ? SemanticColors.of(context)
-                                                        .expense
-                                                  : SemanticColors.of(context)
-                                                        .info)
-                                              .withValues(alpha: 0.12),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      balance > 0 ? 'Debtor'.tr : 'Creditor'.tr,
-                                      style: TextStyle(
-                                        fontSize: FontSizes.caption,
-                                        fontWeight: FontWeight.w700,
-                                        color: balance > 0
-                                            ? SemanticColors.of(context).expense
-                                            : SemanticColors.of(context).info,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            Text(
+                              'Account status'.tr,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                color: semantic.muted,
+                              ),
                             ),
-                            const SizedBox(height: 6),
-                            CopyMoney(
-                              value: balance,
-                              child: MoneyText(
-                                balance,
-                                signed: true,
-                                style: TextStyle(
-                                  fontSize: FontSizes.headline,
-                                  fontWeight: FontWeight.w700,
-                                  color: balance.abs() < 1
-                                      ? onSurface.withValues(alpha: 0.65)
-                                      : balance > 0
-                                      ? SemanticColors.of(context).expense
-                                      : SemanticColors.of(context).info,
-                                ),
+                            const SizedBox(height: Insets.xs),
+                            Text(
+                              settled
+                                  ? 'Settled'.tr
+                                  : balance > 0
+                                  ? 'Debtor'.tr
+                                  : 'Creditor'.tr,
+                              style: TextStyle(
+                                fontSize: FontSizes.title,
+                                fontWeight: FontWeight.w800,
+                                color: balanceColor,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      if (c.phone.isNotEmpty)
-                        IconButton.filledTonal(
-                          tooltip: 'Call'.tr,
-                          onPressed: () =>
-                              launchUrl(Uri.parse('tel:${c.phone}')),
-                          icon: const Icon(Icons.call_rounded, size: 20),
+                      const SizedBox(width: Insets.md),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: CopyMoney(
+                            value: balance,
+                            child: MoneyText(
+                              balance.abs(),
+                              style: TextStyle(
+                                fontSize: FontSizes.headline,
+                                fontWeight: FontWeight.w800,
+                                color: balanceColor,
+                              ),
+                            ),
+                          ),
                         ),
-                      const SizedBox(width: 6),
-                      if (c.telegram.isNotEmpty || c.phone.isNotEmpty)
-                        IconButton.filledTonal(
-                          tooltip: 'Message on Telegram'.tr,
-                          onPressed: () async {
-                            final uname = c.telegram.replaceAll('@', '');
-                            final uri = uname.isNotEmpty
-                                ? Uri.parse('https://t.me/$uname')
-                                : Uri.parse('https://wa.me/${c.phone}');
-                            await launchUrl(
-                              uri,
-                              mode: LaunchMode.externalApplication,
-                            );
-                          },
-                          icon: const Icon(Icons.send_rounded, size: 19),
-                        ),
+                      ),
                     ],
                   ),
                   if (currencyTotals.isNotEmpty) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: Insets.md),
                     Divider(color: Theme.of(context).dividerColor),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: Insets.sm),
                     Text(
                       'By currency'.tr,
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: onSurface.withValues(alpha: 0.6),
+                        color: semantic.muted,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: Insets.xs),
                     Wrap(
-                      spacing: 8,
+                      spacing: Insets.sm,
                       runSpacing: 6,
                       children: currencyTotals.entries
                           .map(
@@ -253,8 +187,8 @@ class CustomerDetailPage extends StatelessWidget {
                                     : 'Creditor'.tr,
                               }),
                               color: e.value >= 0
-                                  ? SemanticColors.of(context).expense
-                                  : SemanticColors.of(context).info,
+                                  ? semantic.expense
+                                  : semantic.info,
                               dense: true,
                             ),
                           )
@@ -264,32 +198,26 @@ class CustomerDetailPage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: Insets.md),
 
-            // ---------- Actions ----------
-            // Three levels, one per row. The balance card right above the
-            // buttons is an invitation to collect the money, so "Receive"
-            // carries the emphasis and leads the row (the first button of a
-            // row is the one the eye meets first in a right-to-left layout).
-            // Selling a subscription is a different flow and steps down one
-            // level; the two leftovers are quiet.
+            // ---------- Three main actions ----------
             Row(
               children: [
                 Expanded(
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
+                      minimumSize: const Size.fromHeight(Taps.minHeight),
                     ),
                     onPressed: () => showPaymentSheet(context, customer: c),
                     icon: const Icon(Icons.call_received_rounded, size: 18),
-                    label: Text('Receive'.tr),
+                    label: Text('Receive'.tr, maxLines: 1),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: Insets.sm),
                 Expanded(
                   child: FilledButton.tonalIcon(
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
+                      minimumSize: const Size.fromHeight(Taps.minHeight),
                     ),
                     onPressed: () => Navigator.push(
                       context,
@@ -298,83 +226,42 @@ class CustomerDetailPage extends StatelessWidget {
                       ),
                     ),
                     icon: const Icon(Icons.vpn_key_rounded, size: 18),
-                    label: Text('Sale'.tr),
+                    label: Text('Sale'.tr, maxLines: 1),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
+                const SizedBox(width: Insets.sm),
                 Expanded(
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
+                      minimumSize: const Size.fromHeight(Taps.minHeight),
                     ),
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => TransactionEditPage(
-                          initialKind: TxnKind.receive,
-                          customer: c,
-                        ),
+                        builder: (_) => current == null
+                            ? SellSubscriptionPage(contact: c)
+                            : SellSubscriptionPage(renewFrom: current),
                       ),
                     ),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text('Manual transaction'.tr),
+                    icon: const Icon(Icons.autorenew_rounded, size: 18),
+                    label: Text('Renew'.tr, maxLines: 1),
                   ),
-                ),
-                const SizedBox(width: 8),
-                // A shortcut, not a peer of "record a transaction": copying the
-                // summary puts a text on the clipboard, so it steps down to a
-                // utility button instead of taking half the row and a full
-                // label with it.
-                IconButton.filledTonal(
-                  constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-                  tooltip: 'Copy summary'.tr,
-                  onPressed: () {
-                    final latestSub = subs.isEmpty ? null : subs.first;
-                    final statementLines = <String>[
-                      'Account statement • {date}'.trArgs({
-                        'date': J.d(DateTime.now()),
-                      }),
-                      '{name}\nBalance: {amount} {status}\nSubscriptions: {count}'
-                          .trArgs({
-                            'name': c.name,
-                            'amount': Money.text(balance.abs()),
-                            'status': balance.abs() < 1
-                                ? 'Settled'.tr
-                                : balance > 0
-                                ? 'Debtor'.tr
-                                : 'Creditor'.tr,
-                            'count': subs.length,
-                          }),
-                      if (latestSub != null)
-                        'Latest subscription: {plan} (until {date})'.trArgs({
-                          'plan': latestSub.planName.tr,
-                          'date': J.d(latestSub.endDate),
-                        }),
-                    ];
-                    Clipboard.setData(
-                      ClipboardData(text: statementLines.join('\n')),
-                    );
-                    showSnack(context, 'Details copied');
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 20),
                 ),
               ],
             ),
+
             if (c.note.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: Insets.md),
               CardBox(
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(
                       Icons.notes_rounded,
                       size: 17,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: semantic.muted,
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: Insets.sm),
                     Expanded(
                       child: Text(
                         c.note,
@@ -386,226 +273,459 @@ class CustomerDetailPage extends StatelessWidget {
               ),
             ],
 
-            // ---------- 12-month summary ----------
-            const SectionTitle(
-              '12-month summary',
-              icon: Icons.insights_rounded,
+            // ---------- Current subscription ----------
+            const SectionTitle('Current subscription'),
+            if (current == null)
+              CardBox(
+                child: Text(
+                  'No subscriptions recorded yet.'.tr,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    color: semantic.muted,
+                  ),
+                ),
+              )
+            else
+              _subscriptionCard(
+                context,
+                repo,
+                current,
+                isCurrent: true,
+                isSuperseded: false,
+              ),
+
+            const SizedBox(height: Insets.md),
+
+            // ---------- Collapsed history ----------
+            CollapsibleCard(
+              key: const ValueKey('customer_previous_subs'),
+              title: 'Previous subscriptions',
+              summary: _countSummary(previous.length),
+              headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+              bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: previous.isEmpty
+                  ? _emptyText(context, 'No previous subscriptions.')
+                  : Column(
+                      children: [
+                        for (var i = 0; i < previous.length; i++) ...[
+                          if (i > 0) const SizedBox(height: Insets.sm),
+                          _subscriptionCard(
+                            context,
+                            repo,
+                            previous[i],
+                            isCurrent: false,
+                            isSuperseded: supersededIds.contains(
+                              previous[i].id,
+                            ),
+                            embedded: true,
+                          ),
+                        ],
+                      ],
+                    ),
             ),
-            CardBox(
+            const SizedBox(height: Insets.sm),
+            CollapsibleCard(
+              key: const ValueKey('customer_transactions'),
+              title: 'Transactions',
+              summary: _countSummary(txns.length),
+              headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+              bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+              child: txns.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(Insets.sm),
+                      child: _emptyText(context, 'No transactions recorded.'),
+                    )
+                  : Column(
+                      children: [
+                        for (var i = 0; i < txns.length; i++) ...[
+                          SwipeActions(
+                            actions: txnSwipeActions(context, txns[i], repo),
+                            child: TxnTile(
+                              txn: txns[i],
+                              categoryName: repo.categoryName(
+                                txns[i].categoryId,
+                              ),
+                              showCustomer: false,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      TransactionEditPage(existing: txns[i]),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (i != txns.length - 1)
+                            Divider(
+                              height: 1,
+                              color: Theme.of(context).dividerColor,
+                            ),
+                        ],
+                      ],
+                    ),
+            ),
+            const SizedBox(height: Insets.sm),
+            CollapsibleCard(
+              key: const ValueKey('customer_summary_12m'),
+              title: '12-month summary',
+              headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+              bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
               child: Column(
                 children: [
                   InfoRow(
                     'Total purchases',
-                    MoneyText(customerSummary.sales, withSymbol: true),
+                    MoneyText(summary.sales, withSymbol: true),
                   ),
-                  InfoRow(
-                    'Total received',
-                    MoneyText(customerSummary.received),
-                  ),
+                  InfoRow('Total received', MoneyText(summary.received)),
                   InfoRow(
                     'Transactions',
-                    Text(Fmt.number(customerSummary.txnCount)),
+                    Text(Fmt.number(summary.txnCount)),
                   ),
                 ],
               ),
             ),
 
-            // ---------- Subscriptions ----------
-            SectionTitle(
-              'Subscriptions ({count})'.trArgs({'count': subs.length}),
-              icon: Icons.vpn_key_outlined,
-            ),
-            if (subs.isEmpty)
-              CardBox(
-                child: Text(
-                  'No subscriptions recorded yet.'.tr,
-                  style: TextStyle(fontSize: FontSizes.caption),
+            const SizedBox(height: Insets.md),
+            Center(
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, Taps.minHeight),
                 ),
-              )
-            else
-              ...() {
-                final supersededIds = Ledger.supersededIds(subs);
-                return subs.map((s) {
-                  final status = Ledger.subStatus(
-                    s,
-                    reminderDays: repo.settings.reminderDays,
-                  );
-                  final days = Ledger.daysLeft(s);
-                  final isSuperseded = supersededIds.contains(s.id);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: CardBox(
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  s.planName.tr,
-                                  style: const TextStyle(
-                                    fontSize: FontSizes.body,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              if (isSuperseded) ...[
-                                TagChip(
-                                  'Renewed',
-                                  color: SemanticColors.of(context).payable,
-                                  dense: true,
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              TagChip(
-                                status == SubStatus.expired
-                                    ? 'Expired'
-                                    : Fmt.expiryLabel(days),
-                                color: status.colorIn(
-                                  SemanticColors.of(context),
-                                ),
-                                dense: true,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.date_range_rounded,
-                                size: 14,
-                                color: onSurface.withValues(alpha: 0.65),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '{from} to {to}'.trArgs({
-                                  'from': J.d(s.startDate),
-                                  'to': J.d(s.endDate),
-                                }),
-                                style: TextStyle(
-                                  fontSize: FontSizes.caption,
-                                  color: onSurface.withValues(alpha: 0.65),
-                                ),
-                              ),
-                              const Spacer(),
-                              MoneyText(
-                                s.amount,
-                                currency: s.currency,
-                                style: const TextStyle(
-                                  fontSize: FontSizes.caption,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size.fromHeight(48),
-                                  ),
-                                  onPressed: () => Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          SellSubscriptionPage(renewFrom: s),
-                                    ),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.autorenew_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text('Renew'.tr),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              IconButton.outlined(
-                                constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-                                tooltip: 'Edit subscription'.tr,
-                                onPressed: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        SellSubscriptionPage(existing: s),
-                                  ),
-                                ),
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                              ),
-                              const SizedBox(width: 8),
-                              IconButton.outlined(
-                                constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-                                tooltip: 'Delete'.tr,
-                                onPressed: () async {
-                                  final ok = await confirmDialog(
-                                    context,
-                                    title: 'Delete subscription'.tr,
-                                    message: 'Delete this subscription? (Financial transactions will remain.)'
-                                        .tr,
-                                    okLabel: 'Delete'.tr,
-                                    danger: true,
-                                  );
-                                  if (!ok) return;
-                                  await repo.deleteSubscription(s.id);
-                                },
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 18,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => TransactionEditPage(
+                      initialKind: TxnKind.receive,
+                      customer: c,
                     ),
-                  );
-                });
-              }(),
-
-            // ---------- Transactions ----------
-            SectionTitle(
-              'Transactions ({count})'.trArgs({'count': txns.length}),
-              icon: Icons.receipt_long_outlined,
-            ),
-            if (txns.isEmpty)
-              CardBox(
-                child: Text(
-                  'No transactions recorded.'.tr,
-                  style: TextStyle(fontSize: FontSizes.caption),
+                  ),
                 ),
-              )
-            else
-              Card(
-                child: Column(
-                  children: [
-                    for (var i = 0; i < txns.length; i++) ...[
-                      SwipeActions(
-                        actions: txnSwipeActions(context, txns[i], repo),
-                        child: TxnTile(
-                          txn: txns[i],
-                          categoryName: repo.categoryName(txns[i].categoryId),
-                          showCustomer: false,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  TransactionEditPage(existing: txns[i]),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (i != txns.length - 1)
-                        Divider(
-                          height: 1,
-                          color: Theme.of(context).dividerColor,
-                        ),
-                    ],
-                  ],
-                ),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text('Manual transaction'.tr),
               ),
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  String _headerStatus(
+    BuildContext context,
+    AppRepository repo,
+    Subscription? current,
+  ) {
+    if (current == null) return 'No subscription'.tr;
+    final status = Ledger.subStatus(
+      current,
+      reminderDays: repo.settings.reminderDays,
+    );
+    if (status == SubStatus.expired) {
+      return '${'Expired'.tr} • ${J.d(current.endDate)}';
+    }
+    return '${'Active subscription'.tr} • '
+        '${Fmt.expiryLabel(Ledger.daysLeft(current))}';
+  }
+
+  Widget _countSummary(int count) => Text(
+    '{count} items'.trArgs({'count': Fmt.number(count)}),
+    style: const TextStyle(fontSize: FontSizes.caption),
+  );
+
+  Widget _emptyText(BuildContext context, String key) => Text(
+    key.tr,
+    style: TextStyle(
+      fontSize: FontSizes.caption,
+      color: SemanticColors.of(context).muted,
+    ),
+  );
+
+  Widget _headerMenu(
+    BuildContext context,
+    AppRepository repo,
+    Customer c,
+    double balance,
+    List<Subscription> subs,
+    List<Txn> txns,
+  ) {
+    final semantic = SemanticColors.of(context);
+    PopupMenuItem<String> item(
+      String value,
+      IconData icon,
+      String label, {
+      Color? color,
+    }) => PopupMenuItem(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: 19, color: color),
+          const SizedBox(width: Insets.md),
+          Text(label.tr, style: TextStyle(color: color)),
+        ],
+      ),
+    );
+    return PopupMenuButton<String>(
+      tooltip: 'More'.tr,
+      icon: const Icon(Icons.more_vert_rounded),
+      onSelected: (v) async {
+        switch (v) {
+          case 'edit':
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => ContactEditPage(existing: c)),
+            );
+          case 'call':
+            launchUrl(Uri.parse('tel:${c.phone}'));
+          case 'telegram':
+            final uname = c.telegram.replaceAll('@', '');
+            final uri = uname.isNotEmpty
+                ? Uri.parse('https://t.me/$uname')
+                : Uri.parse('https://wa.me/${c.phone}');
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          case 'copy':
+            final latestSub = subs.isEmpty ? null : subs.first;
+            final lines = <String>[
+              'Account statement • {date}'.trArgs({
+                'date': J.d(DateTime.now()),
+              }),
+              '{name}\nBalance: {amount} {status}\nSubscriptions: {count}'
+                  .trArgs({
+                    'name': c.name,
+                    'amount': Money.text(balance.abs()),
+                    'status': balance.abs() < 1
+                        ? 'Settled'.tr
+                        : balance > 0
+                        ? 'Debtor'.tr
+                        : 'Creditor'.tr,
+                    'count': subs.length,
+                  }),
+              if (latestSub != null)
+                'Latest subscription: {plan} (until {date})'.trArgs({
+                  'plan': latestSub.planName.tr,
+                  'date': J.d(latestSub.endDate),
+                }),
+            ];
+            Clipboard.setData(ClipboardData(text: lines.join('\n')));
+            if (context.mounted) showSnack(context, 'Details copied');
+          case 'statement':
+            final bytes = await PdfService.buildCustomerStatement(
+              repo: repo,
+              customer: c,
+              from: J.addMonths(DateTime.now(), -12),
+              to: DateTime.now(),
+            );
+            final ok = await Backup.shareBytes(
+              fileName:
+                  'statement-${CsvExport.safeFileComponent(c.name)}-${CsvExport.fileDate(DateTime.now())}.pdf',
+              bytes: bytes,
+              mimeType: 'application/pdf',
+            );
+            if (ok && context.mounted) {
+              showSnack(context, 'Statement created');
+            }
+          case 'delete':
+            final ok = await confirmDialog(
+              context,
+              title: 'Delete customer'.tr,
+              message:
+                  'Delete customer "{name}" with {transactions} transactions and {subscriptions} subscriptions? This cannot be undone.'
+                      .trArgs({
+                        'name': c.name,
+                        'transactions': txns.length,
+                        'subscriptions': subs.length,
+                      }),
+              okLabel: 'Delete'.tr,
+              danger: true,
+            );
+            if (!ok) return;
+            await repo.deleteCustomer(c.id);
+            if (context.mounted) Navigator.pop(context);
+        }
+      },
+      itemBuilder: (_) => [
+        item('edit', Icons.edit_outlined, 'Edit'),
+        if (c.phone.isNotEmpty) item('call', Icons.call_rounded, 'Call'),
+        if (c.telegram.isNotEmpty || c.phone.isNotEmpty)
+          item('telegram', Icons.send_rounded, 'Message on Telegram'),
+        item('copy', Icons.copy_rounded, 'Copy summary'),
+        item('statement', Icons.picture_as_pdf_outlined, 'PDF statement'),
+        item(
+          'delete',
+          Icons.delete_outline_rounded,
+          'Delete customer',
+          color: semantic.danger,
+        ),
+      ],
+    );
+  }
+
+  Widget _subscriptionCard(
+    BuildContext context,
+    AppRepository repo,
+    Subscription s, {
+    required bool isCurrent,
+    required bool isSuperseded,
+    bool embedded = false,
+  }) {
+    final semantic = SemanticColors.of(context);
+    final status = Ledger.subStatus(
+      s,
+      reminderDays: repo.settings.reminderDays,
+    );
+    final days = Ledger.daysLeft(s);
+    final statusColor = status.colorIn(semantic);
+
+    final totalDays = J.daysBetween(
+      J.startOfDay(s.startDate),
+      J.startOfDay(s.endDate),
+    );
+    final elapsed = J.daysBetween(
+      J.startOfDay(s.startDate),
+      J.startOfDay(DateTime.now()),
+    );
+    final progress = totalDays <= 0
+        ? 1.0
+        : (elapsed / totalDays).clamp(0.0, 1.0);
+
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                s.planName.tr,
+                maxLines: 2,
+                style: const TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: Insets.sm),
+            if (isSuperseded) ...[
+              TagChip('Renewed', color: semantic.payable, dense: true),
+              const SizedBox(width: Insets.xs),
+            ],
+            TagChip(
+              status == SubStatus.expired
+                  ? 'Expired'
+                  : Fmt.expiryLabel(days),
+              color: statusColor,
+              dense: true,
+            ),
+            PopupMenuButton<String>(
+              tooltip: 'More'.tr,
+              icon: const Icon(Icons.more_vert_rounded, size: 20),
+              constraints: const BoxConstraints(
+                minWidth: Taps.icon,
+                minHeight: Taps.icon,
+              ),
+              onSelected: (v) async {
+                switch (v) {
+                  case 'renew':
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SellSubscriptionPage(renewFrom: s),
+                      ),
+                    );
+                  case 'edit':
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => SellSubscriptionPage(existing: s),
+                      ),
+                    );
+                  case 'delete':
+                    final ok = await confirmDialog(
+                      context,
+                      title: 'Delete subscription'.tr,
+                      message:
+                          'Delete this subscription? (Financial transactions will remain.)'
+                              .tr,
+                      okLabel: 'Delete'.tr,
+                      danger: true,
+                    );
+                    if (!ok) return;
+                    await repo.deleteSubscription(s.id);
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'renew', child: Text('Renew'.tr)),
+                PopupMenuItem(
+                  value: 'edit',
+                  child: Text('Edit subscription'.tr),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text(
+                    'Delete'.tr,
+                    style: TextStyle(color: semantic.danger),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: Insets.sm,
+          runSpacing: Insets.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              '{from} to {to}'.trArgs({
+                'from': J.d(s.startDate),
+                'to': J.d(s.endDate),
+              }),
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                color: semantic.muted,
+              ),
+            ),
+            Text('•', style: TextStyle(color: semantic.muted)),
+            MoneyText(
+              s.amount,
+              currency: s.currency,
+              style: const TextStyle(
+                fontSize: FontSizes.caption,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        if (isCurrent) ...[
+          const SizedBox(height: Insets.md),
+          Semantics(
+            label: Fmt.expiryLabel(days),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 6,
+                color: statusColor,
+                backgroundColor: semantic.border,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+
+    if (embedded) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 6, 14),
+        decoration: BoxDecoration(
+          border: Border.all(color: semantic.border),
+          borderRadius: BorderRadius.circular(Radii.card),
+        ),
+        child: content,
+      );
+    }
+    return CardBox(
+      padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
+      child: content,
     );
   }
 }

@@ -801,7 +801,9 @@ class AppRepository extends ChangeNotifier {
           customerId: customer.id,
           subscriptionId: s.id,
           credit: true, // The full amount is charged to the customer’s balance.
-          note: note.isEmpty ? 'Sale: $title' : note,
+          note: note.isEmpty
+              ? 'Sale: {plan}'.trArgs({'plan': title.tr})
+              : note,
           createdAt: DateTime.now(),
         ),
       );

@@ -299,10 +299,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(customer.name), findsWidgets);
-    expect(
-      find.text('Subscriptions (${repo.subsOfCustomer(customer.id).length})'),
-      findsOneWidget,
-    );
+    expect(find.text('Current subscription'), findsOneWidget);
+    expect(find.text('Previous subscriptions'), findsOneWidget);
   });
 
   testWidgets('Subscription, transaction, and report pages render', (
