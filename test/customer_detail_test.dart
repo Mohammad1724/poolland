@@ -32,7 +32,7 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  Widget wrap(Widget child, {bool fa = false}) {
+  Widget wrap(Widget child, {bool fa = false, double textScale = 1}) {
     AppLocalization.languageCode = fa ? 'fa' : 'en';
     return ChangeNotifierProvider<AppRepository>.value(
       value: repo,
@@ -47,7 +47,12 @@ void main() {
         theme: AppTheme.dark(),
         builder: (context, c) => Directionality(
           textDirection: fa ? TextDirection.rtl : TextDirection.ltr,
-          child: c ?? const SizedBox(),
+          child: MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: c ?? const SizedBox(),
+          ),
         ),
         home: child,
       ),
@@ -128,6 +133,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Edit subscription'), findsOneWidget);
     expect(find.text('Delete'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('overflow menus survive narrow width and large text', (
+    tester,
+  ) async {
+    final customer = richCustomer();
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      wrap(CustomerDetailPage(customer: customer), textScale: 1.6),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byKey(const ValueKey('customer_header_menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete customer'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tapAt(const Offset(10, 700));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('customer_current_sub_menu')),
+      200,
+    );
+    await tester.tap(find.byKey(const ValueKey('customer_current_sub_menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit subscription'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

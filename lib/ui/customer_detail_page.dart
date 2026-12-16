@@ -210,7 +210,11 @@ class CustomerDetailPage extends StatelessWidget {
                     ),
                     onPressed: () => showPaymentSheet(context, customer: c),
                     icon: const Icon(Icons.call_received_rounded, size: 18),
-                    label: Text('Receive'.tr, maxLines: 1),
+                    label: Text(
+                      'Receive'.tr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 const SizedBox(width: Insets.sm),
@@ -226,7 +230,11 @@ class CustomerDetailPage extends StatelessWidget {
                       ),
                     ),
                     icon: const Icon(Icons.vpn_key_rounded, size: 18),
-                    label: Text('Sale'.tr, maxLines: 1),
+                    label: Text(
+                      'Sale'.tr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 const SizedBox(width: Insets.sm),
@@ -244,7 +252,11 @@ class CustomerDetailPage extends StatelessWidget {
                       ),
                     ),
                     icon: const Icon(Icons.autorenew_rounded, size: 18),
-                    label: Text('Renew'.tr, maxLines: 1),
+                    label: Text(
+                      'Renew'.tr,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ],
@@ -460,7 +472,11 @@ class CustomerDetailPage extends StatelessWidget {
         children: [
           Icon(icon, size: 19, color: color),
           const SizedBox(width: Insets.md),
-          Text(label.tr, style: TextStyle(color: color)),
+          // Popup menus cap their width; a long label (or large text)
+          // must wrap inside the row instead of overflowing it.
+          Flexible(
+            child: Text(label.tr, style: TextStyle(color: color)),
+          ),
         ],
       ),
     );
@@ -605,15 +621,23 @@ class CustomerDetailPage extends StatelessWidget {
             ),
             const SizedBox(width: Insets.sm),
             if (isSuperseded) ...[
-              TagChip('Renewed', color: semantic.payable, dense: true),
+              Flexible(
+                child: TagChip(
+                  'Renewed',
+                  color: semantic.payable,
+                  dense: true,
+                ),
+              ),
               const SizedBox(width: Insets.xs),
             ],
-            TagChip(
-              status == SubStatus.expired
-                  ? 'Expired'
-                  : Fmt.expiryLabel(days),
-              color: statusColor,
-              dense: true,
+            Flexible(
+              child: TagChip(
+                status == SubStatus.expired
+                    ? 'Expired'
+                    : Fmt.expiryLabel(days),
+                color: statusColor,
+                dense: true,
+              ),
             ),
             PopupMenuButton<String>(
               key: isCurrent
