@@ -465,6 +465,7 @@ class CustomerDetailPage extends StatelessWidget {
       ),
     );
     return PopupMenuButton<String>(
+      key: const ValueKey('customer_header_menu'),
       tooltip: 'More'.tr,
       icon: const Icon(Icons.more_vert_rounded),
       onSelected: (v) async {
@@ -615,6 +616,9 @@ class CustomerDetailPage extends StatelessWidget {
               dense: true,
             ),
             PopupMenuButton<String>(
+              key: isCurrent
+                  ? const ValueKey('customer_current_sub_menu')
+                  : null,
               tooltip: 'More'.tr,
               icon: const Icon(Icons.more_vert_rounded, size: 20),
               constraints: const BoxConstraints(
