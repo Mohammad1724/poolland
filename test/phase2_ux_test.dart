@@ -127,19 +127,16 @@ void main() {
 
       await tester.tap(find.byType(FilterToggleButton));
       await tester.pumpAndSettle();
-      expect(find.byType(AppChoiceChip), findsNWidgets(3));
+      // One chip system: 3 filter chips + 3 sort chips, no duplicate
+      // active-filter pill.
+      expect(find.byType(AppChoiceChip), findsNWidgets(6));
+      expect(find.byType(FilterPill), findsNothing);
 
-      // Picking a filter shows a removable pill.
       final debtorsChip = find.ancestor(
         of: find.textContaining('Debtors'),
         matching: find.byType(AppChoiceChip),
       );
-      await tester.tap(debtorsChip);
-      await tester.pumpAndSettle();
-      expect(find.byType(FilterPill), findsOneWidget);
-
-      // Tapping the pill clears the filter again.
-      await tester.tap(find.byType(FilterPill));
+      await tester.tap(debtorsChip.first);
       await tester.pumpAndSettle();
       expect(find.byType(FilterPill), findsNothing);
       expect(tester.takeException(), isNull);

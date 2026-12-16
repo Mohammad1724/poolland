@@ -865,6 +865,7 @@ void main() {
       // transition post-frame; the next lands mid-animation.
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(milliseconds: 60));
       // Mid-transition: row is fading/sliding, not swapped instantly.
       final transition = tester.widget<Opacity>(
         find.byKey(const ValueKey('donut_kind_transition')),

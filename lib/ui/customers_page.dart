@@ -703,7 +703,7 @@ class _SummaryBalancePill extends StatelessWidget {
         borderRadius: BorderRadius.circular(Radii.field),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 62),
+          constraints: const BoxConstraints(minHeight: 68),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: selected
