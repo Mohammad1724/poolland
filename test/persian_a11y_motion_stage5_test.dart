@@ -90,7 +90,7 @@ void main() {
     test('chart axis uses Persian unit words, not Latin suffixes', () {
       AppLocalization.languageCode = 'fa';
       Fmt.persianDigits = true;
-      expect(Fmt.axisShort(1500000), '۱٫۵ میلیون');
+      expect(Fmt.axisShort(1500000), '۱·۵ میلیون');
       expect(Fmt.axisShort(340000), contains('هزار'));
       expect(Fmt.axisShort(2500000000), contains('میلیارد'));
       AppLocalization.languageCode = 'en';

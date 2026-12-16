@@ -1118,14 +1118,32 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  Widget _countSummary(BuildContext context, int count) => Text(
-    Fmt.number(count),
-    style: TextStyle(
-      fontSize: FontSizes.body,
-      fontWeight: FontWeight.w800,
-      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.8),
-    ),
-  );
+  Widget _countSummary(BuildContext context, int count) {
+    final scheme = Theme.of(context).colorScheme;
+    // A visible chip, not a bare digit stranded by the chevron; the
+    // Persian «۰» glyph is tiny in Vazirmatn, so a zero is scaled up
+    // to read at the same weight as any other count.
+    return Container(
+      key: const ValueKey('pending_count_chip'),
+      constraints: const BoxConstraints(minWidth: 28),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        Fmt.number(count),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          // Zero at title size: Vazirmatn's «۰» is a tiny dot.
+          fontSize: count == 0 ? FontSizes.title : FontSizes.body,
+          height: 1,
+          fontWeight: FontWeight.w800,
+          color: scheme.onSurface.withValues(alpha: 0.85),
+        ),
+      ),
+    );
+  }
 
   /// Unregistered bank-SMS transactions awaiting review, as a
   /// collapsible menu on the personal dashboard. The queue itself is
@@ -1427,9 +1445,11 @@ class _DashboardPageState extends State<DashboardPage>
                   forceStrutHeight: true,
                 ),
                 style: TextStyle(
-                  // Display size for every count alike: at headline
-                  // size the Persian «۰» read as a tiny dot.
-                  fontSize: FontSizes.display,
+                  // Display size for every count; a lone zero goes
+                  // hero size inside the same line box, because
+                  // Vazirmatn's «۰» read as a tiny red dot beside
+                  // ۵۸/۳۵/۱ on the phone. Layout height is unchanged.
+                  fontSize: count == 0 ? FontSizes.hero : FontSizes.display,
                   height: 1.2,
                   fontWeight: FontWeight.w800,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -1777,6 +1797,7 @@ class _DashboardPageState extends State<DashboardPage>
                   Icons.trending_up_rounded,
                 ),
               ),
+              const SizedBox(width: 12),
               Container(
                 width: 1,
                 height: 36,
@@ -2085,7 +2106,9 @@ class _DashboardPageState extends State<DashboardPage>
                 ] else
                   Center(
                     child: Icon(
-                      Icons.chevron_right_rounded,
+                      Directionality.of(context) == TextDirection.rtl
+                          ? Icons.chevron_left_rounded
+                          : Icons.chevron_right_rounded,
                       size: 18,
                       color: onSurface.withValues(alpha: 0.45),
                     ),
@@ -2284,13 +2307,15 @@ class _DashboardPageState extends State<DashboardPage>
         children: [receivable, const SizedBox(height: 10), payable],
       );
     }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: receivable),
-        const SizedBox(width: 10),
-        Expanded(child: payable),
-      ],
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: receivable),
+          const SizedBox(width: 10),
+          Expanded(child: payable),
+        ],
+      ),
     );
   }
 

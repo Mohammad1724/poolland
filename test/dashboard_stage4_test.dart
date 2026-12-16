@@ -151,7 +151,13 @@ void main() {
       final value = tester.widget<Text>(
         find.byKey(ValueKey('customer_count_$label')),
       );
-      expect(value.style!.fontSize, 24, reason: label);
+      // Display size, except a lone zero at hero size inside the
+      // same line box (Vazirmatn «۰» is a tiny dot at 24).
+      expect(
+        value.style!.fontSize,
+        value.data == '0' ? 32 : 24,
+        reason: label,
+      );
     }
 
     // The old default sections are hidden until arranged back in.
@@ -327,11 +333,37 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Supermarket'), findsOneWidget);
     expect(find.textContaining('No customer'), findsNothing);
-    // Note, date and Cash share the single subtitle line.
+    // Date first, note after: the note ellipsizes, never the date.
     final sub = find.textContaining('Blue Bank');
     expect(sub, findsOneWidget);
-    expect(tester.widget<Text>(sub).data, contains('Cash'));
+    final subData = tester.widget<Text>(sub).data!;
+    expect(subData, contains('Cash'));
+    expect(subData.indexOf('Blue Bank'), greaterThan(0));
     expect(tester.widget<Text>(sub).maxLines, 1);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('txn row: contained category segment is not repeated',
+      (tester) async {
+    final now = DateTime(2026, 12, 15, 11, 19);
+    await tester.pumpWidget(
+      wrap(
+        TxnTile(
+          txn: Txn(
+            id: 'x2',
+            kind: TxnKind.income,
+            amount: 400000,
+            date: now,
+            scope: TxnScope.business,
+            createdAt: now,
+          ),
+          categoryName: 'Subscription renewal › Renewal',
+          customerName: 'Ali',
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Subscription renewal'), findsOneWidget);
+    expect(find.textContaining('› Renewal'), findsNothing);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('personal: chart shown, breakdown and budgets hidden',

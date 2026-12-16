@@ -78,6 +78,12 @@ void main() {
     test('keeps the negative sign', () {
       expect(Fmt.compactMoney(-2500000), '−2.5 million Toman');
     });
+
+    test('Persian decimal is a middle dot, not a slash-like ٫', () {
+      final s = Fmt.compactMoney(12880000, symbol: 'تومان', persian: true);
+      expect(s, contains('۱۲·۸۸'));
+      expect(s, isNot(contains('٫')));
+    });
   });
 
   group('Fmt.percent', () {

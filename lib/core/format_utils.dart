@@ -137,7 +137,10 @@ class Fmt {
       out = _plainDecimal.format(v);
     }
     final sign = value < 0 ? '−' : '';
-    final body = '${_signed(sign, _localize(out, fa), fa)} $symbol';
+    // Middle-dot decimal like percent: Vazirmatn draws ٫ as a slash,
+    // so «۱۲٫۸۸ میلیون» read as «12/88» on the phone.
+    final localized = _localize(out, fa).replaceAll('٫', '·');
+    final body = '${_signed(sign, localized, fa)} $symbol';
     return fa && symbol.isNotEmpty ? '\u2067${body.trim()}\u2069' : body;
   }
 
@@ -283,7 +286,7 @@ class Fmt {
     } else {
       s = v.toStringAsFixed(0);
     }
-    return usePersianDigits ? toFaDigits(s).replaceAll('.', '٫') : s;
+    return usePersianDigits ? toFaDigits(s).replaceAll('.', '·') : s;
   }
 
   /// Format a clock time, e.g. 14:30.

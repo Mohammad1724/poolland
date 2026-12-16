@@ -1360,12 +1360,22 @@ class TxnTile extends StatelessWidget {
     final noteText = hasNote ? txn.note.trim().tr : '';
     // Collapse repeated path segments («سوپرمارکت › سوپرمارکت» → one name)
     // wherever the category label came from.
-    final catText = categoryName
+    final catParts = categoryName
         .split('›')
         .map((e) => e.trim().tr)
         .where((e) => e.isNotEmpty)
         .toSet()
-        .join(' › ');
+        .toList();
+    // «تمدید اشتراک › تمدید» repeats itself: drop a segment that is
+    // already contained in another segment of the same path.
+    catParts.removeWhere(
+      (part) => catParts.any(
+        (other) =>
+            other != part &&
+            other.toLowerCase().contains(part.toLowerCase()),
+      ),
+    );
+    final catText = catParts.join(' › ');
     final title = catText.isNotEmpty ? catText : (hasNote ? noteText : '—');
     final hasTime = txn.date.hour != 0 || txn.date.minute != 0;
     // Personal rows have no customer concept, and «No customer» is noise
@@ -1376,11 +1386,13 @@ class TxnTile extends StatelessWidget {
         txn.scope != TxnScope.personal &&
         customerName != null &&
         customerName != 'No customer'.tr;
+    // Date/customer first, note last: the note is the part that may
+    // ellipsize, never the date or who it was for.
     final sub = <String>[
-      if (hasNote && noteText != title) noteText,
       J.d(txn.date),
       if (hasTime) Fmt.clock(txn.date),
       if (showCust) customerName!,
+      if (hasNote && noteText != title) noteText,
       if (txn.kind.isProfitKind) (txn.credit ? 'Credit'.tr : 'Cash'.tr),
       if (txn.kind == TxnKind.refund)
         (txn.credit ? 'Debt cancellation' : 'Cash refund').tr,
@@ -1675,368 +1687,368 @@ class FilterToggleButton extends StatelessWidget {
                   ),
                 ),
                 child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(
-                      Icons.tune_rounded,
-                      size: 20,
-                      color: highlighted ? scheme.primary : null,
-                    ),
-                    if (activeCount > 0)
-                      PositionedDirectional(
-                        top: 8,
-                        end: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            Fmt.number(activeCount),
-                            style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              fontWeight: FontWeight.w700,
-                              color: scheme.onPrimary,
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(
+                        Icons.tune_rounded,
+                        size: 20,
+                        color: highlighted ? scheme.primary : null,
+                      ),
+                      if (activeCount > 0)
+                        PositionedDirectional(
+                          top: 8,
+                          end: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.primary,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              Fmt.number(activeCount),
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onPrimary,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
+    }
   }
-}
 
-/// Removable chip describing one active filter; tapping it clears that filter.
-class FilterPill extends StatelessWidget {
-  const FilterPill({
-    super.key,
-    required this.label,
-    required this.onClear,
-    this.icon,
-  });
+  /// Removable chip describing one active filter; tapping it clears that filter.
+  class FilterPill extends StatelessWidget {
+    const FilterPill({
+      super.key,
+      required this.label,
+      required this.onClear,
+      this.icon,
+    });
 
-  final String label;
-  final VoidCallback onClear;
-  final IconData? icon;
+    final String label;
+    final VoidCallback onClear;
+    final IconData? icon;
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return AppChip(
-      label: Text(label),
-      icon: icon,
-      selected: true,
-      semanticLabel: 'Clear filter: {filter}'.trArgs({'filter': label}),
-      trailing: Icon(Icons.close_rounded, size: 16, color: scheme.primary),
-      onTap: onClear,
-    );
+    @override
+    Widget build(BuildContext context) {
+      final scheme = Theme.of(context).colorScheme;
+      return AppChip(
+        label: Text(label),
+        icon: icon,
+        selected: true,
+        semanticLabel: 'Clear filter: {filter}'.trArgs({'filter': label}),
+        trailing: Icon(Icons.close_rounded, size: 16, color: scheme.primary),
+        onTap: onClear,
+      );
+    }
   }
-}
 
-/// ---------------- Swipe hint ----------------
-/// Revealed behind a row while it is being swiped: the icon and the name of the
-/// action the swipe will perform.
-///
-/// A gesture has nothing to tap, so the hint is what makes it discoverable and
-/// what tells the two directions apart. The action itself is confirmed by the
-/// row snapping back (the row is never dismissed), so nothing disappears from
-/// the list.
-class SwipeHint extends StatelessWidget {
-  const SwipeHint({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.alignment,
-    this.borderRadius,
-  });
+  /// ---------------- Swipe hint ----------------
+  /// Revealed behind a row while it is being swiped: the icon and the name of the
+  /// action the swipe will perform.
+  ///
+  /// A gesture has nothing to tap, so the hint is what makes it discoverable and
+  /// what tells the two directions apart. The action itself is confirmed by the
+  /// row snapping back (the row is never dismissed), so nothing disappears from
+  /// the list.
+  class SwipeHint extends StatelessWidget {
+    const SwipeHint({
+      super.key,
+      required this.icon,
+      required this.label,
+      required this.color,
+      required this.alignment,
+      this.borderRadius,
+    });
 
-  final IconData icon;
-  final String label;
-  final Color color;
+    final IconData icon;
+    final String label;
+    final Color color;
 
-  /// Where the hint sits: the leading edge for a right swipe, the trailing edge
-  /// for a left swipe.
-  final AlignmentGeometry alignment;
-  final BorderRadius? borderRadius;
+    /// Where the hint sits: the leading edge for a right swipe, the trailing edge
+    /// for a left swipe.
+    final AlignmentGeometry alignment;
+    final BorderRadius? borderRadius;
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      alignment: alignment,
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: borderRadius,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: Insets.sm),
-          Flexible(
-            child: Text(
-              label.tr,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: FontSizes.body,
-                fontWeight: FontWeight.w700,
-                color: color,
+    @override
+    Widget build(BuildContext context) {
+      return Container(
+        alignment: alignment,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: borderRadius,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: Insets.sm),
+            Flexible(
+              child: Text(
+                label.tr,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
               ),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Runs [action] on the frame after a swipe has been let go, so a swiped row
-/// is already on its way home before anything opens over it.
-///
-/// `Dismissible` slides its row a full row-width off-screen *before* it calls
-/// `confirmDismiss`, and it leaves the row there until that future resolves.
-/// Awaiting a sheet or a page inside the callback therefore parks the row off
-/// screen for the whole time the sheet is open — visible as a coloured gap in
-/// the list through the sheet's translucent barrier. Returning `false`
-/// straight away and opening on the next frame lets the row spring home and
-/// the sheet rise at the same time.
-///
-/// Use it like this:
-///
-/// ```dart
-/// confirmDismiss: (direction) {
-///   afterSwipeSnapBack(context, () => showPaymentSheet(context, ...));
-///   return Future.value(false);
-/// },
-/// ```
-void afterSwipeSnapBack(BuildContext context, Future<void> Function() action) {
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!context.mounted) return;
-    action();
-  });
-}
-
-/// ---------------- Status dot ----------------
-/// Tiny colored dot for a status that would otherwise need a full chip.
-///
-/// The label is not dropped: screen readers announce it and long-pressing the
-/// dot shows it as a tooltip.
-class StatusDot extends StatelessWidget {
-  const StatusDot({
-    super.key,
-    required this.color,
-    required this.label,
-    this.size = 8,
-  });
-
-  final Color color;
-  final String label;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: label.tr,
-      child: Tooltip(
-        message: label.tr,
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ],
         ),
-      ),
-    );
-  }
-}
-
-/// The dashed rule of a ledger page drawing itself under the empty-state
-/// icon; a small dot rides the tip like a pen while it is still moving.
-class _DashLinePainter extends CustomPainter {
-  _DashLinePainter({required this.t, required this.line, required this.tip});
-
-  final double t;
-  final Color line;
-  final Color tip;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (t <= 0) return;
-    const dash = 9.0;
-    const gap = 6.5;
-    final y = size.height / 2 + 2;
-    final total = size.width * t;
-    final paint = Paint()
-      ..color = line
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round;
-    var x = 0.0;
-    while (x < total) {
-      final end = x + dash > total ? total : x + dash;
-      if (end > x) canvas.drawLine(Offset(x, y), Offset(end, y), paint);
-      x += dash + gap;
-    }
-    if (t < 1) {
-      canvas.drawCircle(Offset(total, y), 2.4, Paint()..color = tip);
+      );
     }
   }
 
-  @override
-  bool shouldRepaint(_DashLinePainter old) =>
-      old.t != t || old.line != line || old.tip != tip;
-}
-
-/// The little grab handle at the top of every bottom sheet.
-///
-/// One shared widget instead of ten hand-rolled containers: always
-/// centered, always 44x4 with soft corners — in every sheet of the app
-/// (ledger, payment, quick record, SMS review, pickers...). `Align` keeps
-/// it centered even inside `CrossAxisAlignment.stretch` columns, which is
-/// where the old handles used to stretch to the full sheet width.
-class SheetHandle extends StatelessWidget {
-  const SheetHandle({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.topCenter,
-      child: Container(
-        width: 44,
-        height: 4,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.onSurface
-              .withValues(alpha: 0.22),
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-    );
-  }
-}
-
-/// ---------------- Copy on long-press ----------------
-/// Long-press any money amount to copy the plain number to the clipboard.
-///
-/// Feedback: a haptic tick, the number pops, and a small "Copied" chip
-/// floats up and fades. No dialogs, no menus — the fastest possible path
-/// from "I see this number" to "it is in the clipboard".
-class CopyMoney extends StatefulWidget {
-  const CopyMoney({super.key, required this.value, required this.child});
-
-  final double value;
-  final Widget child;
-
-  @override
-  State<CopyMoney> createState() => _CopyMoneyState();
-}
-
-class _CopyMoneyState extends State<CopyMoney> {
-  bool _pop = false;
-
-  Future<void> _copy() async {
-    Haptics.tap();
-    await Clipboard.setData(
-      ClipboardData(text: widget.value.round().toString()),
-    );
-    if (!mounted) return;
-    setState(() => _pop = true);
-    Future.delayed(const Duration(milliseconds: 240), () {
-      if (mounted) setState(() => _pop = false);
+  /// Runs [action] on the frame after a swipe has been let go, so a swiped row
+  /// is already on its way home before anything opens over it.
+  ///
+  /// `Dismissible` slides its row a full row-width off-screen *before* it calls
+  /// `confirmDismiss`, and it leaves the row there until that future resolves.
+  /// Awaiting a sheet or a page inside the callback therefore parks the row off
+  /// screen for the whole time the sheet is open — visible as a coloured gap in
+  /// the list through the sheet's translucent barrier. Returning `false`
+  /// straight away and opening on the next frame lets the row spring home and
+  /// the sheet rise at the same time.
+  ///
+  /// Use it like this:
+  ///
+  /// ```dart
+  /// confirmDismiss: (direction) {
+  ///   afterSwipeSnapBack(context, () => showPaymentSheet(context, ...));
+  ///   return Future.value(false);
+  /// },
+  /// ```
+  void afterSwipeSnapBack(BuildContext context, Future<void> Function() action) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      action();
     });
-    _showChip();
   }
 
-  void _showChip() {
-    if (!Motion.motionEnabled) return;
-    final overlay = Overlay.maybeOf(context, rootOverlay: true);
-    final box = context.findRenderObject();
-    if (overlay == null || box is! RenderBox || !box.hasSize) return;
-    final at = box.localToGlobal(box.size.center(Offset.zero));
-    late final OverlayEntry entry;
-    entry = OverlayEntry(
-      builder: (_) => _CopyChip(
-        at: at,
-        onDone: () {
-          if (entry.mounted) entry.remove();
-        },
-      ),
-    );
-    overlay.insert(entry);
+  /// ---------------- Status dot ----------------
+  /// Tiny colored dot for a status that would otherwise need a full chip.
+  ///
+  /// The label is not dropped: screen readers announce it and long-pressing the
+  /// dot shows it as a tooltip.
+  class StatusDot extends StatelessWidget {
+    const StatusDot({
+      super.key,
+      required this.color,
+      required this.label,
+      this.size = 8,
+    });
+
+    final Color color;
+    final String label;
+    final double size;
+
+    @override
+    Widget build(BuildContext context) {
+      return Semantics(
+        label: label.tr,
+        child: Tooltip(
+          message: label.tr,
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+        ),
+      );
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onLongPress: _copy,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 1, end: _pop ? 1.10 : 1),
-        duration: const Duration(milliseconds: 130),
-        curve: Curves.easeOut,
-        builder: (context, scale, child) =>
-            Transform.scale(scale: scale, child: child),
-        child: widget.child,
-      ),
-    );
-  }
-}
+  /// The dashed rule of a ledger page drawing itself under the empty-state
+  /// icon; a small dot rides the tip like a pen while it is still moving.
+  class _DashLinePainter extends CustomPainter {
+    _DashLinePainter({required this.t, required this.line, required this.tip});
 
-class _CopyChip extends StatefulWidget {
-  const _CopyChip({required this.at, required this.onDone});
+    final double t;
+    final Color line;
+    final Color tip;
 
-  final Offset at;
-  final VoidCallback onDone;
+    @override
+    void paint(Canvas canvas, Size size) {
+      if (t <= 0) return;
+      const dash = 9.0;
+      const gap = 6.5;
+      final y = size.height / 2 + 2;
+      final total = size.width * t;
+      final paint = Paint()
+        ..color = line
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round;
+      var x = 0.0;
+      while (x < total) {
+        final end = x + dash > total ? total : x + dash;
+        if (end > x) canvas.drawLine(Offset(x, y), Offset(end, y), paint);
+        x += dash + gap;
+      }
+      if (t < 1) {
+        canvas.drawCircle(Offset(total, y), 2.4, Paint()..color = tip);
+      }
+    }
 
-  @override
-  State<_CopyChip> createState() => _CopyChipState();
-}
-
-class _CopyChipState extends State<_CopyChip>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c =
-      AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: 950),
-        )
-        ..addListener(() {
-          if (_c.isCompleted) widget.onDone();
-        })
-        ..forward();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
+    @override
+    bool shouldRepaint(_DashLinePainter old) =>
+        old.t != t || old.line != line || old.tip != tip;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _c,
-        builder: (context, child) {
-          final t = _c.value;
-          final appear = Curves.easeOutBack.transform(
-            (t / 0.22).clamp(0.0, 1.0),
-          );
-          final fade = t < 0.72 ? 1.0 : 1 - ((t - 0.72) / 0.28).clamp(0.0, 1.0);
-          final rise = 30 * Curves.easeOutCubic.transform(t);
-          return Opacity(
-            opacity: fade,
-            child: Transform.translate(
-              offset: Offset(widget.at.dx - 46, widget.at.dy - 52 - rise),
-              child: Transform.scale(scale: appear, child: child),
+  /// The little grab handle at the top of every bottom sheet.
+  ///
+  /// One shared widget instead of ten hand-rolled containers: always
+  /// centered, always 44x4 with soft corners — in every sheet of the app
+  /// (ledger, payment, quick record, SMS review, pickers...). `Align` keeps
+  /// it centered even inside `CrossAxisAlignment.stretch` columns, which is
+  /// where the old handles used to stretch to the full sheet width.
+  class SheetHandle extends StatelessWidget {
+    const SheetHandle({super.key});
+
+    @override
+    Widget build(BuildContext context) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: Container(
+          width: 44,
+          height: 4,
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.onSurface
+                .withValues(alpha: 0.22),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      );
+    }
+  }
+
+  /// ---------------- Copy on long-press ----------------
+  /// Long-press any money amount to copy the plain number to the clipboard.
+  ///
+  /// Feedback: a haptic tick, the number pops, and a small "Copied" chip
+  /// floats up and fades. No dialogs, no menus — the fastest possible path
+  /// from "I see this number" to "it is in the clipboard".
+  class CopyMoney extends StatefulWidget {
+    const CopyMoney({super.key, required this.value, required this.child});
+
+    final double value;
+    final Widget child;
+
+    @override
+    State<CopyMoney> createState() => _CopyMoneyState();
+  }
+
+  class _CopyMoneyState extends State<CopyMoney> {
+    bool _pop = false;
+
+    Future<void> _copy() async {
+      Haptics.tap();
+      await Clipboard.setData(
+        ClipboardData(text: widget.value.round().toString()),
+      );
+      if (!mounted) return;
+      setState(() => _pop = true);
+      Future.delayed(const Duration(milliseconds: 240), () {
+        if (mounted) setState(() => _pop = false);
+      });
+      _showChip();
+    }
+
+    void _showChip() {
+      if (!Motion.motionEnabled) return;
+      final overlay = Overlay.maybeOf(context, rootOverlay: true);
+      final box = context.findRenderObject();
+      if (overlay == null || box is! RenderBox || !box.hasSize) return;
+      final at = box.localToGlobal(box.size.center(Offset.zero));
+      late final OverlayEntry entry;
+      entry = OverlayEntry(
+        builder: (_) => _CopyChip(
+          at: at,
+          onDone: () {
+            if (entry.mounted) entry.remove();
+          },
+        ),
+      );
+      overlay.insert(entry);
+    }
+
+    @override
+    Widget build(BuildContext context) {
+      return GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onLongPress: _copy,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 1, end: _pop ? 1.10 : 1),
+          duration: const Duration(milliseconds: 130),
+          curve: Curves.easeOut,
+          builder: (context, scale, child) =>
+              Transform.scale(scale: scale, child: child),
+          child: widget.child,
+        ),
+      );
+    }
+  }
+
+  class _CopyChip extends StatefulWidget {
+    const _CopyChip({required this.at, required this.onDone});
+
+    final Offset at;
+    final VoidCallback onDone;
+
+    @override
+    State<_CopyChip> createState() => _CopyChipState();
+  }
+
+  class _CopyChipState extends State<_CopyChip>
+      with SingleTickerProviderStateMixin {
+    late final AnimationController _c =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 950),
+          )
+          ..addListener(() {
+            if (_c.isCompleted) widget.onDone();
+          })
+          ..forward();
+
+    @override
+    void dispose() {
+      _c.dispose();
+      super.dispose();
+    }
+
+    @override
+    Widget build(BuildContext context) {
+      final scheme = Theme.of(context).colorScheme;
+      return IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, child) {
+            final t = _c.value;
+            final appear = Curves.easeOutBack.transform(
+              (t / 0.22).clamp(0.0, 1.0),
+            );
+            final fade = t < 0.72 ? 1.0 : 1 - ((t - 0.72) / 0.28).clamp(0.0, 1.0);
+            final rise = 30 * Curves.easeOutCubic.transform(t);
+            return Opacity(
+              opacity: fade,
+              child: Transform.translate(
+                offset: Offset(widget.at.dx - 46, widget.at.dy - 52 - rise),
+                child: Transform.scale(scale: appear, child: child),
             ),
           );
         },
@@ -2277,7 +2289,10 @@ class _SwipeActionsState extends State<SwipeActions>
           final raw = _current;
           final t = raw.clamp(0.0, 1.0);
           final dx = _sign(context) * widget.panelWidth * t;
-          return Stack(
+          // Clip: the shifted row must not paint its title over the
+          // card border/edge while the actions are revealed.
+          return ClipRect(
+            child: Stack(
             children: [
               Positioned.fill(
                 // Closed (or closing) panel buttons are invisible: keep
@@ -2326,6 +2341,7 @@ class _SwipeActionsState extends State<SwipeActions>
                     : child,
               ),
             ],
+            ),
           );
         },
         child: widget.child,
