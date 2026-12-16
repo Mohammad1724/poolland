@@ -255,9 +255,17 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
       _selected = null;
     });
     if (Motion.on(context)) {
-      _sweep.duration = Motion.page;
-      _sweep.forward(from: 0);
-      _kindAnim.forward(from: 0);
+      // Start after the frame that swaps the kind: forwarding
+      // synchronously inside the tap/setState notifies the
+      // AnimatedBuilders mid-gesture and can surface as framework
+      // exceptions; post-frame the new row is mounted and both
+      // controllers tick cleanly to completion.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _kind != kind) return;
+        _sweep.duration = Motion.page;
+        _sweep.forward(from: 0);
+        _kindAnim.forward(from: 0);
+      });
     } else {
       _sweep.value = 1;
       _kindAnim.value = 1;

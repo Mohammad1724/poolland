@@ -859,8 +859,11 @@ void main() {
           ),
         ),
       );
-      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 800));
       await tester.tap(find.byKey(const ValueKey('donut_toggle_incomes')));
+      // First frame mounts the incoming row and starts the
+      // transition post-frame; the next lands mid-animation.
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
       // Mid-transition: row is fading/sliding, not swapped instantly.
       final transition = tester.widget<Opacity>(
@@ -875,7 +878,11 @@ void main() {
         ),
       );
       expect(transform.transform.getTranslation().x, isNot(0));
-      await tester.pump(const Duration(milliseconds: 400));
+      // Bounded pumps past every duration (page 320ms, quick
+      // 200ms, ink ripple) so nothing is left running or pending.
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.hasRunningAnimations, isFalse);
       final settled = tester.widget<Opacity>(
         find.byKey(const ValueKey('donut_kind_transition')),
       );

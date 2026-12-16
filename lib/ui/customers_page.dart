@@ -226,12 +226,16 @@ class _CustomersPageState extends State<CustomersPage> {
               ),
               if (repo.activeCustomers.isNotEmpty) ...[
                 const SizedBox(height: 8),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _SummaryBalancePill(
+                // No IntrinsicHeight: its intrinsic estimate
+                // under-measures the two text lines and squeezed
+                // the pill Column into a bottom overflow. Both
+                // pills share the same two-line structure and
+                // min-height, so they stay equal without it.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _SummaryBalancePill(
                         label: 'Debtors'.tr,
                         count: debtorCustomers.length,
                         amount: totalDebt,
@@ -258,9 +262,8 @@ class _CustomersPageState extends State<CustomersPage> {
                               : _Filter.creditors;
                         }),
                       ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ],
               AnimatedSize(
@@ -700,8 +703,8 @@ class _SummaryBalancePill extends StatelessWidget {
         borderRadius: BorderRadius.circular(Radii.field),
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 56),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          constraints: const BoxConstraints(minHeight: 62),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
             color: selected
                 ? color.withValues(alpha: 0.13)
@@ -739,6 +742,7 @@ class _SummaryBalancePill extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: FontSizes.caption,
+                        height: 1.25,
                         fontWeight: FontWeight.w600,
                         color: onSurface.withValues(alpha: 0.78),
                       ),
@@ -755,7 +759,8 @@ class _SummaryBalancePill extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: FontSizes.body,
+                    fontSize: FontSizes.title,
+                    height: 1.3,
                     fontWeight: FontWeight.w800,
                     color: color,
                   ),
