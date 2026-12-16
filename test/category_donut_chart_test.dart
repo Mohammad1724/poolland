@@ -430,15 +430,18 @@ void main() {
       expect(amount.data, '۵·۳');
       expect(find.text('میلیون'), findsOneWidget);
       // Amount stays within the centre column, which itself is inside
-      // the donut hole: it cannot run under the slices.
-      final centreWidth = tester
-          .getSize(find.byKey(const ValueKey('donut_center')))
-          .width;
-      expect(centreWidth, lessThanOrEqualTo(70));
-      expect(
-        tester.getSize(amountFinder).width,
-        lessThanOrEqualTo(centreWidth),
+      // the donut hole: it cannot run under the slices. Measure the
+      // rendered rect, not the Text's layout size: the FittedBox
+      // scaleDown shrinks the glyphs to the bounded centre width, and
+      // getSize would report the pre-scale layout width instead.
+      final centreRect = tester.getRect(
+        find.byKey(const ValueKey('donut_center')),
       );
+      expect(centreRect.width, lessThanOrEqualTo(70));
+      final amountRect = tester.getRect(amountFinder);
+      expect(amountRect.width, lessThanOrEqualTo(centreRect.width + 0.5));
+      expect(amountRect.left, greaterThanOrEqualTo(centreRect.left - 0.5));
+      expect(amountRect.right, lessThanOrEqualTo(centreRect.right + 0.5));
       // Dark theme: centre amount lightened enough to read.
       expect(
         HSLColor.fromColor(amount.style!.color!).lightness,
@@ -479,18 +482,37 @@ void main() {
       // Sheet: title, total at the top, aggregated categories
       // largest first with amount and percent of the overall total
       // (1100): Transport 87 = 7.9%, Fun 60 = 5.5%, Gifts 40 = 3.6%.
-      expect(find.byKey(const ValueKey('donut_other_sheet')), findsOneWidget);
-      expect(find.text('Other expenses'), findsOneWidget);
-      expect(find.text('187 Toman'), findsOneWidget);
-      expect(find.text('Transport'), findsOneWidget);
-      expect(find.text('87 Toman'), findsOneWidget);
-      expect(find.text('7.9%'), findsOneWidget);
-      expect(find.text('Fun'), findsOneWidget);
-      expect(find.text('60 Toman'), findsOneWidget);
-      expect(find.text('5.5%'), findsOneWidget);
-      expect(find.text('Gifts'), findsOneWidget);
-      expect(find.text('40 Toman'), findsOneWidget);
-      expect(find.text('3.6%'), findsOneWidget);
+      final sheet = find.byKey(const ValueKey('donut_other_sheet'));
+      expect(sheet, findsOneWidget);
+      Finder inSheet(String text) =>
+          find.descendant(of: sheet, matching: find.text(text));
+      expect(inSheet('Other expenses'), findsOneWidget);
+      expect(inSheet('187 Toman'), findsOneWidget);
+      expect(inSheet('Transport'), findsOneWidget);
+      expect(inSheet('87 Toman'), findsOneWidget);
+      expect(inSheet('7.9%'), findsOneWidget);
+      expect(inSheet('Fun'), findsOneWidget);
+      expect(inSheet('60 Toman'), findsOneWidget);
+      expect(inSheet('5.5%'), findsOneWidget);
+      expect(inSheet('Gifts'), findsOneWidget);
+      expect(inSheet('40 Toman'), findsOneWidget);
+      expect(inSheet('3.6%'), findsOneWidget);
+      // Row keys carry the same sorted order as the visible rows.
+      expect(
+        tester.widget<Text>(
+          find.byKey(const ValueKey('donut_other_name_0')),
+        ).data,
+        'Transport',
+      );
+      expect(
+        tester.widget<Text>(
+          find.byKey(const ValueKey('donut_other_percent_0')),
+        ).data,
+        '7.9%',
+      );
+      // 'Food' is a top-3 legend row, not part of the sheet.
+      expect(inSheet('Food'), findsNothing);
+      expect(find.text('Food'), findsOneWidget);
       final rowTops = [
         for (var i = 0; i < 3; i++)
           tester.getTopLeft(find.byKey(ValueKey('donut_other_row_$i'))).dy,
@@ -503,10 +525,18 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
       expect(find.byKey(const ValueKey('donut_other_sheet')), findsOneWidget);
 
-      // Tap outside dismisses.
+      // Tap outside dismisses. The extra pump lets the dialog route
+      // leave the tree after its exit transition completes.
       await tester.tapAt(const Offset(20, 20));
+      // First pump starts the exit ticker's frame; the second runs
+      // the 220ms transition; the third removes the route.
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       expect(find.byKey(const ValueKey('donut_other_sheet')), findsNothing);
+      expect(find.text('Transport'), findsNothing);
+      // The legend behind the sheet is untouched.
+      expect(find.text('Food'), findsOneWidget);
       expect(find.text('Total expenses'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -542,7 +572,9 @@ void main() {
       // Back dismisses the sheet, not the page.
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
       await navigator.maybePop();
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       expect(find.byKey(const ValueKey('donut_other_sheet')), findsNothing);
       expect(find.text('Total incomes'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -581,17 +613,53 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.byKey(const ValueKey('donut_legend_3')));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('سایر هزینه‌ها'), findsOneWidget);
-      expect(find.text('درمان'), findsOneWidget);
-      expect(find.text('پوشاک'), findsOneWidget);
+      final sheet = find.byKey(const ValueKey('donut_other_sheet'));
+      expect(sheet, findsOneWidget);
+      Finder inSheet(String text) =>
+          find.descendant(of: sheet, matching: find.text(text));
+      expect(inSheet('سایر هزینه‌ها'), findsOneWidget);
+      // The user's own Persian category names, as-is, largest first.
+      expect(inSheet('درمان'), findsOneWidget);
+      expect(inSheet('پوشاک'), findsOneWidget);
+      expect(
+        tester.widget<Text>(
+          find.byKey(const ValueKey('donut_other_name_0')),
+        ).data,
+        'درمان',
+      );
+      expect(
+        tester.widget<Text>(
+          find.byKey(const ValueKey('donut_other_name_1')),
+        ).data,
+        'پوشاک',
+      );
+      // خوراکی is a top-3 legend row, not part of the sheet; no
+      // English default name leaks into the Persian UI.
+      expect(inSheet('خوراکی'), findsNothing);
+      expect(find.text('خوراکی'), findsOneWidget);
+      expect(find.text('Food'), findsNothing);
       // Percent of the overall total (110M): 5.3M = ۴·۸٪, Persian
       // digits with the centred-dot decimal, no Latin %.
-      expect(find.textContaining('۴·۸٪'), findsOneWidget);
-      expect(find.textContaining('%'), findsNothing);
+      // (Bidi isolates wrap the percent, so match by containment.)
+      expect(
+        tester.widget<Text>(
+          find.byKey(const ValueKey('donut_other_percent_0')),
+        ).data,
+        contains('۴·۸٪'),
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.textContaining('%')),
+        findsNothing,
+      );
       expect(tester.takeException(), isNull);
       await tester.tapAt(const Offset(20, 20));
+      // First pump starts the exit ticker's frame; the second runs
+      // the 220ms transition; the third removes the route.
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
       expect(find.byKey(const ValueKey('donut_other_sheet')), findsNothing);
+      expect(find.text('درمان'), findsNothing);
     });
 
     testWidgets('empty state keeps the toggle working', (tester) async {

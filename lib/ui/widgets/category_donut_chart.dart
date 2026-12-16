@@ -823,7 +823,10 @@ class _OtherBreakdownSheet extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
+                            // User category names as-is; .tr only maps
+                            // known default names to the UI language.
                             entry.label.tr,
+                            key: ValueKey('donut_other_name_$i'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -837,6 +840,7 @@ class _OtherBreakdownSheet extends StatelessWidget {
                         const SizedBox(width: 8),
                         MoneyText(
                           entry.amount,
+                          key: ValueKey('donut_other_amount_$i'),
                           style: TextStyle(
                             fontSize: FontSizes.body,
                             fontWeight: FontWeight.w800,
@@ -850,6 +854,7 @@ class _OtherBreakdownSheet extends StatelessWidget {
                             textDirection: TextDirection.ltr,
                             child: Text(
                               Fmt.percent(entry.share),
+                              key: ValueKey('donut_other_percent_$i'),
                               textDirection: TextDirection.ltr,
                               textAlign: TextAlign.end,
                               maxLines: 1,
