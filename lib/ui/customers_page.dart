@@ -536,23 +536,36 @@ class _CustomersPageState extends State<CustomersPage> {
                                               ),
                                             )
                                           else
-                                            Text(
-                                              latest == null
-                                                  ? 'No subscription'.tr
-                                                  : '{plan} • until {date}'
-                                                        .trArgs({
-                                                          'plan':
-                                                              latest.planName.tr,
-                                                          'date': J.d(
-                                                            latest.endDate,
-                                                          ),
-                                                        }),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: FontSizes.caption,
-                                                color: onSurface.withValues(
-                                                  alpha: 0.6,
+                                            // Auto-shrink instead of
+                                            // ellipsizing: the expiry date
+                                            // was cut to «تا ۱۴۰...» on
+                                            // the phone.
+                                            FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              alignment: AlignmentDirectional
+                                                  .centerStart,
+                                              child: Text(
+                                                latest == null
+                                                    ? 'No subscription'.tr
+                                                    : '{plan} • until {date}'
+                                                          .trArgs({
+                                                            'plan': latest
+                                                                .planName
+                                                                .tr,
+                                                            'date': J.d(
+                                                              latest.endDate,
+                                                            ),
+                                                          }),
+                                                key: const ValueKey(
+                                                  'customer_subtitle',
+                                                ),
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                style: TextStyle(
+                                                  fontSize: FontSizes.caption,
+                                                  color: onSurface.withValues(
+                                                    alpha: 0.6,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -564,7 +577,7 @@ class _CustomersPageState extends State<CustomersPage> {
                                     // تسویه‌شده/بدهکار align down the list
                                     // instead of drifting with name length.
                                     SizedBox(
-                                      width: 96,
+                                      width: 84,
                                       child: Column(
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
@@ -691,6 +704,44 @@ class _SummaryBalancePill extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// Compact amount with the number forced LTR (like the donut
+  /// centre): inside RTL text «۱۳·۰۶ میلیون» rendered reversed as
+  /// «۰۶·۱۳». Number and unit are separate texts; the row order
+  /// keeps the Persian reading (number first, then unit).
+  Widget _summaryAmount(BuildContext context) {
+    final text = Fmt.compactMoney(amount, symbol: '').trim();
+    final split = text.indexOf(' ');
+    final number = split < 0 ? text : text.substring(0, split);
+    final unit = split < 0 ? '' : text.substring(split + 1);
+    final style = TextStyle(
+      fontSize: FontSizes.title,
+      height: 1.3,
+      fontWeight: FontWeight.w800,
+      color: color,
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Text(
+            number,
+            key: ValueKey('customer_summary_amount_$label'),
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+            softWrap: false,
+            style: style,
+          ),
+        ),
+        if (unit.isNotEmpty) ...[
+          const SizedBox(width: 4),
+          Text(unit, maxLines: 1, softWrap: false, style: style),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
@@ -720,11 +771,15 @@ class _SummaryBalancePill extends StatelessWidget {
           // Two lines: label + count, then the compact amount in
           // full («۱۲·۷ میلیون»). One line truncated the count to
           // «(۲۵...)» on the phone.
+          // Centred both lines: start-aligned text hugged the right
+          // edge and left the card's left half empty on the phone.
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
                     width: 7,
@@ -735,7 +790,7 @@ class _SummaryBalancePill extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Expanded(
+                  Flexible(
                     child: Text(
                       '$label (${Fmt.number(count)})',
                       maxLines: 1,
@@ -751,21 +806,7 @@ class _SummaryBalancePill extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 2),
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 13),
-                child: Text(
-                  Fmt.compactMoney(amount, symbol: ''),
-                  key: ValueKey('customer_summary_amount_$label'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: FontSizes.title,
-                    height: 1.3,
-                    fontWeight: FontWeight.w800,
-                    color: color,
-                  ),
-                ),
-              ),
+              _summaryAmount(context),
             ],
           ),
         ),

@@ -111,16 +111,26 @@ class CustomerAvatar extends StatelessWidget {
   final double radius;
 
   static String initialsOf(String name) {
+    // Skip digit-only words («کریمی ایران ۶۳» gave «ک۶»): the last
+    // real word carries the second initial.
     final parts = name
         .trim()
         .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty)
+        .where(
+          (part) =>
+              part.isNotEmpty && !RegExp(r'^[0-9۰-۹]+$').hasMatch(part),
+        )
         .toList();
     if (parts.isEmpty) return '؟';
     String first(String part) => part.characters.first.toUpperCase();
-    return parts.length == 1
-        ? first(parts.first)
-        : '${first(parts.first)}${first(parts.last)}';
+    if (parts.length == 1) return first(parts.first);
+    final a = first(parts.first);
+    final b = first(parts.last);
+    // Persian/Arabic initials join into a fake word («عک»/«من») when
+    // set side by side; a ZWNJ keeps them reading as two initials.
+    // Latin pairs (DT/PT) stay tight.
+    final arabic = RegExp(r'[\u0600-\u06FF]');
+    return arabic.hasMatch(a) || arabic.hasMatch(b) ? '$a\u200C$b' : '$a$b';
   }
 
   static Color colorOf(String name) {
@@ -1747,19 +1757,25 @@ class FilterToggleButton extends StatelessWidget {
                 child: Stack(
                     alignment: Alignment.center,
                     children: [
-                      Icon(
-                        Icons.tune_rounded,
-                        size: 20,
-                        color: highlighted ? scheme.primary : null,
+                      // Icon sits low so the count badge in the top
+                      // corner never overlaps the sliders.
+                      Transform.translate(
+                        offset: Offset(0, activeCount > 0 ? 6 : 0),
+                        child: Icon(
+                          Icons.tune_rounded,
+                          size: 20,
+                          color: highlighted ? scheme.primary : null,
+                        ),
                       ),
                       if (activeCount > 0)
                         PositionedDirectional(
-                          top: 4,
-                          end: 4,
+                          top: 3,
+                          end: 3,
                           child: Container(
+                            key: const ValueKey('filter_count_badge'),
                             constraints: const BoxConstraints(
-                              minWidth: 18,
-                              minHeight: 18,
+                              minWidth: 16,
+                              minHeight: 16,
                             ),
                             alignment: Alignment.center,
                             padding: const EdgeInsets.symmetric(

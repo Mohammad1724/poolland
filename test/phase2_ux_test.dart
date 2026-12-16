@@ -203,7 +203,19 @@ void main() {
 
       expect(fabSlide(), Offset.zero);
 
-      // Scrolling down moves the button out of the way.
+      // Slow scrolling accumulates: two short drags hide it too
+      // (per-frame deltas alone never crossed the old threshold).
+      await tester.drag(find.byType(ListView).first, const Offset(0, -40));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -40));
+      await tester.pumpAndSettle();
+      expect(fabSlide().dy, greaterThan(0));
+
+      // Scrolling back up brings it home, then a long scroll down
+      // moves the button out of the way again.
+      await tester.drag(find.byType(ListView).first, const Offset(0, 240));
+      await tester.pumpAndSettle();
+      expect(fabSlide(), Offset.zero);
       await tester.drag(find.byType(ListView).first, const Offset(0, -240));
       await tester.pumpAndSettle();
       expect(

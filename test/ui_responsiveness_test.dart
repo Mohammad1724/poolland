@@ -204,7 +204,11 @@ void main() {
 
     test('customer avatar initials and colour are stable', () {
       expect(CustomerAvatar.initialsOf('Alex Morgan'), 'AM');
-      expect(CustomerAvatar.initialsOf('ابوالفضل رحمت'), 'ار');
+      // Persian initials are ZWNJ-separated so they do not join
+      // into a fake word; digit-only words are skipped.
+      expect(CustomerAvatar.initialsOf('ابوالفضل رحمت'), 'ا\u200Cر');
+      expect(CustomerAvatar.initialsOf('کریمی ایران ۶۳'), 'ک\u200Cا');
+      expect(CustomerAvatar.initialsOf('DR Teli Taghavi'), 'DT');
       expect(CustomerAvatar.initialsOf('  '), '؟');
       expect(
         CustomerAvatar.colorOf('Alex Morgan'),
@@ -228,6 +232,21 @@ void main() {
         find.byKey(const ValueKey('customer_summary_amount_Debtors')),
         findsOneWidget,
       );
+      // Summary number is forced LTR so a Persian decimal never
+      // renders reversed; row subtitles shrink instead of
+      // ellipsizing the expiry date.
+      final amountText = tester.widget<Text>(
+        find.byKey(const ValueKey('customer_summary_amount_Debtors')),
+      );
+      expect(amountText.textDirection, TextDirection.ltr);
+      final subtitles = tester.widgetList<Text>(
+        find.byKey(const ValueKey('customer_subtitle')),
+      );
+      expect(subtitles, isNotEmpty);
+      for (final subtitle in subtitles) {
+        expect(subtitle.softWrap, isFalse);
+        expect(subtitle.overflow, isNot(TextOverflow.ellipsis));
+      }
       // Two-letter avatar initials, not a lone first letter.
       expect(find.text('AM'), findsWidgets);
       // Open filters: filter + sort chips share one chip system and
@@ -242,6 +261,25 @@ void main() {
       final firstChip = tester.getSize(find.byType(AppChoiceChip).first);
       final lastChip = tester.getSize(find.byType(AppChoiceChip).last);
       expect(firstChip.height, closeTo(lastChip.height, 0.01));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('filter count badge clears the sliders icon', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          FilterToggleButton(
+            activeCount: 1,
+            expanded: false,
+            onPressed: () {},
+          ),
+        ),
+      );
+      await tester.pump();
+      final badge = tester.getRect(
+        find.byKey(const ValueKey('filter_count_badge')),
+      );
+      final icon = tester.getRect(find.byIcon(Icons.tune_rounded));
+      expect(badge.overlaps(icon), isFalse);
       expect(tester.takeException(), isNull);
     });
 

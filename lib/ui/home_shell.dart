@@ -66,6 +66,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// second, and only the button needs to rebuild, not the whole shell.
   final ValueNotifier<bool> _fabVisible = ValueNotifier<bool>(true);
 
+  /// Accumulated scroll distance toward hiding/showing the FAB.
+  /// Per-frame deltas alone missed slow scrolls (each frame moved
+  /// less than the old threshold), so the extended button stayed
+  /// over the rows; distance accumulates like the nav hysteresis.
+  double _fabScrollAccum = 0;
+
   /// One controller per tab, created the first time that tab is built.
   ///
   /// They exist for a single gesture: tapping the tab that is already open
@@ -249,6 +255,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // A freshly opened tab may be scrolled to the top, so show the action
       // button again.
       _fabVisible.value = true;
+      _fabScrollAccum = 0;
     });
   }
 
@@ -259,6 +266,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // Nothing to scroll: the tab was never opened, or its list is shorter
       // than the screen. Bring the action button back either way.
       _fabVisible.value = true;
+      _fabScrollAccum = 0;
       return;
     }
     final duration = Motion.adaptive(context, Motion.quick);
@@ -268,6 +276,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       controller.animateTo(0, duration: duration, curve: Curves.easeOut);
     }
     _fabVisible.value = true;
+    _fabScrollAccum = 0;
   }
 
   /// Hides the floating action button while scrolling down, shows it while
@@ -285,10 +294,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       // horizontal chip row or a chart sideways must not touch it.
       if (notification.metrics.axis != Axis.vertical) return false;
       final delta = notification.scrollDelta ?? 0;
-      if (delta > 4 && _fabVisible.value) {
+      if (delta == 0) return false;
+      // Direction change restarts the accumulation.
+      if ((_fabScrollAccum > 0) != (delta > 0)) _fabScrollAccum = 0;
+      _fabScrollAccum += delta;
+      if (_fabScrollAccum > 56 && _fabVisible.value) {
         _fabVisible.value = false;
-      } else if (delta < -4 && !_fabVisible.value) {
+        _fabScrollAccum = 0;
+      } else if (_fabScrollAccum < -24 && !_fabVisible.value) {
         _fabVisible.value = true;
+        _fabScrollAccum = 0;
       }
     }
     // Never absorb the notification: charts and nested lists still need it.
