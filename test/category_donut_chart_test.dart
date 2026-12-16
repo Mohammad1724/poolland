@@ -638,14 +638,14 @@ void main() {
       expect(inSheet('خوراکی'), findsNothing);
       expect(find.text('خوراکی'), findsOneWidget);
       expect(find.text('Food'), findsNothing);
-      // Percent of the overall total (110M): 5.3M = ۴·۸٪, Persian
+      // Percent of the overall total (100.8M): 5.3M = ۵·۳٪, Persian
       // digits with the centred-dot decimal, no Latin %.
       // (Bidi isolates wrap the percent, so match by containment.)
       expect(
         tester.widget<Text>(
           find.byKey(const ValueKey('donut_other_percent_0')),
         ).data,
-        contains('۴·۸٪'),
+        contains('۵·۳٪'),
       );
       expect(
         find.descendant(of: sheet, matching: find.textContaining('%')),
