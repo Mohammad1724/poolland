@@ -138,11 +138,39 @@ void main() {
     Finder saleAmount() => find.widgetWithText(TextField, 'Sale amount');
     Finder receivedNow() => find.widgetWithText(TextField, 'Received now');
 
-    /// Scrolls the payment section into view. The hint lives directly under
-    /// the "received now" field, so once that field is on screen the hint is
-    /// built too; `skipOffstage: false` on the assertions below then makes
-    /// them about content rather than about what the lazy list happened to
-    /// build.
+    Finder outstandingLine() =>
+        find.byKey(const ValueKey('sale_outstanding_line'));
+
+    /// The outstanding-debt line lives in the main section under the
+    /// payment chips, so it is reachable without opening More details.
+    /// Scroll to it (either direction) before asserting: once the lazy
+    /// list has scrolled deep into the details, the line above may be
+    /// unbuilt, and `skipOffstage: false` cannot find what is not built.
+    Future<void> revealOutstanding(
+      WidgetTester tester, {
+      bool upwards = false,
+    }) async {
+      await tester.scrollUntilVisible(
+        outstandingLine(),
+        upwards ? -120 : 120,
+        scrollable: formScrollable(),
+      );
+      await tester.ensureVisible(outstandingLine());
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> revealReceived(WidgetTester tester) async {
+      await tester.scrollUntilVisible(
+        receivedNow(),
+        120,
+        scrollable: formScrollable(),
+      );
+      await tester.ensureVisible(receivedNow());
+      await tester.pumpAndSettle();
+    }
+
+    /// "Received now" is inside More details: open that section first,
+    /// then scroll the field into view.
     Future<void> revealPayment(WidgetTester tester) async {
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('sale_details_toggle')),
@@ -155,12 +183,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        receivedNow(),
-        120,
-        scrollable: formScrollable(),
-      );
-      await tester.pumpAndSettle();
+      await revealReceived(tester);
     }
 
     testWidgets('says nothing while there is no price', (tester) async {
@@ -191,37 +214,36 @@ void main() {
       // hint below.
       await tester.enterText(saleAmount(), '500000');
       await tester.pumpAndSettle();
-      await revealPayment(tester);
+      // Nothing received yet: the whole price is outstanding, shown in
+      // the main section without opening More details.
+      await revealOutstanding(tester);
       expect(
-        find.textContaining(
-          'customer debt: 500,000 Toman',
-          skipOffstage: false,
-        ),
+        find.textContaining('customer debt: 500,000 Toman'),
         findsOneWidget,
       );
 
+      await revealPayment(tester);
       await tester.enterText(receivedNow(), '200000');
       await tester.pumpAndSettle();
+      await revealOutstanding(tester, upwards: true);
       expect(
-        find.textContaining(
-          'customer debt: 300,000 Toman',
-          skipOffstage: false,
-        ),
+        find.textContaining('customer debt: 300,000 Toman'),
         findsOneWidget,
       );
 
+      await revealReceived(tester);
       await tester.enterText(receivedNow(), '500000');
       await tester.pumpAndSettle();
-      expect(find.text('Paid in full', skipOffstage: false), findsOneWidget);
-      expect(
-        find.textContaining('customer debt', skipOffstage: false),
-        findsNothing,
-      );
+      await revealOutstanding(tester, upwards: true);
+      expect(find.text('Paid in full'), findsOneWidget);
+      expect(find.textContaining('customer debt'), findsNothing);
 
       // And an over-payment is still "paid in full", never a negative debt.
+      await revealReceived(tester);
       await tester.enterText(receivedNow(), '600000');
       await tester.pumpAndSettle();
-      expect(find.text('Paid in full', skipOffstage: false), findsOneWidget);
+      await revealOutstanding(tester, upwards: true);
+      expect(find.text('Paid in full'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

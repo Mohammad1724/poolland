@@ -211,8 +211,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // No English leak, no duplicate contact label, required wording.
+      // The default service name («اشتراک») is inside More details now.
       expect(find.text('Subscription'), findsNothing);
-      expect(find.text('اشتراک'), findsWidgets);
+      expect(find.text('اشتراک'), findsNothing);
       expect(find.text('مخاطب'), findsNothing);
       expect(find.text('انتخاب مشتری'), findsOneWidget);
       // Date-range summary is visible; duration editing is in details.
@@ -244,6 +245,31 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
+      await tester.pumpAndSettle();
+      // Service name is the first detail field, below the fold: scroll
+      // it into the lazy list, then the Persian default name shows.
+      await tester.scrollUntilVisible(
+        find.text('نام سرویس'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('اشتراک'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.textContaining('۱ ماه'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining('۱ ماه'), findsOneWidget);
       // Short volume labels with the unit as suffix, never truncated.

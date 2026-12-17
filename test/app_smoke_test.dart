@@ -476,6 +476,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
     await tester.pumpAndSettle();
+    // The expanded section starts below the fold; scroll its first
+    // field into the lazy list before asserting on it.
+    await tester.scrollUntilVisible(
+      find.text('Service name'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('Service name'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -848,6 +856,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(customer.name), findsWidgets);
+
+    // Pre-filled plan sale starts as Paid in full, shown in the main
+    // section under the payment chips — no need to open More details.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('sale_outstanding_line')),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('sale_outstanding_line')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Paid in full'), findsOneWidget);
+
+    // "Received now" itself is inside More details: open it first.
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('sale_details_toggle')),
       120,
@@ -865,14 +888,14 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Received now'), findsOneWidget);
 
-    // Pre-filled plan sale starts as Paid in full.
-    expect(find.text('Paid in full', skipOffstage: false), findsOneWidget);
-
-    // Tapping Credit (debt) switches Received now to 0 and shows customer debt.
+    // Tapping Credit (debt) switches Received now to 0 and shows the
+    // customer debt in the main section. The chips are above the
+    // details, so scroll back up to them.
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('sale_pay_credit_chip')),
-      120,
+      -120,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
@@ -882,10 +905,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sale_pay_credit_chip')));
     await tester.pumpAndSettle();
-    expect(
-      find.textContaining('customer debt:', skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(find.textContaining('customer debt:'), findsOneWidget);
 
     // Tapping Cash (paid in full) restores full payment. The chip row
     // can sit partly above the viewport (under the app bar) after the
@@ -896,7 +916,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('sale_pay_cash_chip')));
     await tester.pumpAndSettle();
-    expect(find.text('Paid in full', skipOffstage: false), findsOneWidget);
+    expect(find.text('Paid in full'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

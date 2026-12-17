@@ -554,7 +554,12 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                           ? price - parseAmount(_received.text)
                           : null;
                       if (remaining == null) return const SizedBox.shrink();
+                      // In the main section, under the payment chips —
+                      // never behind More details: a partial/credit sale
+                      // must show the outstanding debt where the payment
+                      // type was chosen.
                       return Padding(
+                        key: const ValueKey('sale_outstanding_line'),
                         padding: const EdgeInsets.only(top: 8),
                         child: Row(
                           children: [
