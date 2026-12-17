@@ -17,6 +17,7 @@ import 'design.dart';
 import 'motion_kit.dart';
 import 'forms/contact_edit_page.dart';
 import 'forms/payment_sheet.dart';
+import 'widgets/reminder_actions.dart';
 import 'widgets/widgets.dart';
 
 class CustomersPage extends StatefulWidget {
@@ -32,7 +33,7 @@ class CustomersPage extends StatefulWidget {
 
 enum _Filter { all, debtors, creditors }
 
-enum _CustomerSort { name, highestDebt, nearestExpiry }
+enum _CustomerSort { urgency, name, highestDebt, nearestExpiry }
 
 class _CustomersPageState extends State<CustomersPage> {
   static final RegExp _nonDigitRe = RegExp(r'[^0-9]');
@@ -42,7 +43,7 @@ class _CustomersPageState extends State<CustomersPage> {
   final _searchController = TextEditingController();
   String _q = '';
   _Filter _filter = _Filter.all;
-  _CustomerSort _sort = _CustomerSort.name;
+  _CustomerSort _sort = _CustomerSort.urgency;
   bool _filtersOpen = false;
 
   @override
@@ -127,7 +128,7 @@ class _CustomersPageState extends State<CustomersPage> {
     setState(() {
       _q = '';
       _filter = _Filter.all;
-      _sort = _CustomerSort.name;
+      _sort = _CustomerSort.urgency;
     });
   }
 
@@ -168,25 +169,76 @@ class _CustomersPageState extends State<CustomersPage> {
       (sum, c) => sum + (balances[c.id] ?? 0).abs(),
     );
 
+    int? daysLeftOf(Customer c) {
+      final subs = repo.subsOfCustomer(c.id);
+      return subs.isEmpty ? null : Ledger.daysLeft(subs.first);
+    }
+
+    bool promiseDue(Customer c) =>
+        (balances[c.id] ?? 0) > 0.5 &&
+        c.paymentPromiseDate != null &&
+        !J.dateOnly(c.paymentPromiseDate!).isAfter(J.today);
+
+    int urgencyCompare(Customer a, Customer b) {
+      final rankA = Ledger.urgencyRank(
+        balance: balances[a.id] ?? 0,
+        daysLeft: daysLeftOf(a),
+        reminderDays: repo.settings.reminderDays,
+      );
+      final rankB = Ledger.urgencyRank(
+        balance: balances[b.id] ?? 0,
+        daysLeft: daysLeftOf(b),
+        reminderDays: repo.settings.reminderDays,
+      );
+      if (rankA != rankB) return rankA.compareTo(rankB);
+      // A promise that came due jumps its own rank.
+      final dueA = promiseDue(a), dueB = promiseDue(b);
+      if (dueA != dueB) return dueA ? -1 : 1;
+      if (rankA <= 1) {
+        final byDebt = (balances[b.id] ?? 0).compareTo(balances[a.id] ?? 0);
+        if (byDebt != 0) return byDebt;
+      }
+      final daysA = daysLeftOf(a), daysB = daysLeftOf(b);
+      if (daysA != null && daysB != null && daysA != daysB) {
+        return daysA.compareTo(daysB);
+      }
+      return a.name.compareTo(b.name);
+    }
+
     var list = List<Customer>.from(matchingCustomers);
     if (_filter == _Filter.debtors) {
-      list = List<Customer>.from(debtorCustomers)
-        ..sort((a, b) => (balances[b.id] ?? 0).compareTo(balances[a.id] ?? 0));
+      list = List<Customer>.from(debtorCustomers);
     } else if (_filter == _Filter.creditors) {
-      list = List<Customer>.from(creditorCustomers)
-        ..sort((a, b) => (balances[a.id] ?? 0).compareTo(balances[b.id] ?? 0));
-    } else if (_sort == _CustomerSort.highestDebt) {
-      list.sort((a, b) => (balances[b.id] ?? 0).compareTo(balances[a.id] ?? 0));
-    } else if (_sort == _CustomerSort.nearestExpiry) {
-      list.sort((a, b) {
-        final subsA = repo.subsOfCustomer(a.id);
-        final subsB = repo.subsOfCustomer(b.id);
-        if (subsA.isEmpty && subsB.isEmpty) return a.name.compareTo(b.name);
-        if (subsA.isEmpty) return 1;
-        if (subsB.isEmpty) return -1;
-        return subsA.first.endDate.compareTo(subsB.first.endDate);
-      });
+      list = List<Customer>.from(creditorCustomers);
     }
+    switch (_sort) {
+      case _CustomerSort.urgency:
+        list.sort(urgencyCompare);
+      case _CustomerSort.name:
+        list.sort((a, b) => a.name.compareTo(b.name));
+      case _CustomerSort.highestDebt:
+        list.sort(
+          (a, b) => (balances[b.id] ?? 0).compareTo(balances[a.id] ?? 0),
+        );
+      case _CustomerSort.nearestExpiry:
+        list.sort((a, b) {
+          final daysA = daysLeftOf(a), daysB = daysLeftOf(b);
+          if (daysA == null && daysB == null) {
+            return a.name.compareTo(b.name);
+          }
+          if (daysA == null) return 1;
+          if (daysB == null) return -1;
+          return daysA.compareTo(daysB);
+        });
+    }
+
+    // «امروز» line: only when something actually needs attention today.
+    final duePromises = repo.activeCustomers.where(promiseDue).length;
+    final expiringToday = repo.activeCustomers.where((c) {
+      final days = daysLeftOf(c);
+      return days != null && days >= 0 && days <= repo.settings.reminderDays;
+    }).length;
+
     final isInitialEmpty = _q.isEmpty && _filter == _Filter.all;
     final noSavedCustomers = repo.customers.isEmpty;
     final emptyTitle = isInitialEmpty
@@ -217,7 +269,7 @@ class _CustomersPageState extends State<CustomersPage> {
                   FilterToggleButton(
                     activeCount:
                         (_filter == _Filter.all ? 0 : 1) +
-                        (_sort == _CustomerSort.name ? 0 : 1),
+                        (_sort == _CustomerSort.urgency ? 0 : 1),
                     expanded: _filtersOpen,
                     onPressed: () =>
                         setState(() => _filtersOpen = !_filtersOpen),
@@ -266,6 +318,47 @@ class _CustomersPageState extends State<CustomersPage> {
                   ],
                 ),
               ],
+              if (duePromises > 0 || expiringToday > 0) ...[
+                const SizedBox(height: 8),
+                Container(
+                  key: const ValueKey('customers_today_line'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: SemanticColors.of(
+                      context,
+                    ).expense.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(Radii.field),
+                    border: Border.all(
+                      color: SemanticColors.of(
+                        context,
+                      ).expense.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  child: Text(
+                    'Today: {parts}'.trArgs({
+                      'parts': [
+                        if (duePromises > 0)
+                          '{count} payment promises due'.trArgs({
+                            'count': Fmt.number(duePromises),
+                          }),
+                        if (expiringToday > 0)
+                          '{count} subscriptions expiring'.trArgs({
+                            'count': Fmt.number(expiringToday),
+                          }),
+                      ].join(' • '),
+                    }),
+                    style: TextStyle(
+                      fontSize: FontSizes.caption,
+                      fontWeight: FontWeight.w700,
+                      color: SemanticColors.of(context).expense,
+                    ),
+                  ),
+                ),
+              ],
               AnimatedSize(
                 duration: Motion.adaptive(context, Motion.expand),
                 curve: Curves.easeOut,
@@ -304,6 +397,7 @@ class _CustomersPageState extends State<CustomersPage> {
                               spacing: Insets.sm,
                               runSpacing: Insets.xs,
                               children: [
+                                _sortPill('By urgency', _CustomerSort.urgency),
                                 _sortPill('By name', _CustomerSort.name),
                                 _sortPill(
                                   'Highest debt',
@@ -356,15 +450,14 @@ class _CustomersPageState extends State<CustomersPage> {
                       final c = list[i];
                       final balance = balances[c.id] ?? 0;
                       final subs = repo.subsOfCustomer(c.id);
-                      final active = subs.where(
-                        (s) =>
-                            Ledger.subStatus(
-                              s,
-                              reminderDays: repo.settings.reminderDays,
-                            ) !=
-                            SubStatus.expired,
-                      );
                       final latest = subs.isEmpty ? null : subs.first;
+                      final isDebtor = balance > 0.5;
+                      final promiseDueRow =
+                          isDebtor &&
+                          c.paymentPromiseDate != null &&
+                          !J.dateOnly(
+                            c.paymentPromiseDate!,
+                          ).isAfter(J.today);
                       // Swiping a row is a shortcut, never a delete: the row
                       // snaps back and the payment sheet opens instead.
                       return EnterMotion(
@@ -391,9 +484,15 @@ class _CustomersPageState extends State<CustomersPage> {
                               borderRadius: BorderRadius.circular(Radii.card),
                             ),
                             secondaryBackground: SwipeHint(
-                              icon: Icons.north_east_rounded,
-                              label: 'Payment',
-                              color: SemanticColors.of(context).expense,
+                              icon: isDebtor
+                                  ? Icons.send_rounded
+                                  : Icons.north_east_rounded,
+                              label: isDebtor
+                                  ? 'Remind on Telegram'
+                                  : 'Payment',
+                              color: isDebtor
+                                  ? SemanticColors.of(context).info
+                                  : SemanticColors.of(context).expense,
                               alignment: AlignmentDirectional.centerEnd,
                               borderRadius: BorderRadius.circular(Radii.card),
                             ),
@@ -407,11 +506,23 @@ class _CustomersPageState extends State<CustomersPage> {
                               // open.
                               afterSwipeSnapBack(
                                 context,
-                                () => showPaymentSheet(
-                                  context,
-                                  customer: c,
-                                  isReceive: isReceive,
-                                ),
+                                () => isReceive
+                                    ? showPaymentSheet(
+                                        context,
+                                        customer: c,
+                                        isReceive: true,
+                                      )
+                                    : isDebtor
+                                    ? sendTelegramReminder(
+                                        context,
+                                        c,
+                                        balance,
+                                      )
+                                    : showPaymentSheet(
+                                        context,
+                                        customer: c,
+                                        isReceive: false,
+                                      ),
                               );
                               return Future.value(false);
                             },
@@ -427,12 +538,20 @@ class _CustomersPageState extends State<CustomersPage> {
                                   isReceive: true,
                                 ),
                                 CustomSemanticsAction(
-                                  label: 'Payment'.tr,
-                                ): () => showPaymentSheet(
-                                  context,
-                                  customer: c,
-                                  isReceive: false,
-                                ),
+                                  label: isDebtor
+                                      ? 'Remind on Telegram'.tr
+                                      : 'Payment'.tr,
+                                ): () => isDebtor
+                                    ? sendTelegramReminder(
+                                        context,
+                                        c,
+                                        balance,
+                                      )
+                                    : showPaymentSheet(
+                                        context,
+                                        customer: c,
+                                        isReceive: false,
+                                      ),
                               },
                               child: CardBox(
                                 padding: const EdgeInsets.symmetric(
@@ -462,102 +581,33 @@ class _CustomersPageState extends State<CustomersPage> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Row(
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  c.name,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: FontSizes.body,
-                                                    fontWeight: FontWeight.w700,
-                                                    color: onSurface,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (active.isNotEmpty) ...[
-                                                const SizedBox(
-                                                  width: Insets.sm,
-                                                ),
-                                                // A dot says the same thing as the old
-                                                // chip without shouting. The label stays
-                                                // for screen readers and long-press.
-                                                StatusDot(
-                                                  color: SemanticColors.of(
-                                                    context,
-                                                  ).revenue,
-                                                  label: 'Active',
-                                                ),
-                                              ] else if (latest != null) ...[
-                                                const SizedBox(
-                                                  width: Insets.sm,
-                                                ),
-                                                StatusDot(
-                                                  color: SemanticColors.of(
-                                                    context,
-                                                  ).expense,
-                                                  label: 'Expired',
-                                                ),
-                                              ],
-                                            ],
+                                          Text(
+                                            c.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: FontSizes.body,
+                                              fontWeight: FontWeight.w700,
+                                              color: onSurface,
+                                            ),
                                           ),
                                           const SizedBox(height: 4),
-                                          if (latest == null &&
-                                              c.phone.isNotEmpty)
-                                            // Phone groups read left-to-right
-                                            // even in RTL; without this the
-                                            // number rendered reversed.
-                                            Align(
-                                              alignment: AlignmentDirectional
-                                                  .centerStart,
-                                              child: Directionality(
-                                                textDirection:
-                                                    TextDirection.ltr,
-                                                child: Text(
-                                                  formatPhone(c.phone),
-                                                  key: const ValueKey(
-                                                    'customer_phone',
-                                                  ),
-                                                  textDirection:
-                                                      TextDirection.ltr,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize:
-                                                        FontSizes.caption,
-                                                    color: onSurface.withValues(
-                                                      alpha: 0.6,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            )
-                                          else
-                                            // Auto-shrink instead of
-                                            // ellipsizing: the expiry date
-                                            // was cut to «تا ۱۴۰...» on
-                                            // the phone.
-                                            SizedBox(
-                                              width: double.infinity,
-                                              child: FittedBox(
+                                          // One consistent subtitle for
+                                          // everyone: plan + relative
+                                          // expiry, or «بدون اشتراک».
+                                          // Phone lives in the detail page;
+                                          // mixing it in here made rows
+                                          // incomparable at a glance.
+                                          SizedBox(
+                                            width: double.infinity,
+                                            child: FittedBox(
                                               fit: BoxFit.scaleDown,
                                               alignment: AlignmentDirectional
                                                   .centerStart,
                                               child: Text(
                                                 latest == null
                                                     ? 'No subscription'.tr
-                                                    : '{plan} • until {date}'
-                                                          .trArgs({
-                                                            'plan': latest
-                                                                .planName
-                                                                .tr,
-                                                            'date': J.d(
-                                                              latest.endDate,
-                                                            ),
-                                                          }),
+                                                    : '${latest.planName.tr} • ${Fmt.relativeExpiry(Ledger.daysLeft(latest))}',
                                                 key: const ValueKey(
                                                   'customer_subtitle',
                                                 ),
@@ -566,12 +616,27 @@ class _CustomersPageState extends State<CustomersPage> {
                                                 style: TextStyle(
                                                   fontSize: FontSizes.caption,
                                                   color: onSurface.withValues(
-                                                    alpha: 0.6,
+                                                    alpha: 0.68,
                                                   ),
                                                 ),
                                               ),
-                                              ),
                                             ),
+                                          ),
+                                          if (promiseDueRow) ...[
+                                            const SizedBox(height: 4),
+                                            TagChip(
+                                              J.sameDay(
+                                                    c.paymentPromiseDate!,
+                                                    J.today,
+                                                  )
+                                                  ? 'Promise due today'
+                                                  : 'Promise overdue',
+                                              color: SemanticColors.of(
+                                                context,
+                                              ).expense,
+                                              dense: true,
+                                            ),
+                                          ],
                                         ],
                                       ),
                                     ),
@@ -734,13 +799,29 @@ class _SummaryBalancePill extends StatelessWidget {
       children: [
         Directionality(
           textDirection: TextDirection.ltr,
-          child: Text(
-            number,
+          // The middle-dot decimal vanished at this size on the phone
+          // («۱۳·۰۷» read as «۱۳۰۷»); render the separator larger.
+          child: RichText(
             key: ValueKey('customer_summary_amount_$label'),
             textDirection: TextDirection.ltr,
             maxLines: 1,
             softWrap: false,
-            style: style,
+            text: TextSpan(
+              style: style,
+              children: [
+                for (var i = 0; i < number.split('·').length; i++) ...[
+                  if (i > 0)
+                    TextSpan(
+                      text: '·',
+                      style: style.copyWith(
+                        fontSize: FontSizes.display,
+                        height: 1,
+                      ),
+                    ),
+                  TextSpan(text: number.split('·')[i]),
+                ],
+              ],
+            ),
           ),
         ),
         if (unit.isNotEmpty) ...[
@@ -759,6 +840,7 @@ class _SummaryBalancePill extends StatelessWidget {
       button: true,
       selected: selected,
       label: '$label (${Fmt.number(count)})',
+      hint: 'Tap to filter'.tr,
       child: InkWell(
         key: ValueKey('customer_summary_$label'),
         borderRadius: BorderRadius.circular(Radii.field),

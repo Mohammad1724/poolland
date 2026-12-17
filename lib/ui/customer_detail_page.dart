@@ -19,6 +19,9 @@ import 'forms/contact_edit_page.dart';
 import 'forms/payment_sheet.dart';
 import 'forms/sell_subscription_page.dart';
 import 'forms/transaction_edit_page.dart';
+import 'motion_kit.dart';
+import 'widgets/date_picker.dart';
+import 'widgets/reminder_actions.dart';
 import 'widgets/txn_actions.dart';
 import 'widgets/widgets.dart';
 
@@ -113,6 +116,19 @@ class CustomerDetailPage extends StatelessWidget {
                       color: semantic.muted,
                     ),
                   ),
+                  // The note («خانم آزادی») used to sit in its own
+                  // unlabelled card mid-page; labelled, under the
+                  // name, it reads as what it is and costs no card.
+                  if (c.note.isNotEmpty)
+                    Text(
+                      'Note: {note}'.trArgs({'note': c.note}),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        color: semantic.muted,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -140,7 +156,7 @@ class CustomerDetailPage extends StatelessWidget {
                     showBalanceAdjustmentSheet(context, customer: c),
                 child: Container(
                   key: const ValueKey('customer_status_card'),
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: AlignmentDirectional.topStart,
@@ -231,41 +247,81 @@ class CustomerDetailPage extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: Insets.xs),
-                      Text(
-                        settled
-                            ? 'No outstanding balance'.tr
-                            : debtor
-                            ? 'Customer debt balance'.tr
-                            : 'Amount owed to you'.tr,
-                        style: TextStyle(
-                          fontSize: FontSizes.caption,
-                          color: semantic.muted,
+                      // Debt age + last payment: the two facts that
+                      // matter for collecting, shown only when the
+                      // records actually prove them.
+                      if (debtor) ...[
+                        const SizedBox(height: Insets.xs),
+                        Wrap(
+                          spacing: Insets.md,
+                          runSpacing: Insets.xs,
+                          children: [
+                            if (Ledger.debtSince(c, repo.businessTxns)
+                                case final since?)
+                              Text(
+                                'Debt since {date}'.trArgs({
+                                  'date': J.d(since),
+                                }),
+                                style: TextStyle(
+                                  fontSize: FontSizes.caption,
+                                  color: semantic.muted,
+                                ),
+                              ),
+                            if (Ledger.lastPaymentDate(c, repo.businessTxns)
+                                case final paid?)
+                              Text(
+                                'Last payment: {date}'.trArgs({
+                                  'date': J.d(paid),
+                                }),
+                                style: TextStyle(
+                                  fontSize: FontSizes.caption,
+                                  color: semantic.muted,
+                                ),
+                              ),
+                          ],
                         ),
-                      ),
+                      ],
                       const SizedBox(height: Insets.sm),
-                      // The whole card opens the balance-correction sheet;
-                      // this row is the visible affordance for that tap.
-                      Row(
+                      // Clear pill buttons, not a faint hint row:
+                      // balance correction and the payment promise.
+                      Wrap(
+                        spacing: Insets.sm,
+                        runSpacing: Insets.xs,
                         children: [
-                          Icon(
-                            Icons.tune_rounded,
-                            size: 15,
-                            color: semantic.muted,
+                          OutlinedButton.icon(
+                            key: const ValueKey('customer_adjust_pill'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, Taps.minHeight),
+                              foregroundColor: balanceColor,
+                              side: BorderSide(color: balanceColor),
+                            ),
+                            onPressed: () => showBalanceAdjustmentSheet(
+                              context,
+                              customer: c,
+                            ),
+                            icon: const Icon(Icons.tune_rounded, size: 16),
+                            label: Text('Balance adjustment'.tr),
                           ),
-                          const SizedBox(width: Insets.xs),
-                          Flexible(
-                            child: Text(
-                              'Balance adjustment'.tr,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: FontSizes.caption,
-                                fontWeight: FontWeight.w700,
-                                color: semantic.muted,
+                          if (debtor)
+                            OutlinedButton.icon(
+                              key: const ValueKey('customer_promise_pill'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, Taps.minHeight),
+                                ),
+                              onPressed: () =>
+                                  _promiseSheet(context, repo, c),
+                              icon: const Icon(
+                                Icons.event_rounded,
+                                size: 16,
+                              ),
+                              label: Text(
+                                c.paymentPromiseDate == null
+                                    ? '${'Payment promise'.tr} +'
+                                    : 'Promise: {date}'.trArgs({
+                                        'date': J.d(c.paymentPromiseDate!),
+                                      }),
                               ),
                             ),
-                          ),
                         ],
                       ),
                       // Breakdown only when it says something new: with a
@@ -317,36 +373,17 @@ class CustomerDetailPage extends StatelessWidget {
             // Renew only exists when there is a subscription to renew.
             // Without one: debtor gets a wider «دریافت بدهی» primary
             // + sell; settled/creditor gets sell primary + receive.
-            _actionsRow(context, c, current, debtor: debtor),
-
-            if (c.note.isNotEmpty) ...[
-              const SizedBox(height: Insets.md),
-              CardBox(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.notes_rounded,
-                      size: 17,
-                      color: semantic.muted,
-                    ),
-                    const SizedBox(width: Insets.sm),
-                    Expanded(
-                      child: Text(
-                        c.note,
-                        style: const TextStyle(fontSize: FontSizes.caption),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            _actionsRow(context, c, current, debtor: debtor, balance: balance),
 
             // ---------- Current subscription ----------
             // Hidden entirely without one: the header already says
             // «بدون اشتراک»; an empty card only lengthens the page.
             if (current != null) ...[
-              const SectionTitle('Current subscription'),
+              SectionTitle(
+                Ledger.daysLeft(current) < 0
+                    ? 'Latest subscription'
+                    : 'Current subscription',
+              ),
               _subscriptionCard(
                 context,
                 repo,
@@ -399,6 +436,41 @@ class CustomerDetailPage extends StatelessWidget {
                 bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
                 child: Column(
                   children: [
+                        // 12-month summary lives inside transactions:
+                        // one card less on the page.
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                          child: Column(
+                            key: const ValueKey('customer_summary_12m'),
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '12-month summary'.tr,
+                                style: TextStyle(
+                                  fontSize: FontSizes.caption,
+                                  fontWeight: FontWeight.w800,
+                                  color: semantic.muted,
+                                ),
+                              ),
+                              InfoRow(
+                                'Total purchases',
+                                MoneyText(summary.sales, withSymbol: true),
+                              ),
+                              InfoRow(
+                                'Total received',
+                                MoneyText(summary.received),
+                              ),
+                              InfoRow(
+                                'Transactions',
+                                Text(Fmt.number(summary.txnCount)),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Divider(
+                          height: 1,
+                          color: Theme.of(context).dividerColor,
+                        ),
                         for (var i = 0; i < txns.length; i++) ...[
                           SwipeActions(
                             actions: txnSwipeActions(context, txns[i], repo),
@@ -428,46 +500,6 @@ class CustomerDetailPage extends StatelessWidget {
               ),
               const SizedBox(height: Insets.sm),
             ],
-            CollapsibleCard(
-              key: const ValueKey('customer_summary_12m'),
-              title: '12-month summary',
-              icon: Icons.insights_rounded,
-              headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
-              bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-              child: Column(
-                children: [
-                  InfoRow(
-                    'Total purchases',
-                    MoneyText(summary.sales, withSymbol: true),
-                  ),
-                  InfoRow('Total received', MoneyText(summary.received)),
-                  InfoRow(
-                    'Transactions',
-                    Text(Fmt.number(summary.txnCount)),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: Insets.md),
-            Center(
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, Taps.minHeight),
-                ),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => TransactionEditPage(
-                      initialKind: TxnKind.receive,
-                      customer: c,
-                    ),
-                  ),
-                ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text('Manual transaction'.tr),
-              ),
-            ),
           ],
         ),
       ),
@@ -475,114 +507,237 @@ class CustomerDetailPage extends StatelessWidget {
   }
 
 
+  /// Payment-promise sheet: quick days, a date picker, or clear.
+  Future<void> _promiseSheet(
+    BuildContext context,
+    AppRepository repo,
+    Customer c,
+  ) async {
+    final choice = await showLedgerSheet<String>(
+      context,
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SheetHandle(),
+              const SizedBox(height: Insets.sm),
+              Text(
+                'Payment promise'.tr,
+                style: const TextStyle(
+                  fontSize: FontSizes.title,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: Insets.md),
+              Wrap(
+                spacing: Insets.sm,
+                runSpacing: Insets.sm,
+                children: [
+                  AppChoiceChip(
+                    selected: false,
+                    onSelected: (_) => Navigator.pop(ctx, 'tomorrow'),
+                    label: Text('Tomorrow'.tr),
+                    showCheckmark: false,
+                  ),
+                  AppChoiceChip(
+                    selected: false,
+                    onSelected: (_) => Navigator.pop(ctx, '3days'),
+                    label: Text('In 3 days'.tr),
+                    showCheckmark: false,
+                  ),
+                  AppChoiceChip(
+                    selected: false,
+                    onSelected: (_) => Navigator.pop(ctx, 'week'),
+                    label: Text('Next week'.tr),
+                    showCheckmark: false,
+                  ),
+                  AppChoiceChip(
+                    selected: false,
+                    onSelected: (_) => Navigator.pop(ctx, 'pick'),
+                    label: Text('Pick a date'.tr),
+                    showCheckmark: false,
+                  ),
+                  if (c.paymentPromiseDate != null)
+                    AppChoiceChip(
+                      selected: false,
+                      onSelected: (_) => Navigator.pop(ctx, 'clear'),
+                      label: Text('Clear promise'.tr),
+                      showCheckmark: false,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !context.mounted) return;
+    DateTime? day;
+    switch (choice) {
+      case 'tomorrow':
+        day = J.addDays(J.today, 1);
+      case '3days':
+        day = J.addDays(J.today, 3);
+      case 'week':
+        day = J.addDays(J.today, 7);
+      case 'pick':
+        day = await showJalaliPicker(
+          context,
+          initial: c.paymentPromiseDate ?? J.addDays(J.today, 1),
+          firstDate: J.today,
+        );
+        if (day == null) return;
+      case 'clear':
+        day = null;
+    }
+    await repo.setPaymentPromise(c, day);
+  }
+
   Widget _actionsRow(
     BuildContext context,
     Customer c,
     Subscription? current, {
     required bool debtor,
+    required double balance,
   }) {
-    Widget receive({required bool primary, required bool debt}) {
+    final style = FilledButton.styleFrom(
+      minimumSize: const Size.fromHeight(Taps.minHeight),
+    );
+    Widget receive({required bool primary}) {
       final label = Text(
-        (debt ? 'Receive debt' : 'Receive').tr,
+        (debtor ? 'Receive debt' : 'Receive').tr,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       );
-      final style = FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(Taps.minHeight),
-      );
+      void open() => showPaymentSheet(context, customer: c);
       return primary
           ? FilledButton.icon(
               key: const ValueKey('customer_receive_action'),
               style: style,
-              onPressed: () => showPaymentSheet(context, customer: c),
+              onPressed: open,
               icon: const Icon(Icons.call_received_rounded, size: 18),
               label: label,
             )
           : FilledButton.tonalIcon(
               key: const ValueKey('customer_receive_action'),
               style: style,
-              onPressed: () => showPaymentSheet(context, customer: c),
+              onPressed: open,
               icon: const Icon(Icons.call_received_rounded, size: 18),
               label: label,
             );
     }
 
-    Widget sell({required bool primary, required bool longLabel}) {
-      final label = Text(
-        (longLabel ? 'Sell subscription' : 'Sale').tr,
+    Widget pay() => FilledButton.tonalIcon(
+      key: const ValueKey('customer_pay_action'),
+      style: style,
+      onPressed: () =>
+          showPaymentSheet(context, customer: c, isReceive: false),
+      icon: const Icon(Icons.call_made_rounded, size: 18),
+      label: Text(
+        'Payment'.tr,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-      );
-      final style = FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(Taps.minHeight),
-      );
+      ),
+    );
+
+    Widget remind() => FilledButton.tonalIcon(
+      key: const ValueKey('customer_remind_action'),
+      style: style,
+      onPressed: () => sendTelegramReminder(context, c, balance),
+      icon: const Icon(Icons.send_rounded, size: 18),
+      label: Text(
+        'Remind on Telegram'.tr,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+
+    Widget renew({required bool primary}) {
       void open() => Navigator.push(
         context,
-        MaterialPageRoute(builder: (_) => SellSubscriptionPage(contact: c)),
+        MaterialPageRoute(
+          builder: (_) => SellSubscriptionPage(renewFrom: current),
+        ),
+      );
+      final label = Text(
+        'Renew'.tr,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       );
       return primary
           ? FilledButton.icon(
-              key: const ValueKey('customer_sell_action'),
+              key: const ValueKey('customer_renew_action'),
               style: style,
               onPressed: open,
-              icon: const Icon(Icons.local_offer_outlined, size: 18),
+              icon: const Icon(Icons.autorenew_rounded, size: 18),
               label: label,
             )
-          : FilledButton.tonalIcon(
-              key: const ValueKey('customer_sell_action'),
-              style: style,
-              onPressed: open,
-              icon: const Icon(Icons.local_offer_outlined, size: 18),
-              label: label,
-            );
-    }
-
-    if (current != null) {
-      return Row(
-        children: [
-          Expanded(child: receive(primary: true, debt: false)),
-          const SizedBox(width: Insets.sm),
-          Expanded(child: sell(primary: false, longLabel: false)),
-          const SizedBox(width: Insets.sm),
-          Expanded(
-            child: OutlinedButton.icon(
+          : OutlinedButton.icon(
               key: const ValueKey('customer_renew_action'),
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(Taps.minHeight),
               ),
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => SellSubscriptionPage(renewFrom: current),
-                ),
-              ),
+              onPressed: open,
               icon: const Icon(Icons.autorenew_rounded, size: 18),
-              label: Text(
-                'Renew'.tr,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ),
-        ],
-      );
+              label: label,
+            );
     }
-    // No subscription: the meaningful action leads, wider (13:10).
+
+    Widget sell({required bool primary}) {
+      void open() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SellSubscriptionPage(contact: c)),
+      );
+      final label = Text(
+        'Sell subscription'.tr,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+      return primary
+          ? FilledButton.icon(
+              key: const ValueKey('customer_sell_action'),
+              style: style,
+              onPressed: open,
+              icon: const Icon(Icons.local_offer_outlined, size: 18),
+              label: label,
+            )
+          : FilledButton.tonalIcon(
+              key: const ValueKey('customer_sell_action'),
+              style: style,
+              onPressed: open,
+              icon: const Icon(Icons.local_offer_outlined, size: 18),
+              label: label,
+            );
+    }
+
+    // Context hierarchy, no فروش beside an existing subscription
+    // (تمدید is the same job): debtor leads with collecting, settled
+    // with renewing/selling, creditor with paying them back.
+    final creditor = balance < -0.5;
+    final List<Widget> actions;
+    if (current != null) {
+      actions = debtor
+          ? [receive(primary: true), remind(), renew(primary: false)]
+          : creditor
+          ? [pay(), renew(primary: true)]
+          : [renew(primary: true), receive(primary: false)];
+    } else {
+      actions = debtor
+          ? [receive(primary: true), remind(), sell(primary: false)]
+          : creditor
+          ? [pay(), sell(primary: true)]
+          : [sell(primary: true), receive(primary: false)];
+    }
     return Row(
       children: [
-        Expanded(
-          flex: 13,
-          child: debtor
-              ? receive(primary: true, debt: true)
-              : sell(primary: true, longLabel: true),
-        ),
-        const SizedBox(width: Insets.sm),
-        Expanded(
-          flex: 10,
-          child: debtor
-              ? sell(primary: false, longLabel: true)
-              : receive(primary: false, debt: false),
-        ),
+        for (var i = 0; i < actions.length; i++) ...[
+          if (i > 0) const SizedBox(width: Insets.sm),
+          Expanded(child: actions[i]),
+        ],
       ],
     );
   }
@@ -648,6 +803,16 @@ class CustomerDetailPage extends StatelessWidget {
         switch (v) {
           case 'adjust':
             showBalanceAdjustmentSheet(context, customer: c);
+          case 'manual':
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => TransactionEditPage(
+                  initialKind: TxnKind.receive,
+                  customer: c,
+                ),
+              ),
+            );
           case 'edit':
             Navigator.push(
               context,
@@ -721,14 +886,18 @@ class CustomerDetailPage extends StatelessWidget {
             if (context.mounted) Navigator.pop(context);
         }
       },
+      // Order by how often each is used; delete sits alone below a
+      // divider. Manual transaction lives here now, not at page bottom.
       itemBuilder: (_) => [
-        item('adjust', Icons.tune_rounded, 'Balance adjustment'),
-        item('edit', Icons.edit_outlined, 'Edit'),
         if (c.phone.isNotEmpty) item('call', Icons.call_rounded, 'Call'),
         if (c.telegram.isNotEmpty || c.phone.isNotEmpty)
           item('telegram', Icons.send_rounded, 'Message on Telegram'),
+        item('edit', Icons.edit_outlined, 'Edit'),
+        item('adjust', Icons.tune_rounded, 'Balance adjustment'),
+        item('manual', Icons.add_rounded, 'Manual transaction'),
         item('copy', Icons.copy_rounded, 'Copy summary'),
         item('statement', Icons.picture_as_pdf_outlined, 'PDF statement'),
+        const PopupMenuDivider(),
         item(
           'delete',
           Icons.delete_outline_rounded,
@@ -807,7 +976,7 @@ class CustomerDetailPage extends StatelessWidget {
             Flexible(
               child: TagChip(
                 status == SubStatus.expired
-                    ? 'Expired'
+                    ? Fmt.relativeExpiry(days)
                     : Fmt.expiryLabel(days),
                 color: statusColor,
                 dense: true,
@@ -897,7 +1066,7 @@ class CustomerDetailPage extends StatelessWidget {
             ),
           ],
         ),
-        if (isCurrent) ...[
+        if (isCurrent && status != SubStatus.expired) ...[
           const SizedBox(height: Insets.md),
           Semantics(
             label: Fmt.expiryLabel(days),

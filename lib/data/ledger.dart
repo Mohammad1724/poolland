@@ -410,6 +410,55 @@ class Ledger {
     return bal;
   }
 
+  /// When the current debt began: the last moment the running balance
+  /// crossed from settled/creditor into debtor. Null when the customer
+  /// is not a debtor, or when the debt predates the records (a positive
+  /// opening balance that was never cleared) — the age is then unknown
+  /// and must be omitted, never fabricated from the creation date.
+  static DateTime? debtSince(Customer c, Iterable<Txn> allTxns) {
+    final txns = forCustomer(allTxns, c.id)
+      ..sort((a, b) {
+        final byDate = a.date.compareTo(b.date);
+        return byDate != 0 ? byDate : a.createdAt.compareTo(b.createdAt);
+      });
+    var bal = c.openingBalance;
+    DateTime? since;
+    for (final t in txns) {
+      final before = bal;
+      bal += balanceEffect(t);
+      if (before <= 0.5 && bal > 0.5) since = t.date;
+      if (bal <= 0.5) since = null;
+    }
+    return bal > 0.5 ? since : null;
+  }
+
+  /// Most recent cash actually received from this customer, if any.
+  static DateTime? lastPaymentDate(Customer c, Iterable<Txn> allTxns) {
+    DateTime? latest;
+    for (final t in allTxns) {
+      if (t.customerId != c.id || t.kind != TxnKind.receive) continue;
+      if (latest == null || t.date.isAfter(latest)) latest = t.date;
+    }
+    return latest;
+  }
+
+  /// Customers-list urgency rank (lower = sooner): debtor with an
+  /// expired subscription, then any debtor, then near expiry, then
+  /// creditor, then settled. [daysLeft] is null without a subscription.
+  static int urgencyRank({
+    required double balance,
+    required int? daysLeft,
+    required int reminderDays,
+  }) {
+    final debtor = balance > 0.5;
+    final expired = daysLeft != null && daysLeft < 0;
+    if (debtor && expired) return 0;
+    if (debtor) return 1;
+    if (daysLeft != null && daysLeft <= reminderDays) return 2;
+    if (balance < -0.5) return 3;
+    return 4;
+  }
+
   /// Balance for each contact: customerId → amount (base currency).
   static Map<String, double> balancesByCustomer(
     List<Customer> customers,

@@ -203,12 +203,11 @@ void main() {
     }
 
     test('customer avatar initials and colour are stable', () {
-      expect(CustomerAvatar.initialsOf('Alex Morgan'), 'AM');
-      // Persian initials are ZWNJ-separated so they do not join
-      // into a fake word; digit-only words are skipped.
-      expect(CustomerAvatar.initialsOf('ابوالفضل رحمت'), 'ا\u200Cر');
-      expect(CustomerAvatar.initialsOf('کریمی ایران ۶۳'), 'ک\u200Cا');
-      expect(CustomerAvatar.initialsOf('DR Teli Taghavi'), 'DT');
+      expect(CustomerAvatar.initialsOf('Alex Morgan'), 'A');
+      // Single first letter: two initials joined into a fake word.
+      expect(CustomerAvatar.initialsOf('ابوالفضل رحمت'), 'ا');
+      expect(CustomerAvatar.initialsOf('کریمی ایران ۶۳'), 'ک');
+      expect(CustomerAvatar.initialsOf('DR Teli Taghavi'), 'D');
       expect(CustomerAvatar.initialsOf('  '), '؟');
       expect(
         CustomerAvatar.colorOf('Alex Morgan'),
@@ -235,7 +234,7 @@ void main() {
       // Summary number is forced LTR so a Persian decimal never
       // renders reversed; row subtitles shrink instead of
       // ellipsizing the expiry date.
-      final amountText = tester.widget<Text>(
+      final amountText = tester.widget<RichText>(
         find.byKey(const ValueKey('customer_summary_amount_Debtors')),
       );
       expect(amountText.textDirection, TextDirection.ltr);
@@ -247,8 +246,8 @@ void main() {
         expect(subtitle.softWrap, isFalse);
         expect(subtitle.overflow, isNot(TextOverflow.ellipsis));
       }
-      // Two-letter avatar initials, not a lone first letter.
-      expect(find.text('AM'), findsWidgets);
+      // Single-letter avatars.
+      expect(find.text('A'), findsWidgets);
       // Open filters: filter + sort chips share one chip system and
       // no duplicate active-filter pill appears.
       await tester.tap(find.byType(FilterToggleButton));

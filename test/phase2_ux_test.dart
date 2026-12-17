@@ -142,17 +142,19 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('status dots replace the Active/Expired chips', (tester) async {
+    testWidgets('relative expiry subtitle replaces status dots/chips', (tester) async {
       // Demo data sells subscriptions, so list rows carry a status dot.
       expect(repo.subscriptions, isNotEmpty);
 
       await tester.pumpWidget(wrap(const CustomersPage()));
       await tester.pumpAndSettle();
 
-      expect(find.byType(StatusDot), findsWidgets);
-      // The old chips are gone; their labels only remain for accessibility.
+      expect(find.byType(StatusDot), findsNothing);
       expect(find.text('Active'), findsNothing);
-      expect(find.text('Expired'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('customer_subtitle')),
+        findsWidgets,
+      );
       expect(tester.takeException(), isNull);
     });
   });

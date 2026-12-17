@@ -98,14 +98,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Account status'), findsOneWidget);
-    expect(find.text('Receive'), findsOneWidget);
-    expect(find.text('Sale'), findsOneWidget);
-    expect(find.text('Renew'), findsOneWidget);
-    expect(find.text('Current subscription'), findsOneWidget);
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    // Subscription exists: no فروش beside تمدید; context actions only.
+    expect(find.byKey(const ValueKey('customer_sell_action')), findsNothing);
+    expect(find.byKey(const ValueKey('customer_renew_action')), findsOneWidget);
+    expect(
+      find.text('Current subscription').evaluate().isNotEmpty ||
+          find.text('Latest subscription').evaluate().isNotEmpty,
+      isTrue,
+    );
     expect(find.text('Previous subscriptions'), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
-    expect(find.text('12-month summary'), findsOneWidget);
+    // Summary lives inside transactions now, hidden while closed.
+    expect(find.text('12-month summary'), findsNothing);
+    expect(find.text('Manual transaction'), findsNothing);
     // History starts closed: no transaction rows, no summary values.
     expect(find.byType(TxnTile), findsNothing);
     expect(find.text('Total purchases'), findsNothing);
@@ -120,6 +125,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(TxnTile), findsWidgets);
+    expect(find.text('12-month summary'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -347,7 +353,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('customer_status_card')), findsOneWidget);
     expect(find.text('بدهکار'), findsOneWidget);
-    expect(find.text('ماندهٔ بدهی مشتری'), findsOneWidget);
     // Single currency: no redundant breakdown.
     expect(find.text('به تفکیک ارز'), findsNothing);
     // No subscription: no section, no renew; debt receive leads wider.
@@ -361,7 +366,8 @@ void main() {
     final sell = tester.getSize(
       find.byKey(const ValueKey('customer_sell_action')),
     );
-    expect(receive.width, greaterThan(sell.width));
+    expect(find.text('یادآوری در تلگرام'), findsOneWidget);
+    expect(receive.width, closeTo(sell.width, 0.01));
     expect(tester.takeException(), isNull);
   });
 
@@ -376,7 +382,6 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('تسویه‌شده'), findsOneWidget);
-    expect(find.text('مانده‌ای ندارد'), findsOneWidget);
     expect(find.text('اشتراک فعلی'), findsNothing);
     expect(find.byKey(const ValueKey('customer_renew_action')), findsNothing);
     final sell = tester.getSize(
@@ -385,7 +390,7 @@ void main() {
     final receive = tester.getSize(
       find.byKey(const ValueKey('customer_receive_action')),
     );
-    expect(sell.width, greaterThan(receive.width));
+    expect(sell.width, closeTo(receive.width, 0.01));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(
@@ -393,7 +398,6 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('بستانکار'), findsOneWidget);
-    expect(find.text('ماندهٔ طلب شما'), findsOneWidget);
     expect(find.text('به تفکیک ارز'), findsNothing);
     expect(tester.takeException(), isNull);
   });

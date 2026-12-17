@@ -302,7 +302,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       navigator.pop();
       return;
     }
-    await repo.sellSubscription(
+    final sold = await repo.sellSubscription(
       customer: _contact!,
       plan: _plan,
       title: titleText,
@@ -326,6 +326,8 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
     showMessengerSnack(
       messenger,
       isRenew ? 'Subscription renewed' : 'Sale recorded',
+      actionLabel: 'Undo',
+      onAction: () => repo.undoSale(sold.id),
     );
     navigator.pop();
   }

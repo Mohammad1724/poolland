@@ -21,6 +21,15 @@ class ReminderService {
     String? soundName,
   }) async {}
 
+  Future<void> scheduleOnce({
+    required int id,
+    required DateTime day,
+    required String title,
+    required String body,
+  }) async {}
+
+  Future<void> cancelOnce(int id) async {}
+
   Future<void> cancelDaily() async {}
 
   Future<void> showNow({

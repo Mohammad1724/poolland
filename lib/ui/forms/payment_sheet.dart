@@ -84,7 +84,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
     setState(() => _busy = true);
     try {
       final amount = parseAmount(_amount.text);
-      await repo.addPayment(
+      final recorded = await repo.addPayment(
         customer: widget.customer,
         amount: amount,
         currencyCode: _currency,
@@ -99,6 +99,8 @@ class _PaymentSheetState extends State<_PaymentSheet> {
       showMessengerSnack(
         messenger,
         _receive ? 'Payment received' : 'Payment made',
+        actionLabel: 'Undo',
+        onAction: () => repo.deleteTxn(recorded.id),
       );
       navigator.pop(true);
     } catch (_) {

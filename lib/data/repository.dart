@@ -78,6 +78,7 @@ class AppRepository extends ChangeNotifier {
     _loadFrom(_store!);
     _ready = true;
     await refreshNotificationPermission();
+    unawaited(reschedulePaymentPromises());
     notifyListeners();
   }
 
@@ -584,6 +585,85 @@ class AppRepository extends ChangeNotifier {
       customers = [...customers, c]..sort((a, b) => a.name.compareTo(b.name));
     }
     notifyListeners();
+  }
+
+  /// Stable notification id per customer for the payment-promise
+  /// reminder (daily reminder uses 14040101, its test +1).
+  static int promiseNotificationId(String customerId) =>
+      15100000 + (customerId.hashCode.abs() % 900000);
+
+  /// Record (or clear, with null) a payment promise and (re)schedule
+  /// its 09:00 reminder on the promised day. Notification failure
+  /// never blocks saving the promise itself.
+  Future<void> setPaymentPromise(Customer c, DateTime? day) async {
+    final updated = c.copyWith(
+      paymentPromiseDate: day == null ? null : J.dateOnly(day),
+    );
+    await updateCustomer(updated);
+    try {
+      if (day == null) {
+        await reminder.cancelOnce(promiseNotificationId(c.id));
+      } else {
+        await reminder.scheduleOnce(
+          id: promiseNotificationId(c.id),
+          day: day,
+          title: AppLocalization.text(
+            'Payment promise reminder',
+            languageCode: settings.languageCode,
+          ),
+          body: AppLocalization.text(
+            '{name} promised to pay {amount} today.',
+            languageCode: settings.languageCode,
+          ).replaceAll('{name}', c.name).replaceAll(
+            '{amount}',
+            Money.text(balanceOf(updated).abs()),
+          ),
+        );
+      }
+    } catch (_) {
+      // The promise is saved; the in-app due badge still shows it.
+    }
+  }
+
+  /// Re-arm future promise reminders after launch/restore (a reboot
+  /// or reinstall drops scheduled notifications).
+  Future<void> reschedulePaymentPromises() async {
+    if (!reminder.supported) return;
+    for (final c in customers) {
+      final day = c.paymentPromiseDate;
+      if (day == null || c.archived) continue;
+      if (!J.dateOnly(day).isAfter(J.today)) continue;
+      try {
+        await reminder.scheduleOnce(
+          id: promiseNotificationId(c.id),
+          day: day,
+          title: AppLocalization.text(
+            'Payment promise reminder',
+            languageCode: settings.languageCode,
+          ),
+          body: AppLocalization.text(
+            '{name} promised to pay {amount} today.',
+            languageCode: settings.languageCode,
+          ).replaceAll('{name}', c.name).replaceAll(
+            '{amount}',
+            Money.text(balanceOf(c).abs()),
+          ),
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Undo a just-recorded sale/renewal: its subscription and every
+  /// transaction the sale created go together (deleteSubscription
+  /// alone would leave the money rows orphaned).
+  Future<void> undoSale(String subscriptionId) async {
+    for (final t in transactions.where(
+      (t) => t.subscriptionId == subscriptionId,
+    )) {
+      await store.deleteTxn(t.id);
+    }
+    await store.deleteSubscription(subscriptionId);
+    await reload();
   }
 
   /// Delete a customer; [withData] also deletes their transactions and subscriptions.
@@ -1180,7 +1260,7 @@ class AppRepository extends ChangeNotifier {
   }
 
   /// Quickly record a receipt from or payment to a customer.
-  Future<void> addPayment({
+  Future<Txn> addPayment({
     required Customer customer,
     required double amount,
     required String currencyCode,

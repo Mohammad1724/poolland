@@ -198,6 +198,35 @@ class ReminderService {
     );
   }
 
+  /// One-shot reminder at 09:00 local on [day] (payment promises).
+  /// A past day schedules nothing — the in-app due badge covers it.
+  Future<void> scheduleOnce({
+    required int id,
+    required DateTime day,
+    required String title,
+    required String body,
+  }) async {
+    if (!_available) return;
+    await init();
+    final when = tz.TZDateTime(tz.local, day.year, day.month, day.day, 9);
+    await _plugin.cancel(id: id);
+    if (!when.isAfter(tz.TZDateTime.now(tz.local))) return;
+    await _plugin.zonedSchedule(
+      id: id,
+      title: title,
+      body: body,
+      scheduledDate: when,
+      notificationDetails: _detailsFor(null, null),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
+  Future<void> cancelOnce(int id) async {
+    if (!_available) return;
+    await init();
+    await _plugin.cancel(id: id);
+  }
+
   Future<void> cancelDaily() async {
     if (!_available) return;
     await init();

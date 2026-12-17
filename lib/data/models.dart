@@ -426,6 +426,10 @@ class Customer {
   /// (For example, the last four digits or the full card number.)
   final List<String> bankIdentifiers;
 
+  /// Day the customer promised to pay, if one was recorded. Null means
+  /// no promise — never guessed from the debt age or expiry.
+  final DateTime? paymentPromiseDate;
+
   const Customer({
     required this.id,
     required this.name,
@@ -436,6 +440,7 @@ class Customer {
     required this.createdAt,
     this.archived = false,
     this.bankIdentifiers = const [],
+    this.paymentPromiseDate,
   });
 
   Customer copyWith({
@@ -446,6 +451,7 @@ class Customer {
     double? openingBalance,
     bool? archived,
     List<String>? bankIdentifiers,
+    Object? paymentPromiseDate = _unset,
   }) => Customer(
     id: id,
     name: name ?? this.name,
@@ -456,6 +462,9 @@ class Customer {
     createdAt: createdAt,
     archived: archived ?? this.archived,
     bankIdentifiers: bankIdentifiers ?? this.bankIdentifiers,
+    paymentPromiseDate: identical(paymentPromiseDate, _unset)
+        ? this.paymentPromiseDate
+        : paymentPromiseDate as DateTime?,
   );
 
   Map<String, dynamic> toMap() => {
@@ -468,6 +477,7 @@ class Customer {
     'createdAt': createdAt.millisecondsSinceEpoch,
     'archived': archived,
     'bankIdentifiers': bankIdentifiers,
+    'paymentPromiseDate': paymentPromiseDate?.millisecondsSinceEpoch,
   };
 
   factory Customer.fromMap(Map map) => Customer(
@@ -489,6 +499,12 @@ class Customer {
         .map((e) => '$e')
         .where((e) => e.trim().isNotEmpty)
         .toList(),
+    // Absent in every record written before 1.7.26: null, not a guess.
+    paymentPromiseDate: map['paymentPromiseDate'] is num
+        ? DateTime.fromMillisecondsSinceEpoch(
+            (map['paymentPromiseDate'] as num).toInt(),
+          )
+        : null,
   );
 
   /// The single grapheme shown in this contact's avatar.

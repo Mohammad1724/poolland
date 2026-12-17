@@ -110,27 +110,12 @@ class CustomerAvatar extends StatelessWidget {
   final String name;
   final double radius;
 
+  /// Single first letter: two initials joined into a fake word
+  /// («اس»/«چک») on the phone, however they were separated.
   static String initialsOf(String name) {
-    // Skip digit-only words («کریمی ایران ۶۳» gave «ک۶»): the last
-    // real word carries the second initial.
-    final parts = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where(
-          (part) =>
-              part.isNotEmpty && !RegExp(r'^[0-9۰-۹]+$').hasMatch(part),
-        )
-        .toList();
-    if (parts.isEmpty) return '؟';
-    String first(String part) => part.characters.first.toUpperCase();
-    if (parts.length == 1) return first(parts.first);
-    final a = first(parts.first);
-    final b = first(parts.last);
-    // Persian/Arabic initials join into a fake word («عک»/«من») when
-    // set side by side; a ZWNJ keeps them reading as two initials.
-    // Latin pairs (DT/PT) stay tight.
-    final arabic = RegExp(r'[\u0600-\u06FF]');
-    return arabic.hasMatch(a) || arabic.hasMatch(b) ? '$a\u200C$b' : '$a$b';
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return '؟';
+    return trimmed.characters.first.toUpperCase();
   }
 
   static Color colorOf(String name) {
@@ -157,7 +142,7 @@ class CustomerAvatar extends StatelessWidget {
         initials,
         maxLines: 1,
         style: TextStyle(
-          fontSize: initials.length > 1 ? FontSizes.body : FontSizes.title,
+          fontSize: FontSizes.title,
           fontWeight: FontWeight.w800,
           color: ink,
         ),
