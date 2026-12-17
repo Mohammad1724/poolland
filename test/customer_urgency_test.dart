@@ -92,11 +92,11 @@ void main() {
   test('relative expiry text, both languages', () {
     AppLocalization.languageCode = 'fa';
     expect(Fmt.relativeExpiry(45), '۴۵ روز مانده');
-    expect(Fmt.relativeExpiry(-23), 'منقضی‌شده • ۲۳ روز گذشته');
+    expect(Fmt.relativeExpiry(-23), '۲۳ روز از انقضا گذشته');
     expect(Fmt.relativeExpiry(0), 'امروز منقضی می‌شود');
     AppLocalization.languageCode = 'en';
     expect(Fmt.relativeExpiry(45, persian: false), '45 days left');
-    expect(Fmt.relativeExpiry(-23, persian: false), 'Expired • 23 days ago');
+    expect(Fmt.relativeExpiry(-23, persian: false), '23 days since expiry');
   });
 
   test('debt age is honest: crossing date or unknown', () {
@@ -202,6 +202,28 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Settled Sara'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('promise sheet is opaque over the page', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = await tester.runAsync(
+      () => repo.addCustomer(name: 'Promise Poya', openingBalance: 50000),
+    );
+    await tester.pumpWidget(wrap(CustomerDetailPage(customer: c!)));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('customer_promise_pill')));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+    final sheet = tester.widget<Container>(
+      find.byKey(const ValueKey('customer_promise_sheet')),
+    );
+    final decoration = sheet.decoration! as BoxDecoration;
+    expect(decoration.color, isNot(Colors.transparent));
+    expect(decoration.color!.a, 1);
+    expect(find.text('Tomorrow'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -204,8 +204,10 @@ void main() {
 
     test('customer avatar initials and colour are stable', () {
       expect(CustomerAvatar.initialsOf('Alex Morgan'), 'A');
-      // Single first letter: two initials joined into a fake word.
-      expect(CustomerAvatar.initialsOf('ابوالفضل رحمت'), 'ا');
+      // Single first letter, except ا-names keep two letters: a lone
+      // ا reads as Latin I, and ا never joins forward («اب»).
+      expect(CustomerAvatar.initialsOf('ابوالفضل رحمت'), 'اب');
+      expect(CustomerAvatar.initialsOf('علیرضا کشاورز'), 'ع');
       expect(CustomerAvatar.initialsOf('کریمی ایران ۶۳'), 'ک');
       expect(CustomerAvatar.initialsOf('DR Teli Taghavi'), 'D');
       expect(CustomerAvatar.initialsOf('  '), '؟');

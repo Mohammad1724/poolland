@@ -320,25 +320,21 @@ class _CustomersPageState extends State<CustomersPage> {
               ],
               if (duePromises > 0 || expiringToday > 0) ...[
                 const SizedBox(height: 8),
-                Container(
+                // A quiet line, not another pink card competing with
+                // the summary pills above it.
+                Padding(
                   key: const ValueKey('customers_today_line'),
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: SemanticColors.of(
-                      context,
-                    ).expense.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(Radii.field),
-                    border: Border.all(
-                      color: SemanticColors.of(
-                        context,
-                      ).expense.withValues(alpha: 0.25),
-                    ),
-                  ),
-                  child: Text(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.event_rounded,
+                        size: 15,
+                        color: SemanticColors.of(context).muted,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
                     'Today: {parts}'.trArgs({
                       'parts': [
                         if (duePromises > 0)
@@ -351,11 +347,14 @@ class _CustomersPageState extends State<CustomersPage> {
                           }),
                       ].join(' • '),
                     }),
-                    style: TextStyle(
-                      fontSize: FontSizes.caption,
-                      fontWeight: FontWeight.w700,
-                      color: SemanticColors.of(context).expense,
-                    ),
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            fontWeight: FontWeight.w600,
+                            color: SemanticColors.of(context).muted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -441,7 +440,7 @@ class _CustomersPageState extends State<CustomersPage> {
                   color: Theme.of(context).colorScheme.primary,
                   child: ListView.separated(
                     controller: widget.controller,
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 132),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 152),
                     // ignore: deprecated_member_use
                     cacheExtent: 600,
                     itemCount: list.length,

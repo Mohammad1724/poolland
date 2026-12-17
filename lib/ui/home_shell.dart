@@ -313,23 +313,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Widget _buildFab() {
     final compact = MediaQuery.sizeOf(context).width < 360;
     if (_index == 1) {
-      if (compact) {
-        return FloatingActionButton(
-          tooltip: 'New customer'.tr,
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const ContactEditPage()),
-          ),
-          child: const Icon(Icons.person_add_alt_1_rounded),
-        );
-      }
-      return FloatingActionButton.extended(
+      // Icon-only: the extended «مشتری جدید» pill covered a whole
+      // customer row (name and balance) while floating over the list.
+      return FloatingActionButton(
+        key: const ValueKey('new_customer_fab'),
+        tooltip: 'New customer'.tr,
         onPressed: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const ContactEditPage()),
         ),
-        icon: const Icon(Icons.person_add_alt_1_rounded),
-        label: Text('New customer'.tr),
+        child: const Icon(Icons.person_add_alt_1_rounded),
       );
     }
     if (_index == 2) {

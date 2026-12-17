@@ -256,7 +256,7 @@ class Fmt {
     });
   }
 
-  /// Relative expiry for list rows: «۴۵ روز مانده» / «منقضی‌شده • ۲۳ روز
+  /// Relative expiry for list rows: «۴۵ روز مانده» / «۲۳ روز از انقضا
   /// گذشته» — no mental date arithmetic, unlike the raw end date.
   static String relativeExpiry(int days, {bool? persian}) {
     final fa = _fa(persian);
@@ -265,7 +265,7 @@ class Fmt {
     if (days == 1) return 'Expires tomorrow'.tr;
     if (days == 0) return 'Expires today'.tr;
     if (days == -1) return 'Expired yesterday'.tr;
-    return 'Expired • {days} days ago'.trArgs({'days': count(-days)});
+    return '{days} days since expiry'.trArgs({'days': count(-days)});
   }
 
   static String percent(double ratio, {bool? persian}) {

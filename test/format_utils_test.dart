@@ -33,6 +33,11 @@ void main() {
 
     test('uses Persian digits and separators when asked', () {
       expect(Fmt.number(1234567, persian: true), '۱٬۲۳۴٬۵۶۷');
+      // Persian grouping is U+066C, never a Latin comma.
+      expect(Fmt.money(380000, persian: true), contains('۳۸۰٬۰۰۰'));
+      expect(Fmt.money(380000, persian: true), isNot(contains(',')));
+      AppLocalization.languageCode = 'fa';
+      expect(groupedNumber(380000), '۳۸۰٬۰۰۰');
       expect(Fmt.number(1234.5, decimals: 2, persian: true), '۱٬۲۳۴٫۵۰');
     });
   });

@@ -111,11 +111,21 @@ class CustomerAvatar extends StatelessWidget {
   final double radius;
 
   /// Single first letter: two initials joined into a fake word
-  /// («اس»/«چک») on the phone, however they were separated.
+  /// («اس»/«چک») on the phone, however they were separated. Names
+  /// starting with ا/آ keep their first two letters («اب» for
+  /// ابوطالب): a lone ا is just a vertical stroke that reads as the
+  /// Latin letter I, and ا never joins forward, so «اب» stays two
+  /// clean letter shapes instead of a fake word.
   static String initialsOf(String name) {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return '؟';
-    return trimmed.characters.first.toUpperCase();
+    final chars = trimmed.characters;
+    final first = chars.first;
+    if ('اآأإ'.contains(first) && chars.length > 1) {
+      final second = chars.elementAt(1);
+      if (second.trim().isNotEmpty) return '$first$second';
+    }
+    return first.toUpperCase();
   }
 
   static Color colorOf(String name) {
@@ -384,7 +394,7 @@ class TagChip extends StatelessWidget {
     final label = Text(
       text.tr,
       maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+      softWrap: false,
       semanticsLabel: text.tr,
       style: TextStyle(
         fontSize: FontSizes.caption,
@@ -418,7 +428,9 @@ class TagChip extends StatelessWidget {
               const SizedBox(width: 4),
             ],
             if (constraints.hasBoundedWidth)
-              Flexible(child: label)
+              Flexible(
+                child: FittedBox(fit: BoxFit.scaleDown, child: label),
+              )
             else
               label,
           ],

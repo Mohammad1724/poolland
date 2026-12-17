@@ -193,7 +193,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TagChip ellipsizes in bounded slots, natural in rows', (
+  testWidgets('TagChip shrinks in bounded slots, natural in rows', (
     tester,
   ) async {
     const long = 'A very long subscription status label that cannot fit';
@@ -358,15 +358,15 @@ void main() {
     // No subscription: no section, no renew; debt receive leads wider.
     expect(find.text('اشتراک فعلی'), findsNothing);
     expect(find.byKey(const ValueKey('customer_renew_action')), findsNothing);
-    expect(find.text('دریافت بدهی'), findsOneWidget);
-    expect(find.text('فروش اشتراک'), findsOneWidget);
+    expect(find.text('دریافت'), findsOneWidget);
+    expect(find.text('فروش'), findsOneWidget);
     final receive = tester.getSize(
       find.byKey(const ValueKey('customer_receive_action')),
     );
     final sell = tester.getSize(
       find.byKey(const ValueKey('customer_sell_action')),
     );
-    expect(find.text('یادآوری در تلگرام'), findsOneWidget);
+    expect(find.text('یادآوری'), findsOneWidget);
     expect(receive.width, closeTo(sell.width, 0.01));
     expect(tester.takeException(), isNull);
   });
@@ -433,7 +433,7 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('دریافت بدهی'), findsOneWidget);
+    expect(find.text('دریافت'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

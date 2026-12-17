@@ -517,7 +517,15 @@ class CustomerDetailPage extends StatelessWidget {
       context,
       builder: (ctx) => SafeArea(
         top: false,
-        child: Padding(
+        child: Container(
+          key: const ValueKey('customer_promise_sheet'),
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).cardColor,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(22),
+            ),
+          ),
+          child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -572,6 +580,7 @@ class CustomerDetailPage extends StatelessWidget {
               ),
             ],
           ),
+          ),
         ),
       ),
     );
@@ -606,12 +615,23 @@ class CustomerDetailPage extends StatelessWidget {
   }) {
     final style = FilledButton.styleFrom(
       minimumSize: const Size.fromHeight(Taps.minHeight),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+    );
+    // Short visible label, full meaning for screen readers, and the
+    // text shrinks instead of ellipsizing («دریاف…» on the phone).
+    Widget actionLabel(String short, String full) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        short.tr,
+        maxLines: 1,
+        softWrap: false,
+        semanticsLabel: full.tr,
+      ),
     );
     Widget receive({required bool primary}) {
-      final label = Text(
-        (debtor ? 'Receive debt' : 'Receive').tr,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      final label = actionLabel(
+        'Receive',
+        debtor ? 'Receive debt' : 'Receive',
       );
       void open() => showPaymentSheet(context, customer: c);
       return primary
@@ -637,11 +657,7 @@ class CustomerDetailPage extends StatelessWidget {
       onPressed: () =>
           showPaymentSheet(context, customer: c, isReceive: false),
       icon: const Icon(Icons.call_made_rounded, size: 18),
-      label: Text(
-        'Payment'.tr,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      label: actionLabel('Payment', 'Payment'),
     );
 
     Widget remind() => FilledButton.tonalIcon(
@@ -649,11 +665,7 @@ class CustomerDetailPage extends StatelessWidget {
       style: style,
       onPressed: () => sendTelegramReminder(context, c, balance),
       icon: const Icon(Icons.send_rounded, size: 18),
-      label: Text(
-        'Remind on Telegram'.tr,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      label: actionLabel('Remind', 'Remind on Telegram'),
     );
 
     Widget renew({required bool primary}) {
@@ -663,11 +675,7 @@ class CustomerDetailPage extends StatelessWidget {
           builder: (_) => SellSubscriptionPage(renewFrom: current),
         ),
       );
-      final label = Text(
-        'Renew'.tr,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
+      final label = actionLabel('Renew', 'Renew');
       return primary
           ? FilledButton.icon(
               key: const ValueKey('customer_renew_action'),
@@ -680,6 +688,7 @@ class CustomerDetailPage extends StatelessWidget {
               key: const ValueKey('customer_renew_action'),
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size.fromHeight(Taps.minHeight),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
               onPressed: open,
               icon: const Icon(Icons.autorenew_rounded, size: 18),
@@ -692,11 +701,7 @@ class CustomerDetailPage extends StatelessWidget {
         context,
         MaterialPageRoute(builder: (_) => SellSubscriptionPage(contact: c)),
       );
-      final label = Text(
-        'Sell subscription'.tr,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
+      final label = actionLabel('Sell', 'Sell subscription');
       return primary
           ? FilledButton.icon(
               key: const ValueKey('customer_sell_action'),
