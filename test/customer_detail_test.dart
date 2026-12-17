@@ -166,6 +166,56 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('TagChip ellipsizes in bounded slots, natural in rows', (
+    tester,
+  ) async {
+    const long = 'A very long subscription status label that cannot fit';
+    await tester.pumpWidget(
+      wrap(
+        const Scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 160,
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Plan')),
+                    Flexible(
+                      child: TagChip(long, color: Colors.teal, dense: true),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(
+                width: 160,
+                child: Wrap(
+                  children: [TagChip(long, color: Colors.teal, dense: true)],
+                ),
+              ),
+              // Unbounded Row child: natural width, no Flexible error.
+              Row(
+                children: [
+                  TagChip('Renewed', color: Colors.teal, dense: true),
+                ],
+              ),
+            ],
+          ),
+        ),
+        textScale: 1.6,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    // Bounded chips stay inside their 160dp slots.
+    for (final chip in find.byType(TagChip).evaluate().take(2)) {
+      expect(
+        (chip.renderObject! as RenderBox).size.width,
+        lessThanOrEqualTo(160),
+      );
+    }
+  });
+
   testWidgets('stored English note prefix renders in Persian, in full', (
     tester,
   ) async {

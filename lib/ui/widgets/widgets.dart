@@ -400,6 +400,7 @@ class TagChip extends StatelessWidget {
       text.tr,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
+      semanticsLabel: text.tr,
       style: TextStyle(
         fontSize: FontSizes.caption,
         fontWeight: FontWeight.w700,
@@ -419,15 +420,24 @@ class TagChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: dense ? 13 : 15, color: color),
-            const SizedBox(width: 4),
+      // Bounded parents (a Flexible slot, a Wrap run, a column) cap the
+      // chip, so the label must be flexible to ellipsize instead of
+      // overflowing the row. Unbounded parents (a plain Row child) give
+      // the chip its natural width, where a Flexible would throw.
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: dense ? 13 : 15, color: color),
+              const SizedBox(width: 4),
+            ],
+            if (constraints.hasBoundedWidth)
+              Flexible(child: label)
+            else
+              label,
           ],
-          if (maxWidth == null) label else Flexible(child: label),
-        ],
+        ),
       ),
     );
   }
