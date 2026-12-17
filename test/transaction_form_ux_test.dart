@@ -119,17 +119,19 @@ void main() {
     // Its own tile alone, direction choice visible, no scope slide
     // that could rewrite it into a personal expense. Saving is not
     // tapped: widget tests never write Hive.
-    expect(find.text('Balance adjustment'), findsOneWidget);
+    // The label also appears in the note field and kind tile, so scope
+    // the title assertion to the AppBar.
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Balance adjustment'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Income'), findsNothing);
     expect(find.text('Debt decreased'), findsOneWidget);
     expect(find.text('Debt increased'), findsOneWidget);
     expect(find.byKey(const ValueKey('txn_scope_switcher')), findsNothing);
-    expect(tester.takeException(), isNull);
-    // The scope selector stays a real 48dp control (touch-target contract).
-    final scope = tester.getSize(
-      find.byKey(const ValueKey('txn_scope_switcher')),
-    );
-    expect(scope.height, greaterThanOrEqualTo(48));
     expect(tester.takeException(), isNull);
   });
 
