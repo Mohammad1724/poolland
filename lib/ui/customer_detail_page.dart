@@ -143,18 +143,24 @@ class CustomerDetailPage extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: Insets.md),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
+                      // Tight slot + end alignment: the amount sits at
+                      // the card's far edge, like the summary rows'
+                      // values, instead of floating mid-card.
+                      Expanded(
+                        child: Align(
                           alignment: AlignmentDirectional.centerEnd,
-                          child: CopyMoney(
-                            value: balance,
-                            child: MoneyText(
-                              balance.abs(),
-                              style: TextStyle(
-                                fontSize: FontSizes.headline,
-                                fontWeight: FontWeight.w800,
-                                color: balanceColor,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: CopyMoney(
+                              value: balance,
+                              child: MoneyText(
+                                balance.abs(),
+                                style: TextStyle(
+                                  fontSize: FontSizes.headline,
+                                  fontWeight: FontWeight.w800,
+                                  color: balanceColor,
+                                ),
                               ),
                             ),
                           ),
@@ -229,7 +235,7 @@ class CustomerDetailPage extends StatelessWidget {
                         builder: (_) => SellSubscriptionPage(contact: c),
                       ),
                     ),
-                    icon: const Icon(Icons.vpn_key_rounded, size: 18),
+                    icon: const Icon(Icons.local_offer_outlined, size: 18),
                     label: Text(
                       'Sale'.tr,
                       maxLines: 1,
@@ -309,16 +315,19 @@ class CustomerDetailPage extends StatelessWidget {
             const SizedBox(height: Insets.md),
 
             // ---------- Collapsed history ----------
-            CollapsibleCard(
-              key: const ValueKey('customer_previous_subs'),
-              title: 'Previous subscriptions',
-              summary: _countSummary(previous.length),
-              headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
-              bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-              child: previous.isEmpty
-                  ? _emptyText(context, 'No previous subscriptions.')
-                  : Column(
-                      children: [
+            // Empty history sections are hidden entirely (a «۰ مورد»
+            // card that opens to «نیست» is pure clutter); the summary
+            // always shows, its zeros are real information.
+            if (previous.isNotEmpty) ...[
+              CollapsibleCard(
+                key: const ValueKey('customer_previous_subs'),
+                title: 'Previous subscriptions',
+                icon: Icons.history_rounded,
+                summary: _countSummary(context, previous.length),
+                headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+                bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                child: Column(
+                  children: [
                         for (var i = 0; i < previous.length; i++) ...[
                           if (i > 0) const SizedBox(height: Insets.sm),
                           _subscriptionCard(
@@ -334,21 +343,19 @@ class CustomerDetailPage extends StatelessWidget {
                         ],
                       ],
                     ),
-            ),
-            const SizedBox(height: Insets.sm),
-            CollapsibleCard(
-              key: const ValueKey('customer_transactions'),
-              title: 'Transactions',
-              summary: _countSummary(txns.length),
-              headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
-              bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-              child: txns.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsets.all(Insets.sm),
-                      child: _emptyText(context, 'No transactions recorded.'),
-                    )
-                  : Column(
-                      children: [
+              ),
+              const SizedBox(height: Insets.sm),
+            ],
+            if (txns.isNotEmpty) ...[
+              CollapsibleCard(
+                key: const ValueKey('customer_transactions'),
+                title: 'Transactions',
+                icon: Icons.receipt_long_outlined,
+                summary: _countSummary(context, txns.length),
+                headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
+                bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+                child: Column(
+                  children: [
                         for (var i = 0; i < txns.length; i++) ...[
                           SwipeActions(
                             actions: txnSwipeActions(context, txns[i], repo),
@@ -375,11 +382,13 @@ class CustomerDetailPage extends StatelessWidget {
                         ],
                       ],
                     ),
-            ),
-            const SizedBox(height: Insets.sm),
+              ),
+              const SizedBox(height: Insets.sm),
+            ],
             CollapsibleCard(
               key: const ValueKey('customer_summary_12m'),
               title: '12-month summary',
+              icon: Icons.insights_rounded,
               headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
               bodyPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
               child: Column(
@@ -439,13 +448,8 @@ class CustomerDetailPage extends StatelessWidget {
         '${Fmt.expiryLabel(Ledger.daysLeft(current))}';
   }
 
-  Widget _countSummary(int count) => Text(
+  Widget _countSummary(BuildContext context, int count) => Text(
     '{count} items'.trArgs({'count': Fmt.number(count)}),
-    style: const TextStyle(fontSize: FontSizes.caption),
-  );
-
-  Widget _emptyText(BuildContext context, String key) => Text(
-    key.tr,
     style: TextStyle(
       fontSize: FontSizes.caption,
       color: SemanticColors.of(context).muted,
@@ -610,12 +614,20 @@ class CustomerDetailPage extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text(
-                s.planName.tr,
-                maxLines: 2,
-                style: const TextStyle(
-                  fontSize: FontSizes.body,
-                  fontWeight: FontWeight.w800,
+              // One line, auto-shrinking like the customers legend:
+              // a long plan name must not wrap mid-phrase
+              // («۱ ماهه نامحدود تک / کاربره»).
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  s.planName.tr,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: const TextStyle(
+                    fontSize: FontSizes.body,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ),
@@ -746,7 +758,7 @@ class CustomerDetailPage extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 10, 6, 14),
         decoration: BoxDecoration(
           border: Border.all(color: semantic.border),
-          borderRadius: BorderRadius.circular(Radii.card),
+          borderRadius: BorderRadius.circular(Radii.field),
         ),
         child: content,
       );

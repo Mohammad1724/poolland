@@ -599,7 +599,7 @@ class AppLocalization {
     'Bills': 'قبوض',
     'Cafe': 'کافه',
     'Health': 'سلامت',
-    '12-month summary': 'خلاصهٔ ۱۲ماهه',
+    '12-month summary': 'خلاصهٔ ۱۲ ماهه',
     'Account status': 'وضعیت حساب',
     'Current subscription': 'اشتراک فعلی',
     'Previous subscriptions': 'اشتراک‌های قبلی',

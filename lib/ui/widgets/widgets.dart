@@ -1650,7 +1650,7 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
             expanded: _expanded,
             child: InkWell(
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(18),
+                top: Radius.circular(Radii.card),
               ),
               onTap: _toggle,
               child: ConstrainedBox(

@@ -246,4 +246,50 @@ void main() {
     expect(find.textContaining('نامحدود تک کاربره'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('empty history hidden, summary spaced, sale icon family', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fresh = Customer(
+      id: 'fresh-1',
+      name: 'مشتری تازه',
+      createdAt: DateTime(2026, 12, 1),
+    );
+    await tester.pumpWidget(
+      wrap(CustomerDetailPage(customer: fresh), fa: true),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    // No «۰ مورد» cards opening to nothing; summary always present,
+    // with real spaces around ۱۲.
+    expect(find.byKey(const ValueKey('customer_previous_subs')), findsNothing);
+    expect(find.byKey(const ValueKey('customer_transactions')), findsNothing);
+    expect(find.text('خلاصهٔ ۱۲ ماهه'), findsOneWidget);
+    expect(find.byIcon(Icons.local_offer_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.vpn_key_rounded), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('balance hugs far edge, plan name one shrinking line', (
+    tester,
+  ) async {
+    final customer = richCustomer();
+    tester.view.physicalSize = const Size(360, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      wrap(CustomerDetailPage(customer: customer), fa: true),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    // RTL: far edge is the left; page 16 + card 16 padding.
+    final amount = tester.getRect(find.byType(MoneyText).first);
+    expect(amount.left, closeTo(32, 2));
+    final plan = repo.subsOfCustomer(customer.id).first.planName;
+    final planText = tester.widget<Text>(find.text(plan).first);
+    expect(planText.maxLines, 1);
+    expect(tester.getRect(find.text(plan).first).height, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
 }
