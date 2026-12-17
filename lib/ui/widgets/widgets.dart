@@ -1419,21 +1419,34 @@ class InfoRow extends StatelessWidget {
             Icon(icon, size: 15, color: onSurface.withValues(alpha: 0.65)),
             const SizedBox(width: 6),
           ],
-          Text(
-            label.tr,
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              color: onSurface.withValues(alpha: 0.7),
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                label.tr,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: onSurface.withValues(alpha: 0.7),
+                ),
+              ),
             ),
           ),
-          const Spacer(),
-          DefaultTextStyle.merge(
-            style: TextStyle(
-              fontSize: FontSizes.body,
-              fontWeight: FontWeight.w700,
-              color: valueColor,
+          const SizedBox(width: 8),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: DefaultTextStyle.merge(
+                style: TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w700,
+                  color: valueColor,
+                ),
+                child: value,
+              ),
             ),
-            child: value,
           ),
         ],
       ),

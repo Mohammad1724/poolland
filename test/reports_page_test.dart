@@ -10,6 +10,7 @@ import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/reports_page.dart';
 import 'package:poolland/ui/theme.dart';
+import 'package:poolland/ui/widgets/widgets.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -110,6 +111,36 @@ void main() {
     // Income/expense rows duplicated آمار and are gone from balances.
     expect(find.text('Income received'), findsNothing);
     expect(find.text('Expenses paid'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('InfoRow never overflows narrow width with large text', (
+    tester,
+  ) async {
+    AppLocalization.languageCode = 'en';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 260,
+              child: MediaQuery(
+                data: const MediaQueryData(
+                  textScaler: TextScaler.linear(2),
+                ),
+                child: const InfoRow(
+                  '1. A very long customer name from the bank rows',
+                  Text('123,456,789 تومان'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(InfoRow), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
