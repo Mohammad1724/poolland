@@ -110,6 +110,7 @@ class _ReportsPageState extends State<ReportsPage> {
   int? _chartModeOverride; // 0 = daily, 1 = weekly, 2 = monthly
   _CategoryFilter _categoryFilter = _CategoryFilter.all;
   bool _busy = false;
+  bool _showAllDebtors = false;
 
   int get _effectiveChartMode {
     if (_chartModeOverride != null) return _chartModeOverride!;
@@ -611,7 +612,7 @@ class _ReportsPageState extends State<ReportsPage> {
             scopedTxns,
             from: from,
             to: to,
-            limit: 6,
+            limit: 5,
             scope: scope,
           )
         : const <MapEntry<Customer, double>>[];
@@ -632,13 +633,12 @@ class _ReportsPageState extends State<ReportsPage> {
           _buildReportTabBar(context),
           const SizedBox(height: 10),
 
-          // 2. Unified Filter & Period Stepper Card
+          // 2. Compact filter: scope row, primary ranges, date line.
           CardBox(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Scope row: three equal choices, full width.
                 Row(
                   children: [
                     for (final opt in <TxnScope?>[
@@ -648,11 +648,16 @@ class _ReportsPageState extends State<ReportsPage> {
                     ]) ...[
                       Expanded(
                         child: AppChoiceChip(
-                          label: Text(
-                            opt == null ? 'All'.tr : opt.label,
-                            style: const TextStyle(
-                              fontSize: FontSizes.caption,
-                              fontWeight: FontWeight.w700,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              opt == null ? 'All'.tr : opt.label,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                           showCheckmark: false,
@@ -665,39 +670,66 @@ class _ReportsPageState extends State<ReportsPage> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                // Range row: scrollable, same 48dp chips.
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final r in _Range.values) ...[
-                        AppChoiceChip(
-                          label: Text(
-                            _rangeLabel(r).tr,
-                            style: const TextStyle(fontSize: FontSizes.caption),
+                Row(
+                  children: [
+                    for (final r in const [
+                      _Range.daily,
+                      _Range.weekly,
+                      _Range.thisMonth,
+                      _Range.lastMonth,
+                      _Range.all,
+                    ]) ...[
+                      Expanded(
+                        child: AppChoiceChip(
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              _rangeLabel(r).tr,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: FontSizes.caption,
+                              ),
+                            ),
                           ),
                           showCheckmark: false,
                           selected: _range == r,
-                          onSelected: (_) {
-                            if (r == _Range.custom) {
-                              _pickCustomDateRange(context, from, to);
-                            } else {
-                              setState(() {
-                                _range = r;
-                                _periodOffset = 0;
-                                _chartModeOverride = null;
-                              });
-                            }
-                          },
+                          onSelected: (_) => setState(() {
+                            _range = r;
+                            _periodOffset = 0;
+                            _chartModeOverride = null;
+                          }),
                         ),
-                        const SizedBox(width: 6),
-                      ],
+                      ),
+                      const SizedBox(width: 6),
                     ],
-                  ),
+                    Expanded(
+                      child: AppChoiceChip(
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'More'.tr,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(
+                              fontSize: FontSizes.caption,
+                            ),
+                          ),
+                        ),
+                        showCheckmark: false,
+                        selected: const [
+                          _Range.threeMonths,
+                          _Range.sixMonths,
+                          _Range.thisYear,
+                          _Range.custom,
+                        ].contains(_range),
+                        onSelected: (_) =>
+                            _pickMoreRanges(context, from, to),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-
-                // Period / Month navigator bar
+                const SizedBox(height: 6),
                 _buildPeriodNavigator(context, from, to),
               ],
             ),
@@ -738,7 +770,7 @@ class _ReportsPageState extends State<ReportsPage> {
               monthlyPoints: monthlyPoints,
             ),
             SectionTitle(
-              'Specialist financial insights',
+              'At a glance',
               icon: Icons.auto_graph_rounded,
             ),
             _buildSpecialistInsightsSection(
@@ -813,7 +845,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           'rank': i + 1,
                           'customer': top[i].key.name,
                         }),
-                        MoneyText(top[i].value),
+                        MoneyText(top[i].value, compact: true),
                       ),
                   ],
                 ),
@@ -831,7 +863,7 @@ class _ReportsPageState extends State<ReportsPage> {
               else
                 Column(
                   children: [
-                    for (final e in debtors)
+                    for (final e in (_showAllDebtors ? debtors : debtors.take(5)))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: CardBox(
@@ -859,6 +891,7 @@ class _ReportsPageState extends State<ReportsPage> {
                               ),
                               MoneyText(
                                 e.value,
+                                compact: true,
                                 style: TextStyle(
                                   fontSize: FontSizes.body,
                                   fontWeight: FontWeight.w700,
@@ -869,11 +902,83 @@ class _ReportsPageState extends State<ReportsPage> {
                           ),
                         ),
                       ),
+                    if (debtors.length > 5)
+                      TextButton.icon(
+                        key: const ValueKey('debtors_show_all'),
+                        onPressed: () => setState(
+                          () => _showAllDebtors = !_showAllDebtors,
+                        ),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                        ),
+                        icon: Icon(
+                          _showAllDebtors
+                              ? Icons.expand_less_rounded
+                              : Icons.expand_more_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          (_showAllDebtors ? 'Show less' : 'Show all').tr,
+                        ),
+                      ),
                   ],
                 ),
             ],
           ],
         ],
+      ),
+    );
+  }
+
+  void _pickMoreRanges(BuildContext context, DateTime from, DateTime to) {
+    showLedgerSheet<void>(
+      context,
+      builder: (ctx) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(ctx).cardColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SheetHandle(),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final r in const [
+                  _Range.threeMonths,
+                  _Range.sixMonths,
+                  _Range.thisYear,
+                  _Range.custom,
+                ])
+                  AppChoiceChip(
+                    label: Text(
+                      _rangeLabel(r).tr,
+                      style: const TextStyle(fontSize: FontSizes.caption),
+                    ),
+                    showCheckmark: false,
+                    selected: _range == r,
+                    onSelected: (_) {
+                      Navigator.pop(ctx);
+                      if (r == _Range.custom) {
+                        _pickCustomDateRange(context, from, to);
+                      } else {
+                        setState(() {
+                          _range = r;
+                          _periodOffset = 0;
+                          _chartModeOverride = null;
+                        });
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1044,32 +1149,22 @@ class _ReportsPageState extends State<ReportsPage> {
                     ),
                     const SizedBox(width: 6),
                     Flexible(
-                      child: Text(
-                        primaryTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: FontSizes.body,
-                          fontWeight: FontWeight.w800,
-                          color: onSurface.withValues(alpha: 0.90),
-                        ),
-                      ),
-                    ),
-                    if (secondarySub != null) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
                         child: Text(
-                          '($secondarySub)',
+                          secondarySub == null
+                              ? primaryTitle
+                              : '$primaryTitle ($secondarySub)',
                           maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          softWrap: false,
                           style: TextStyle(
-                            fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w600,
-                            color: onSurface.withValues(alpha: 0.65),
+                            fontSize: FontSizes.body,
+                            fontWeight: FontWeight.w800,
+                            color: onSurface.withValues(alpha: 0.90),
                           ),
                         ),
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
@@ -1134,13 +1229,14 @@ class _ReportsPageState extends State<ReportsPage> {
     final incomeShare = totalFlow > 0
         ? (summary.income / totalFlow).clamp(0.0, 1.0)
         : 0.5;
-
-    final (
-      healthLabel,
-      healthColor,
-    ) = summary.income <= 0 && summary.expensePaid <= 0
+    final isDeficit = summary.profit < 0;
+    final heroColor = isDeficit
+        ? SemanticColors.of(context).expense
+        : SemanticColors.of(context).revenue;
+    final (healthLabel, healthColor) =
+        summary.income <= 0 && summary.expensePaid <= 0
         ? ('Balanced', SemanticColors.of(context).muted)
-        : summary.profit < 0
+        : isDeficit
         ? ('Deficit', SemanticColors.of(context).expense)
         : margin >= 0.25
         ? ('Healthy savings', SemanticColors.of(context).revenue)
@@ -1152,6 +1248,75 @@ class _ReportsPageState extends State<ReportsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Hero: one clear سود/کسری number; full amount in semantics.
+          Semantics(
+            label:
+                '${(isDeficit ? 'Deficit' : 'Net profit (cash)').tr}: ${Money.text(summary.profit)}',
+            child: ExcludeSemantics(
+              child: Column(
+                children: [
+                  Text(
+                    (isDeficit ? 'Deficit' : 'Net profit (cash)').tr,
+                    style: TextStyle(
+                      fontSize: FontSizes.caption,
+                      fontWeight: FontWeight.w700,
+                      color: onSurface.withValues(alpha: 0.68),
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      Money.text(summary.profit, compact: true),
+                      key: const ValueKey('reports_hero_profit'),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: FontSizes.display,
+                        fontWeight: FontWeight.w900,
+                        color: heroColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      Text(
+                        '${'Profit margin'.tr} ${Fmt.percent(margin)}',
+                        style: TextStyle(
+                          fontSize: FontSizes.caption,
+                          fontWeight: FontWeight.w700,
+                          color: onSurface.withValues(alpha: 0.72),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: healthColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          healthLabel.tr,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            fontWeight: FontWeight.w700,
+                            color: healthColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1159,7 +1324,8 @@ class _ReportsPageState extends State<ReportsPage> {
                 child: _kvWithDelta(
                   context,
                   label: 'Income received',
-                  value: Money.text(summary.income),
+                  value: Money.text(summary.income, compact: true),
+                  fullValue: Money.text(summary.income),
                   color: SemanticColors.of(context).revenue,
                   current: summary.income,
                   previous: prevSummary?.income,
@@ -1171,7 +1337,8 @@ class _ReportsPageState extends State<ReportsPage> {
                 child: _kvWithDelta(
                   context,
                   label: 'Expenses paid',
-                  value: Money.text(summary.expensePaid),
+                  value: Money.text(summary.expensePaid, compact: true),
+                  fullValue: Money.text(summary.expensePaid),
                   color: SemanticColors.of(context).expense,
                   current: summary.expensePaid,
                   previous: prevSummary?.expensePaid,
@@ -1180,11 +1347,11 @@ class _ReportsPageState extends State<ReportsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: SizedBox(
-              height: 7,
+              height: 5,
               child: Row(
                 children: [
                   Expanded(
@@ -1200,112 +1367,37 @@ class _ReportsPageState extends State<ReportsPage> {
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _kvWithDelta(
-                  context,
-                  label: 'Net profit (cash)',
-                  value: Money.text(summary.profit),
-                  color: summary.profit >= 0
-                      ? SemanticColors.of(context).revenue
-                      : SemanticColors.of(context).expense,
-                  current: summary.profit,
-                  previous: prevSummary?.profit,
-                  positiveIsGood: true,
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Profit margin'.tr,
-                      style: TextStyle(
-                        fontSize: FontSizes.caption,
-                        color: onSurface.withValues(alpha: 0.62),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          Fmt.percent(margin),
-                          style: TextStyle(
-                            fontSize: FontSizes.body,
-                            fontWeight: FontWeight.w700,
-                            color: SemanticColors.of(context).cash,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: healthColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Text(
-                            healthLabel.tr,
-                            style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              fontWeight: FontWeight.w700,
-                              color: healthColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          // Recorded (accrual) totals next to the cash-basis headline:
-          // receivables/payables are visible, never folded into profit.
-          // (Collections are already inside income received, and cash
-          // paid is expenses paid plus refunds, so those rows would only
-          // repeat numbers already on the card.)
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: _kv(
                   context,
                   'Sales recorded (incl. credit)',
-                  Money.text(summary.sales),
+                  Money.text(summary.sales, compact: true),
                   SemanticColors.of(context).receivable,
+                  fullValue: Money.text(summary.sales),
                 ),
               ),
               Expanded(
                 child: _kv(
                   context,
                   'Expenses recorded (incl. credit)',
-                  Money.text(summary.expense),
+                  Money.text(summary.expense, compact: true),
                   SemanticColors.of(context).warning,
+                  fullValue: Money.text(summary.expense),
                 ),
               ),
             ],
           ),
           if (summary.refunds > 0.5) ...[
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _kv(
-                    context,
-                    'Cash refunds',
-                    Money.text(summary.refunds),
-                    SemanticColors.of(context).warning,
-                  ),
-                ),
-                const Expanded(child: SizedBox.shrink()),
-              ],
+            _kv(
+              context,
+              'Cash refunds',
+              Money.text(summary.refunds, compact: true),
+              SemanticColors.of(context).warning,
+              fullValue: Money.text(summary.refunds),
             ),
           ],
           if (scope != TxnScope.personal) ...[
@@ -1318,16 +1410,18 @@ class _ReportsPageState extends State<ReportsPage> {
                   child: _kv(
                     context,
                     'Business receivables',
-                    Money.text(repo.totals.receivable),
+                    Money.text(repo.totals.receivable, compact: true),
                     SemanticColors.of(context).receivable,
+                    fullValue: Money.text(repo.totals.receivable),
                   ),
                 ),
                 Expanded(
                   child: _kv(
                     context,
                     'Business payables',
-                    Money.text(repo.totals.payable),
+                    Money.text(repo.totals.payable, compact: true),
                     SemanticColors.of(context).info,
+                    fullValue: Money.text(repo.totals.payable),
                   ),
                 ),
               ],
@@ -1547,7 +1641,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 repo: repo,
                 stat: expenseStats[i],
                 totalOfKind: totalExpense,
-                color: _expensePalette[i % _expensePalette.length],
+                color: SemanticColors.of(context).expense,
                 budget: budgetsByCat[expenseStats[i].id],
               ),
           ],
@@ -1585,7 +1679,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 repo: repo,
                 stat: incomeStats[i],
                 totalOfKind: totalIncome,
-                color: _incomePalette[i % _incomePalette.length],
+                color: SemanticColors.of(context).revenue,
                 budget: null,
               ),
           ],
@@ -1594,12 +1688,10 @@ class _ReportsPageState extends State<ReportsPage> {
     );
   }
 
-  List<Color> get _expensePalette => SemanticColors.of(context).chartPalette;
+  // Same approved palette as the dashboard donut.
+  List<Color> get _expensePalette => DonutColors.palette;
 
-  List<Color> get _incomePalette {
-    final p = SemanticColors.of(context).chartPalette;
-    return [...p.sublist(5), ...p.sublist(0, 5)];
-  }
+  List<Color> get _incomePalette => DonutColors.palette;
 
   Widget _buildCategoryStatCard(
     BuildContext context, {
@@ -1687,22 +1779,43 @@ class _ReportsPageState extends State<ReportsPage> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(
-                      Money.text(stat.amount),
-                      style: TextStyle(
-                        fontSize: FontSizes.body,
-                        fontWeight: FontWeight.w800,
-                        color: color,
+                    Tooltip(
+                      message: Money.text(stat.amount),
+                      child: Semantics(
+                        label: Money.text(stat.amount),
+                        child: ExcludeSemantics(
+                          child: Text(
+                            Money.text(stat.amount, compact: true),
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontSize: FontSizes.body,
+                              fontWeight: FontWeight.w800,
+                              color: color,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                     if (totalOfKind > 0) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        Fmt.percent(share),
-                        style: TextStyle(
-                          fontSize: FontSizes.caption,
-                          fontWeight: FontWeight.w700,
-                          color: color.withValues(alpha: 0.85),
+                      const SizedBox(height: 3),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          Fmt.percent(share),
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            fontWeight: FontWeight.w800,
+                            color: color,
+                          ),
                         ),
                       ),
                     ],
@@ -1721,7 +1834,7 @@ class _ReportsPageState extends State<ReportsPage> {
               borderRadius: BorderRadius.circular(99),
               child: LinearProgressIndicator(
                 value: share,
-                minHeight: 6,
+                minHeight: 3,
                 backgroundColor: color.withValues(alpha: 0.12),
                 valueColor: AlwaysStoppedAnimation<Color>(color),
               ),
@@ -1770,168 +1883,129 @@ class _ReportsPageState extends State<ReportsPage> {
       );
     }
 
-    return Column(
-      children: [
-        for (final src in sources)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: CardBox(
-              padding: const EdgeInsets.all(14),
+    // One compact row per bank: دریافت / پرداخت / مانده as quiet text,
+    // not three coloured boxes. Full amounts in semantics.
+    return CardBox(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      child: Column(
+        children: [
+          for (var i = 0; i < sources.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: Theme.of(context).dividerColor),
+            InkWell(
               onTap: () => _showCategoryTransactionsSheet(
                 context,
                 repo: repo,
-                title: src.title,
-                total: src.net,
-                color: src.accent,
+                title: sources[i].title,
+                total: sources[i].net,
+                color: sources[i].accent,
                 subEntries: const [],
-                transactions: src.transactions,
+                transactions: sources[i].transactions,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: src.accent.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(11),
-                        ),
-                        child: Icon(src.icon, size: 19, color: src.accent),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              src.title,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(sources[i].icon, size: 19, color: sources[i].accent),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              '${sources[i].title} • ${'{count} txns'.trArgs({'count': Fmt.number(sources[i].txnCount)})}',
+                              maxLines: 1,
+                              softWrap: false,
                               style: const TextStyle(
                                 fontSize: FontSizes.body,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            if (src.cardMask != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                src.cardMask!,
-                                textDirection: TextDirection.ltr,
-                                style: TextStyle(
-                                  fontSize: FontSizes.caption,
-                                  fontWeight: FontWeight.w600,
-                                  color: onSurface.withValues(alpha: 0.65),
+                          ),
+                          const SizedBox(height: 3),
+                          Semantics(
+                            label:
+                                '${'Received'.tr} ${Money.text(sources[i].inflow)}, ${'Paid out'.tr} ${Money.text(sources[i].outflow)}, ${'Net balance'.tr} ${Money.text(sources[i].net)}',
+                            child: ExcludeSemantics(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text.rich(
+                                  TextSpan(
+                                    style: TextStyle(
+                                      fontSize: FontSizes.caption,
+                                      fontWeight: FontWeight.w600,
+                                      color: onSurface.withValues(alpha: 0.72),
+                                    ),
+                                    children: [
+                                      TextSpan(text: '${'Received'.tr} '),
+                                      TextSpan(
+                                        text: Money.text(
+                                          sources[i].inflow,
+                                          compact: true,
+                                        ),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: SemanticColors.of(
+                                            context,
+                                          ).revenue,
+                                        ),
+                                      ),
+                                      const TextSpan(text: '  •  '),
+                                      TextSpan(text: '${'Paid out'.tr} '),
+                                      TextSpan(
+                                        text: Money.text(
+                                          sources[i].outflow,
+                                          compact: true,
+                                        ),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: SemanticColors.of(
+                                            context,
+                                          ).expense,
+                                        ),
+                                      ),
+                                      const TextSpan(text: '  •  '),
+                                      TextSpan(text: '${'Net balance'.tr} '),
+                                      TextSpan(
+                                        text: Money.text(
+                                          sources[i].net,
+                                          compact: true,
+                                        ),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: sources[i].net >= 0
+                                              ? SemanticColors.of(
+                                                  context,
+                                                ).revenue
+                                              : SemanticColors.of(
+                                                  context,
+                                                ).expense,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  softWrap: false,
                                 ),
                               ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: onSurface.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          '{count} txns'.trArgs({
-                            'count': Fmt.number(src.txnCount),
-                          }),
-                          style: TextStyle(
-                            fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w600,
-                            color: onSurface.withValues(alpha: 0.65),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: onSurface.withValues(alpha: 0.65),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _sourcePill(
-                          context,
-                          label: 'Paid out'.tr,
-                          amount: src.outflow,
-                          color: SemanticColors.of(context).expense,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _sourcePill(
-                          context,
-                          label: 'Received'.tr,
-                          amount: src.inflow,
-                          color: SemanticColors.of(context).revenue,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _sourcePill(
-                          context,
-                          label: 'Net balance'.tr,
-                          amount: src.net,
-                          color: SemanticColors.of(context).payable,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: onSurface.withValues(alpha: 0.65),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-      ],
-    );
-  }
-
-  Widget _sourcePill(
-    BuildContext context, {
-    required String label,
-    required double amount,
-    required Color color,
-  }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              fontWeight: FontWeight.w600,
-              color: onSurface.withValues(alpha: 0.68),
-            ),
-          ),
-          const SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              Money.text(amount, compact: true),
-              style: TextStyle(
-                fontSize: FontSizes.caption,
-                fontWeight: FontWeight.w800,
-                color: color,
-              ),
-            ),
-          ),
+          ],
         ],
       ),
     );
@@ -1943,22 +2017,9 @@ class _ReportsPageState extends State<ReportsPage> {
     required Summary summary,
     required TxnScope? scope,
   }) {
+    // Only what آمار does not already show: cash held, future-dated net,
+    // debtor/creditor totals. Income/expense duplicates removed.
     final rows = <(String, double, IconData, Color)>[
-      (
-        'Expenses paid'.tr,
-        summary.expensePaid,
-        Icons.trending_down_rounded,
-        SemanticColors.of(context).expense,
-      ),
-      (
-        'Income received'.tr,
-        summary.income,
-        Icons.trending_up_rounded,
-        SemanticColors.of(context).revenue,
-      ),
-      // Business shows the actual cash balance today; personal has no
-      // opening balance, so its number is the period's net cash flow and
-      // is labelled as a flow, not as money held.
       (
         scope == TxnScope.personal
             ? 'Net cash (this period)'.tr
@@ -1990,47 +2051,57 @@ class _ReportsPageState extends State<ReportsPage> {
       ],
     ];
 
-    return Column(
-      children: [
-        for (final (title, value, icon, color) in rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: CardBox(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    return CardBox(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      child: Column(
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: Theme.of(context).dividerColor),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
                 children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(icon, size: 19, color: color),
-                  ),
-                  const SizedBox(width: 12),
+                  Icon(rows[i].$3, size: 19, color: rows[i].$4),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: FontSizes.body,
-                        fontWeight: FontWeight.w700,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        rows[i].$1,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: const TextStyle(
+                          fontSize: FontSizes.body,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
-                  MoneyText(
-                    value,
-                    style: TextStyle(
-                      fontSize: FontSizes.body,
-                      fontWeight: FontWeight.w800,
-                      color: color,
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: Money.text(rows[i].$2),
+                    child: Semantics(
+                      label: Money.text(rows[i].$2),
+                      child: ExcludeSemantics(
+                        child: MoneyText(
+                          rows[i].$2,
+                          compact: true,
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
+                            fontWeight: FontWeight.w800,
+                            color: rows[i].$4,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-      ],
+          ],
+        ],
+      ),
     );
   }
 
@@ -2449,9 +2520,6 @@ class _ReportsPageState extends State<ReportsPage> {
     ).toList();
 
     Txn? largestExpenseTxn;
-    var expenseCount = 0;
-    var incomeCount = 0;
-    final dayExpenses = <DateTime, double>{};
     final weekdayExpense = List<double>.filled(7, 0);
     final weekdayIncome = List<double>.filled(7, 0);
 
@@ -2463,37 +2531,17 @@ class _ReportsPageState extends State<ReportsPage> {
       final v = Ledger.base(t);
       final wIdx = iranianWeekdayIndex(t.date);
       if (Ledger.isChartedExpense(t)) {
-        expenseCount++;
         weekdayExpense[wIdx] += v;
-        final dKey = J.startOfDay(t.date);
-        dayExpenses[dKey] = (dayExpenses[dKey] ?? 0) + v;
         if (largestExpenseTxn == null || v > Ledger.base(largestExpenseTxn)) {
           largestExpenseTxn = t;
         }
       } else if (Ledger.isRecognizedIncome(t)) {
-        incomeCount++;
         weekdayIncome[wIdx] += v;
       }
     }
 
-    DateTime? peakDay;
-    var peakDayAmount = 0.0;
-    for (final entry in dayExpenses.entries) {
-      if (entry.value > peakDayAmount) {
-        peakDayAmount = entry.value;
-        peakDay = entry.key;
-      }
-    }
-
-    final avgExpenseTxn = expenseCount > 0
-        ? summary.cashOut / expenseCount
-        : 0.0;
-    final avgIncomeTxn = incomeCount > 0 ? summary.income / incomeCount : 0.0;
     final dailyAvgIncome = summary.income / daysSpan;
     final dailyAvgExpense = summary.cashOut / daysSpan;
-    final expenseRatio = summary.income > 0
-        ? (summary.cashOut / summary.income).clamp(0.0, 2.0)
-        : (summary.cashOut > 0 ? 1.0 : 0.0);
 
     const weekdayNames = [
       'Saturday',
@@ -2504,21 +2552,19 @@ class _ReportsPageState extends State<ReportsPage> {
       'Thursday',
       'Friday',
     ];
-    final maxWeekdayFlow = [
-      ...weekdayExpense,
-      ...weekdayIncome,
-    ].fold<double>(0, (a, b) => a > b ? a : b);
-
-    final personalSummary = scope == null
-        ? repo.summary(from: from, to: to, scope: TxnScope.personal)
-        : null;
-    final businessSummary = scope == null
-        ? repo.summary(from: from, to: to, scope: TxnScope.business)
-        : null;
+    final weekdayNet = [
+      for (var i = 0; i < 7; i++) weekdayIncome[i] - weekdayExpense[i],
+    ];
+    final maxWeekdayNet = weekdayNet.fold<double>(
+      0,
+      (a, b) => a > b.abs() ? a : b.abs(),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // One quiet grid; ratio/peak/per-transaction averages and the
+        // personal-vs-business repeat were removed as duplicates.
         CardBox(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2531,6 +2577,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       'Daily average income',
                       Money.text(dailyAvgIncome, compact: true),
                       SemanticColors.of(context).revenue,
+                      fullValue: Money.text(dailyAvgIncome),
                     ),
                   ),
                   Expanded(
@@ -2539,29 +2586,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       'Daily average expense',
                       Money.text(dailyAvgExpense, compact: true),
                       SemanticColors.of(context).expense,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _kv(
-                      context,
-                      'Expense to income ratio',
-                      Fmt.percent(expenseRatio),
-                      expenseRatio <= 0.8
-                          ? SemanticColors.of(context).receivable
-                          : SemanticColors.of(context).expense,
-                    ),
-                  ),
-                  Expanded(
-                    child: _kv(
-                      context,
-                      'Transactions count',
-                      Fmt.number(summary.txnCount),
-                      onSurface,
+                      fullValue: Money.text(dailyAvgExpense),
                     ),
                   ),
                 ],
@@ -2580,37 +2605,17 @@ class _ReportsPageState extends State<ReportsPage> {
                               compact: true,
                             ),
                       SemanticColors.of(context).expense,
+                      fullValue: largestExpenseTxn == null
+                          ? null
+                          : Money.text(Ledger.base(largestExpenseTxn)),
                     ),
                   ),
                   Expanded(
                     child: _kv(
                       context,
-                      'Peak spending day',
-                      peakDay == null
-                          ? '—'
-                          : '${J.d(peakDay)} (${Money.text(peakDayAmount, compact: true)})',
-                      SemanticColors.of(context).warning,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _kv(
-                      context,
-                      'Average expense per transaction',
-                      Money.text(avgExpenseTxn, compact: true),
-                      SemanticColors.of(context).expense,
-                    ),
-                  ),
-                  Expanded(
-                    child: _kv(
-                      context,
-                      'Average income per transaction',
-                      Money.text(avgIncomeTxn, compact: true),
-                      SemanticColors.of(context).revenue,
+                      'Transactions count',
+                      Fmt.number(summary.txnCount),
+                      onSurface,
                     ),
                   ),
                 ],
@@ -2618,48 +2623,7 @@ class _ReportsPageState extends State<ReportsPage> {
             ],
           ),
         ),
-        if (personalSummary != null && businessSummary != null) ...[
-          const SizedBox(height: 10),
-          CardBox(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Personal vs. Business share'.tr,
-                  style: const TextStyle(
-                    fontSize: FontSizes.body,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _scopeShareBox(
-                        context,
-                        title: 'Personal'.tr,
-                        income: personalSummary.income,
-                        expense: personalSummary.expense,
-                        accent: SemanticColors.of(context).receivable,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _scopeShareBox(
-                        context,
-                        title: 'Business'.tr,
-                        income: businessSummary.income,
-                        expense: businessSummary.expense,
-                        accent: SemanticColors.of(context).payable,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-        if (maxWeekdayFlow > 0) ...[
+        if (maxWeekdayNet > 0) ...[
           const SizedBox(height: 10),
           CardBox(
             child: Column(
@@ -2676,78 +2640,71 @@ class _ReportsPageState extends State<ReportsPage> {
                 for (var i = 0; i < 7; i++)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 64,
-                          child: Text(
-                            weekdayNames[i].tr,
-                            style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              color: onSurface.withValues(alpha: 0.75),
+                    child: Semantics(
+                      label:
+                          '${weekdayNames[i].tr}: ${'Income'.tr} ${Money.text(weekdayIncome[i])}, ${'Expense'.tr} ${Money.text(weekdayExpense[i])}',
+                      child: ExcludeSemantics(
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 64,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  weekdayNames[i].tr,
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: FontSizes.caption,
+                                    color: onSurface.withValues(alpha: 0.75),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              if (weekdayIncome[i] > 0)
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(99),
-                                  child: LinearProgressIndicator(
-                                    value: (weekdayIncome[i] / maxWeekdayFlow)
-                                        .clamp(0.0, 1.0),
-                                    minHeight: 4,
-                                    backgroundColor: SemanticColors.of(context)
-                                        .revenue
-                                        .withValues(alpha: 0.1),
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      SemanticColors.of(context).revenue,
-                                    ),
+                            Expanded(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(99),
+                                child: LinearProgressIndicator(
+                                  value: (weekdayNet[i].abs() / maxWeekdayNet)
+                                      .clamp(0.0, 1.0),
+                                  minHeight: 4,
+                                  backgroundColor: SemanticColors.of(context)
+                                      .primary
+                                      .withValues(alpha: 0.10),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    SemanticColors.of(context).primary,
                                   ),
                                 ),
-                              if (weekdayIncome[i] > 0 && weekdayExpense[i] > 0)
-                                const SizedBox(height: 3),
-                              if (weekdayExpense[i] > 0)
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(99),
-                                  child: LinearProgressIndicator(
-                                    value: (weekdayExpense[i] / maxWeekdayFlow)
-                                        .clamp(0.0, 1.0),
-                                    minHeight: 4,
-                                    backgroundColor: SemanticColors.of(context)
-                                        .expense
-                                        .withValues(alpha: 0.1),
-                                    valueColor: AlwaysStoppedAnimation<Color>(
-                                      SemanticColors.of(context).expense,
-                                    ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 76,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerEnd,
+                                child: Text(
+                                  Money.text(
+                                    weekdayNet[i],
+                                    compact: true,
+                                    withSymbol: false,
+                                  ),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: TextStyle(
+                                    fontSize: FontSizes.caption,
+                                    fontWeight: FontWeight.w700,
+                                    color: weekdayNet[i] >= 0
+                                        ? SemanticColors.of(context).revenue
+                                        : SemanticColors.of(context).expense,
                                   ),
                                 ),
-                            ],
-                          ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        Text(
-                          weekdayExpense[i] > 0
-                              ? Money.text(
-                                  weekdayExpense[i],
-                                  compact: true,
-                                  withSymbol: false,
-                                )
-                              : Money.text(
-                                  weekdayIncome[i],
-                                  compact: true,
-                                  withSymbol: false,
-                                ),
-                          style: TextStyle(
-                            fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w600,
-                            color: weekdayExpense[i] >= weekdayIncome[i]
-                                ? SemanticColors.of(context).expense
-                                : SemanticColors.of(context).revenue,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
               ],
@@ -2755,55 +2712,6 @@ class _ReportsPageState extends State<ReportsPage> {
           ),
         ],
       ],
-    );
-  }
-
-  Widget _scopeShareBox(
-    BuildContext context, {
-    required String title,
-    required double income,
-    required double expense,
-    required Color accent,
-  }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.07),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: accent.withValues(alpha: 0.2)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              fontWeight: FontWeight.w800,
-              color: accent,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            '${'Income'.tr}: ${Money.text(income, compact: true)}',
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              fontWeight: FontWeight.w600,
-              color: onSurface.withValues(alpha: 0.8),
-            ),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            '${'Expense'.tr}: ${Money.text(expense, compact: true)}',
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              fontWeight: FontWeight.w600,
-              color: onSurface.withValues(alpha: 0.8),
-            ),
-          ),
-        ],
-      ),
     );
   }
 
@@ -2825,28 +2733,54 @@ class _ReportsPageState extends State<ReportsPage> {
     return months.clamp(1, 36);
   }
 
-  Widget _kv(BuildContext context, String label, String value, Color color) {
+  Widget _kv(
+    BuildContext context,
+    String label,
+    String value,
+    Color color, {
+    String? fullValue,
+  }) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    return Column(
+    final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label.tr,
-          style: TextStyle(
-            fontSize: FontSizes.caption,
-            color: onSurface.withValues(alpha: 0.62),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            label.tr,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              color: onSurface.withValues(alpha: 0.68),
+            ),
           ),
         ),
-        const SizedBox(height: 5),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: FontSizes.body,
-            fontWeight: FontWeight.w700,
-            color: color,
+        const SizedBox(height: 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            value,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: FontSizes.body,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
           ),
         ),
       ],
+    );
+    if (fullValue == null || fullValue == value) return body;
+    return Tooltip(
+      message: fullValue,
+      child: Semantics(
+        label: '${label.tr}: $fullValue',
+        child: ExcludeSemantics(child: body),
+      ),
     );
   }
 
@@ -2854,38 +2788,22 @@ class _ReportsPageState extends State<ReportsPage> {
     BuildContext context, {
     required String label,
     required String value,
+    String? fullValue,
     required Color color,
     required double current,
     required double? previous,
     required bool positiveIsGood,
   }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     double? deltaRatio;
     if (previous != null && previous > 0) {
       deltaRatio = (current - previous) / previous;
     }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label.tr,
-          style: TextStyle(
-            fontSize: FontSizes.caption,
-            color: onSurface.withValues(alpha: 0.62),
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: FontSizes.body,
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
-        ),
+        _kv(context, label, value, color, fullValue: fullValue),
         if (deltaRatio != null && deltaRatio.abs() >= 0.01) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 3),
           Builder(
             builder: (context) {
               final isUp = deltaRatio! >= 0;
@@ -2893,13 +2811,22 @@ class _ReportsPageState extends State<ReportsPage> {
               final badgeColor = isGood
                   ? SemanticColors.of(context).revenue
                   : SemanticColors.of(context).expense;
-              final sign = isUp ? '+' : '';
-              return Text(
-                '$sign${Fmt.percent(deltaRatio)} ${'vs previous period'.tr}',
-                style: TextStyle(
-                  fontSize: FontSizes.caption,
-                  fontWeight: FontWeight.w600,
-                  color: badgeColor,
+              final sign = isUp ? '+' : '−';
+              // Sign+percent inside one LTR isolate so «+۹۸·۷٪» never
+              // renders with the sign stranded on the wrong side.
+              final pct = Fmt.percent(deltaRatio.abs());
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  '\u2066$sign$pct\u2069 ${'vs previous period'.tr}',
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    fontWeight: FontWeight.w600,
+                    color: badgeColor,
+                  ),
                 ),
               );
             },
@@ -3113,9 +3040,18 @@ class _MiniCategoryDonutCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final entries = data.entries.where((e) => e.value > 0).toList()
+    final sorted = data.entries.where((e) => e.value > 0).toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final sum = entries.fold<double>(0, (s, e) => s + e.value);
+    final sum = sorted.fold<double>(0, (s, e) => s + e.value);
+    // Dashboard rule: top 3 + سایر, never a rainbow of thin slices.
+    final entries = <MapEntry<String, double>>[
+      ...sorted.take(3),
+      if (sorted.length > 3)
+        MapEntry(
+          'Other',
+          sorted.skip(3).fold<double>(0, (s, e) => s + e.value),
+        ),
+    ];
 
     return CardBox(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
@@ -3184,6 +3120,7 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                                     value: entries[i].value,
                                     color: palette[i % palette.length],
                                     radius: 16,
+                                    cornerRadius: 4,
                                     showTitle: false,
                                   ),
                               ],
@@ -3226,7 +3163,7 @@ class _MiniCategoryDonutCard extends StatelessWidget {
           else
             Column(
               children: [
-                for (var i = 0; i < entries.length && i < 3; i++)
+                for (var i = 0; i < entries.length; i++)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
@@ -3241,23 +3178,40 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 5),
                         Expanded(
-                          child: Text(
-                            entries[i].key.tr,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              color: onSurface.withValues(alpha: 0.78),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              entries[i].key.tr,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                color: onSurface.withValues(alpha: 0.78),
+                              ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 4),
-                        Text(
-                          sum > 0 ? Fmt.percent(entries[i].value / sum) : '',
-                          style: TextStyle(
-                            fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w700,
-                            color: onSurface.withValues(alpha: 0.62),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette[i % palette.length].withValues(
+                              alpha: 0.14,
+                            ),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            sum > 0 ? Fmt.percent(entries[i].value / sum) : '',
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(
+                              fontSize: FontSizes.caption,
+                              fontWeight: FontWeight.w800,
+                              color: onSurface.withValues(alpha: 0.85),
+                            ),
                           ),
                         ),
                       ],

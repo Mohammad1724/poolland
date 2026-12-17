@@ -40,6 +40,8 @@ class AppLocalization {
     'All': 'همه',
     'More': 'بیشتر',
     'Show less': 'کمتر',
+    'Show all': 'مشاهده همه',
+    'At a glance': 'در یک نگاه',
     'Save': 'ذخیره',
     'Cancel': 'انصراف',
     'Copied': 'کپی شد',

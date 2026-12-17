@@ -124,15 +124,16 @@ class _PeriodBarChartState extends State<PeriodBarChart>
                   sideTitles: SideTitles(
                     showTitles: true,
                     reservedSize: AppLocalization.languageCode == 'fa'
-                        ? 62
+                        ? 66
                         : 46,
+                    interval: maxY / 4,
                     getTitlesWidget: (value, meta) {
                       if (value == 0) return const SizedBox.shrink();
                       return Text(
                         Fmt.axisShort(value),
                         style: TextStyle(
                           fontSize:
-                              FontSizes.chartAxis, // documented axis exception,
+                              FontSizes.caption,
                           color: onSurface.withValues(alpha: 0.65),
                         ),
                         textAlign: TextAlign.left,
@@ -149,8 +150,8 @@ class _PeriodBarChartState extends State<PeriodBarChart>
                       if (i < 0 || i >= points.length) {
                         return const SizedBox.shrink();
                       }
-                      // Show every other label to avoid clutter.
-                      if (points.length > 16 && i % 2 != 0) {
+                      // Sparse labels: every 5th day on a month view.
+                      if (points.length > 16 && i % 5 != 0) {
                         return const SizedBox.shrink();
                       }
                       return Padding(
@@ -158,8 +159,7 @@ class _PeriodBarChartState extends State<PeriodBarChart>
                         child: Text(
                           labelOf(points[i]),
                           style: TextStyle(
-                            fontSize: FontSizes
-                                .chartAxis, // documented axis exception,
+                            fontSize: FontSizes.caption,
                             color: onSurface.withValues(alpha: 0.7),
                           ),
                         ),

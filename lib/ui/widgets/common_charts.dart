@@ -111,14 +111,15 @@ class _MonthlyBarChartState extends State<MonthlyBarChart>
               leftTitles: AxisTitles(
                 sideTitles: SideTitles(
                   showTitles: true,
-                  reservedSize: AppLocalization.languageCode == 'fa' ? 62 : 46,
+                  reservedSize: AppLocalization.languageCode == 'fa' ? 66 : 46,
+                  interval: maxY / 4,
                   getTitlesWidget: (value, meta) {
                     if (value == 0) return const SizedBox.shrink();
                     return Text(
                       Fmt.axisShort(value),
                       style: TextStyle(
                         fontSize:
-                            FontSizes.chartAxis, // documented axis exception,
+                            FontSizes.caption,
                         color: onSurface.withValues(alpha: 0.65),
                       ),
                       textAlign: TextAlign.left,
@@ -142,7 +143,7 @@ class _MonthlyBarChartState extends State<MonthlyBarChart>
                         Fmt.monthName(j.month),
                         style: TextStyle(
                           fontSize:
-                              FontSizes.chartAxis, // documented axis exception,
+                              FontSizes.caption,
                           color: onSurface.withValues(alpha: 0.7),
                         ),
                       ),
