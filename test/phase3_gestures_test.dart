@@ -140,7 +140,7 @@ void main() {
   }
 
   group('swiping a customer row', () {
-    testWidgets('right opens the receipt sheet, left opens the payment sheet', (
+    testWidgets('right opens receipt, left reminds debtors and pays others', (
       tester,
     ) async {
       await tester.pumpWidget(wrap(const CustomersPage()));
@@ -162,8 +162,27 @@ void main() {
         reason: 'tapping outside the sheet must close it',
       );
 
-      // Left: money going out.
-      await tester.drag(find.byType(Dismissible).first, const Offset(-260, 0));
+      // Left on a debtor: Telegram reminder, not payment. A partial drag
+      // reveals the hint without completing the swipe (which would open
+      // Telegram / copy text through platform channels).
+      final debtor = repo.customers.firstWhere((c) => repo.balanceOf(c) > 0.5);
+      final debtorRow = find.byKey(ValueKey('customer-swipe-${debtor.id}'));
+      await tester.scrollUntilVisible(debtorRow, 200);
+      await tester.pumpAndSettle();
+      await tester.drag(debtorRow, const Offset(-120, 0));
+      await tester.pump();
+      expect(find.text('Remind on Telegram'), findsWidgets);
+      expect(find.text('Pay customer'), findsNothing);
+      await tester.pumpAndSettle();
+
+      // Left on a non-debtor still opens the payment sheet: money out.
+      final other = repo.customers.firstWhere(
+        (c) => repo.balanceOf(c) <= 0.5,
+      );
+      final otherRow = find.byKey(ValueKey('customer-swipe-${other.id}'));
+      await tester.scrollUntilVisible(otherRow, 200);
+      await tester.pumpAndSettle();
+      await tester.drag(otherRow, const Offset(-260, 0));
       await tester.pumpAndSettle();
       expect(find.text('Pay customer'), findsOneWidget);
       expect(sheetIsReceive(tester), isFalse);

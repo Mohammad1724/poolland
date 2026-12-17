@@ -127,9 +127,9 @@ void main() {
 
       await tester.tap(find.byType(FilterToggleButton));
       await tester.pumpAndSettle();
-      // One chip system: 3 filter chips + 3 sort chips, no duplicate
-      // active-filter pill.
-      expect(find.byType(AppChoiceChip), findsNWidgets(6));
+      // One chip system: 3 filter chips + 4 sort chips (urgency first),
+      // no duplicate active-filter pill.
+      expect(find.byType(AppChoiceChip), findsNWidgets(7));
       expect(find.byType(FilterPill), findsNothing);
 
       final debtorsChip = find.ancestor(

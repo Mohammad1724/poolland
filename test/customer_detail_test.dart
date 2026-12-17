@@ -274,7 +274,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('empty history hidden, summary spaced, sale icon family', (
+  testWidgets('empty history and summary hidden, sale icon family', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2400);
@@ -289,11 +289,11 @@ void main() {
       wrap(CustomerDetailPage(customer: fresh), fa: true),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    // No «۰ مورد» cards opening to nothing; summary always present,
-    // with real spaces around ۱۲.
+    // No «۰ مورد» cards opening to nothing; the 12-month summary lives
+    // inside transactions now, so with no transactions both stay hidden.
     expect(find.byKey(const ValueKey('customer_previous_subs')), findsNothing);
     expect(find.byKey(const ValueKey('customer_transactions')), findsNothing);
-    expect(find.text('خلاصهٔ ۱۲ ماهه'), findsOneWidget);
+    expect(find.text('خلاصهٔ ۱۲ ماهه'), findsNothing);
     expect(find.byIcon(Icons.local_offer_outlined), findsOneWidget);
     expect(find.byIcon(Icons.vpn_key_rounded), findsNothing);
     expect(tester.takeException(), isNull);
