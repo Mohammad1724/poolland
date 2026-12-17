@@ -145,6 +145,17 @@ void main() {
     /// build.
     Future<void> revealPayment(WidgetTester tester) async {
       await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('sale_details_toggle')),
+        120,
+        scrollable: formScrollable(),
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('sale_details_toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
         receivedNow(),
         120,
         scrollable: formScrollable(),

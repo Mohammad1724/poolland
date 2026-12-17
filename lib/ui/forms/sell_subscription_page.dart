@@ -57,6 +57,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
   bool _autoRenew = false;
   String? _categoryId;
   bool _saving = false;
+  bool _detailsExpanded = false;
 
   /// One operation id per form instance: a double-tap or a retry after
   /// a failed write reuses it, so the repository records one sale.
@@ -255,7 +256,14 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       showSnack(context, 'Select a customer first.', error: true);
       return;
     }
-    if (_formKey.currentState?.validate() != true) return;
+    if (_formKey.currentState?.validate() != true) {
+      // A hidden detail can be the invalid field; open the section so
+      // its error is visible instead of failing silently.
+      if (!_detailsExpanded && mounted) {
+        setState(() => _detailsExpanded = true);
+      }
+      return;
+    }
     // Resolved before the write: the page pops itself right after it, and
     // the confirmation has to outlive the page.
     final messenger = ScaffoldMessenger.of(context);
@@ -411,7 +419,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
 
               // ---------- Saved plan ----------
               SelectField<Plan>(
-                label: 'Saved plan (optional)'.tr,
+                label: 'Plan'.tr,
                 icon: Icons.local_offer_outlined,
                 value: _plan,
                 items: repo.activePlans,
@@ -428,389 +436,477 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
               ),
               const SizedBox(height: 14),
 
-              AppTextField(
-                controller: _title,
-                label: 'Service name'.tr,
-                hint: 'e.g. 1-month unlimited - 2 devices'.tr,
-                icon: Icons.vpn_key_outlined,
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Enter a service name'
-                    : null,
+              AmountField(
+                controller: _price,
+                label: 'Sale amount'.tr,
+                currency: _currency,
+                textInputAction: TextInputAction.next,
               ),
               const SizedBox(height: 14),
 
-              // ---------- Price ----------
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: AmountField(
-                      controller: _price,
-                      label: 'Sale amount'.tr,
-                      currency: _currency,
-                      textInputAction: TextInputAction.next,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 112,
-                    child: SelectField<String>(
-                      label: 'Currency'.tr,
-                      value: _currency,
-                      items: currencies.map((c) => c.code).toList(),
-                      labelOf: (code) => Money.symbol(code),
-                      onChanged: (code) => setState(() {
-                        _currency = code ?? _currency;
-                        _receiveCurrency = _currency;
-                      }),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // ---------- Duration ----------
               CardBox(
-                child: Column(
-                  children: [
-                    JalaliDateField(
-                      label: 'Start date'.tr,
-                      value: _start,
-                      onChanged: (d) => setState(() {
-                        _start = d;
-                        if (!_manualEnd) _end = _computeEnd();
-                      }),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
+                key: const ValueKey('sale_date_summary'),
+                onTap: () => setState(() => _detailsExpanded = true),
+                child: Row(
                       children: [
+                        const Icon(Icons.calendar_month_outlined, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '${J.dShort(_start)} – ${J.dShort(_end)}',
+                            style: const TextStyle(
+                              fontSize: FontSizes.body,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                         Text(
-                          'Duration:'.tr,
+                          '{days} days'.trArgs({
+                            'days': Fmt.number(
+                              _end.difference(J.dateOnly(_start)).inDays + 1,
+                            ),
+                          }),
                           style: TextStyle(
                             fontSize: FontSizes.body,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w700,
+                            color: SemanticColors.of(context).revenue,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        IconButton.outlined(
-                          onPressed: _durationValue > 1
-                              ? () => setState(() {
-                                  _durationValue--;
-                                  _manualEnd = false;
-                                  _end = _computeEnd();
-                                })
-                              : null,
-                          icon: const Icon(Icons.remove_rounded, size: 18),
-                          style: IconButton.styleFrom(
-                            fixedSize: const Size(Taps.icon, Taps.icon),
-                            padding: EdgeInsets.zero,
-                          ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              if (!isEdit) ...[
+                  ListenableBuilder(
+                    listenable: Listenable.merge([_price, _received]),
+                    builder: (context, _) {
+                      final price = parseAmount(_price.text);
+                      final received = parseAmount(_received.text);
+                      final isCashFull =
+                          price > 0 && (received - price).abs() < 1;
+                      final isCredit = price > 0 && received <= 0;
+                      final halfPrice = (price / 2).roundToDouble();
+                      final isHalf =
+                          price > 0 &&
+                          halfPrice > 0 &&
+                          (received - halfPrice).abs() < 1;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            _SalePayQuickChip(
+                              chipKey: const ValueKey('sale_pay_cash_chip'),
+                              label: 'Cash'.tr,
+                              icon: Icons.payments_outlined,
+                              selected: isCashFull,
+                              accent: SemanticColors.of(context).revenue,
+                              onTap: () {
+                                Haptics.selection();
+                                if (price > 0) {
+                                  _received.text = groupedNumber(
+                                    price,
+                                    decimals: Money.decimals(_receiveCurrency),
+                                  );
+                                }
+                              },
+                            ),
+                            _SalePayQuickChip(
+                              chipKey: const ValueKey('sale_pay_credit_chip'),
+                              label: 'Credit'.tr,
+                              icon: Icons.schedule_rounded,
+                              selected: isCredit,
+                              accent: SemanticColors.of(context).warning,
+                              onTap: () {
+                                Haptics.selection();
+                                _received.text = '0';
+                              },
+                            ),
+                            _SalePayQuickChip(
+                              chipKey: const ValueKey('sale_pay_half_chip'),
+                              label: '50% deposit'.tr,
+                              icon: Icons.pie_chart_outline_rounded,
+                              selected: isHalf,
+                              accent: SemanticColors.of(context).primary,
+                              onTap: () {
+                                Haptics.selection();
+                                if (price > 0) {
+                                  _received.text = groupedNumber(
+                                    halfPrice,
+                                    decimals: Money.decimals(_receiveCurrency),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
                         ),
-                        Expanded(
-                          child: Center(
+                      );
+                    },
+                  ),
+                  ListenableBuilder(
+                    listenable: Listenable.merge([_price, _received]),
+                    builder: (context, _) {
+                      final price = parseAmount(_price.text);
+                      final remaining =
+                          (_currency == _receiveCurrency && price > 0)
+                          ? price - parseAmount(_received.text)
+                          : null;
+                      if (remaining == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Row(
+                          children: [
+                            Icon(
+                              remaining <= 0
+                                  ? Icons.check_circle_rounded
+                                  : Icons.info_outline_rounded,
+                              size: 15,
+                              color: remaining <= 0
+                                  ? SemanticColors.of(context).revenue
+                                  : SemanticColors.of(context).warning,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                remaining <= 0
+                                    ? 'Paid in full'.tr
+                                    : 'The remaining balance will be recorded as customer debt: {amount}'
+                                          .trArgs({
+                                            'amount': Money.text(
+                                              remaining,
+                                              currency: _currency,
+                                            ),
+                                          }),
+                                style: TextStyle(
+                                  fontSize: FontSizes.caption,
+                                  color: remaining <= 0
+                                      ? SemanticColors.of(context).revenue
+                                      : SemanticColors.of(context).warning,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 14),
+              ],
+
+              Semantics(
+                button: true,
+                expanded: _detailsExpanded,
+                child: CardBox(
+                  key: const ValueKey('sale_details_toggle'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  onTap: () => setState(
+                    () => _detailsExpanded = !_detailsExpanded,
+                  ),
+                  child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: Taps.minHeight,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
                             child: Text(
-                              '${Fmt.number(_durationValue)} ${(_unitIsMonth ? 'month' : 'day').tr}',
+                              'More details'.tr,
                               style: const TextStyle(
                                 fontSize: FontSizes.body,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
-                        ),
-                        // A subscription longer than five years (60 months or
-                        // ~1825 days) is almost certainly a mistake — a slip
-                        // of the finger on the plus button. Capping it avoids
-                        // absurd dates while still allowing every realistic
-                        // plan length.
-                        IconButton.outlined(
-                          onPressed:
-                              (_unitIsMonth
-                                  ? _durationValue >= 60
-                                  : _durationValue >= 1825)
-                              ? null
-                              : () => setState(() {
-                                  _durationValue++;
-                                  _manualEnd = false;
-                                  _end = _computeEnd();
-                                }),
-                          icon: const Icon(Icons.add_rounded, size: 18),
-                          style: IconButton.styleFrom(
-                            fixedSize: const Size(Taps.icon, Taps.icon),
-                            padding: EdgeInsets.zero,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    AppSegmented<bool>(
-                      segments: [
-                        ButtonSegment(value: true, label: Text('month'.tr)),
-                        ButtonSegment(value: false, label: Text('day'.tr)),
-                      ],
-                      selected: {_unitIsMonth},
-                      onSelectionChanged: (s) => setState(() {
-                        _unitIsMonth = s.first;
-                        _manualEnd = false;
-                        _end = _computeEnd();
-                      }),
-                    ),
-                    const SizedBox(height: 12),
-                    JalaliDateField(
-                      label: 'End date (editable)'.tr,
-                      value: _end,
-                      helper: '{days} days'.trArgs({
-                        'days': Fmt.number(
-                          _end.difference(J.dateOnly(_start)).inDays + 1,
-                        ),
-                      }),
-                      onChanged: (d) => setState(() {
-                        _end = d;
-                        _manualEnd = true;
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // ---------- Data volume (optional) ----------
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: AppTextField(
-                      controller: _dataLimit,
-                      label: 'Total volume',
-                      hint: 'Optional, e.g. 50',
-                      suffix: 'GB',
-                      icon: Icons.data_usage_rounded,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) {
-                          return _usedVolume.text.trim().isEmpty
-                              ? null
-                              : 'Enter the total volume first';
-                        }
-                        final parsed = tryParseAmount(v);
-                        return parsed == null ||
-                                !parsed.isFinite ||
-                                parsed <= 0
-                            ? 'Enter a valid volume in GB'
-                            : null;
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: AppTextField(
-                      controller: _usedVolume,
-                      label: 'Used volume',
-                      hint: 'Optional, e.g. 42.5',
-                      suffix: 'GB',
-                      icon: Icons.speed_rounded,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) return null;
-                        final parsed = tryParseAmount(v);
-                        if (parsed == null || !parsed.isFinite || parsed < 0) {
-                          return 'Enter a valid volume in GB';
-                        }
-                        return _dataLimit.text.trim().isEmpty
-                            ? 'Enter the total volume first'
-                            : null;
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // ---------- Payment received ----------
-              if (!isEdit) ...[
-                SectionTitle('Payment', icon: Icons.payments_outlined),
-                ListenableBuilder(
-                  listenable: Listenable.merge([_price, _received]),
-                  builder: (context, _) {
-                    final price = parseAmount(_price.text);
-                    final received = parseAmount(_received.text);
-                    final isCashFull =
-                        price > 0 && (received - price).abs() < 1;
-                    final isCredit = price > 0 && received <= 0;
-                    final halfPrice = (price / 2).roundToDouble();
-                    final isHalf =
-                        price > 0 &&
-                        halfPrice > 0 &&
-                        (received - halfPrice).abs() < 1;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _SalePayQuickChip(
-                            chipKey: const ValueKey('sale_pay_cash_chip'),
-                            label: 'Cash (paid in full)'.tr,
-                            icon: Icons.payments_outlined,
-                            selected: isCashFull,
-                            accent: SemanticColors.of(context).revenue,
-                            onTap: () {
-                              Haptics.selection();
-                              if (price > 0) {
-                                _received.text = groupedNumber(
-                                  price,
-                                  decimals: Money.decimals(_receiveCurrency),
-                                );
-                              }
-                            },
-                          ),
-                          _SalePayQuickChip(
-                            chipKey: const ValueKey('sale_pay_credit_chip'),
-                            label: 'Credit (debt)'.tr,
-                            icon: Icons.schedule_rounded,
-                            selected: isCredit,
-                            accent: SemanticColors.of(context).warning,
-                            onTap: () {
-                              Haptics.selection();
-                              _received.text = '0';
-                            },
-                          ),
-                          _SalePayQuickChip(
-                            chipKey: const ValueKey('sale_pay_half_chip'),
-                            label: '50% deposit'.tr,
-                            icon: Icons.pie_chart_outline_rounded,
-                            selected: isHalf,
-                            accent: SemanticColors.of(context).primary,
-                            onTap: () {
-                              Haptics.selection();
-                              if (price > 0) {
-                                _received.text = groupedNumber(
-                                  halfPrice,
-                                  decimals: Money.decimals(_receiveCurrency),
-                                );
-                              }
-                            },
+                          AnimatedRotation(
+                            turns: _detailsExpanded ? 0.5 : 0,
+                            duration: Motion.adaptive(
+                              context,
+                              Motion.expand,
+                            ),
+                            child: const Icon(
+                              Icons.expand_more_rounded,
+                              size: 20,
+                            ),
                           ),
                         ],
                       ),
-                    );
-                  },
+                  ),
                 ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: AmountField(
-                        controller: _received,
-                        label: 'Received now'.tr,
-                        currency: _receiveCurrency,
-                        textInputAction: TextInputAction.next,
-                        validator: (_) => null,
-                      ),
+              ),
+              AnimatedSize(
+                duration: Motion.adaptive(context, Motion.expand),
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                child: Visibility(
+                  visible: _detailsExpanded,
+                  // Keep hidden fields in the form so validation and
+                  // entered values survive collapsing the section.
+                  maintainState: true,
+                  maintainAnimation: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                  AppTextField(
+                    controller: _title,
+                    label: 'Service name'.tr,
+                    hint: 'e.g. 1-month unlimited - 2 devices'.tr,
+                    icon: Icons.vpn_key_outlined,
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Enter a service name'
+                        : null,
+                  ),
+                  const SizedBox(height: 14),
+
+                  SelectField<String>(
+                    label: 'Currency'.tr,
+                    value: _currency,
+                    items: currencies.map((c) => c.code).toList(),
+                    labelOf: (code) => Money.symbol(code),
+                    onChanged: (code) => setState(() {
+                      _currency = code ?? _currency;
+                      _receiveCurrency = _currency;
+                    }),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // ---------- Duration ----------
+                  CardBox(
+                    child: Column(
+                      children: [
+                        JalaliDateField(
+                          label: 'Start date'.tr,
+                          value: _start,
+                          onChanged: (d) => setState(() {
+                            _start = d;
+                            if (!_manualEnd) _end = _computeEnd();
+                          }),
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Text(
+                              'Duration:'.tr,
+                              style: TextStyle(
+                                fontSize: FontSizes.body,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            IconButton.outlined(
+                              onPressed: _durationValue > 1
+                                  ? () => setState(() {
+                                      _durationValue--;
+                                      _manualEnd = false;
+                                      _end = _computeEnd();
+                                    })
+                                  : null,
+                              icon: const Icon(Icons.remove_rounded, size: 18),
+                              style: IconButton.styleFrom(
+                                fixedSize: const Size(Taps.icon, Taps.icon),
+                                padding: EdgeInsets.zero,
+                              ),
+                            ),
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  '${Fmt.number(_durationValue)} ${(_unitIsMonth ? 'month' : 'day').tr}',
+                                  style: const TextStyle(
+                                    fontSize: FontSizes.body,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // A subscription longer than five years (60 months or
+                            // ~1825 days) is almost certainly a mistake — a slip
+                            // of the finger on the plus button. Capping it avoids
+                            // absurd dates while still allowing every realistic
+                            // plan length.
+                            IconButton.outlined(
+                              onPressed:
+                                  (_unitIsMonth
+                                      ? _durationValue >= 60
+                                      : _durationValue >= 1825)
+                                  ? null
+                                  : () => setState(() {
+                                      _durationValue++;
+                                      _manualEnd = false;
+                                      _end = _computeEnd();
+                                    }),
+                              icon: const Icon(Icons.add_rounded, size: 18),
+                              style: IconButton.styleFrom(
+                                fixedSize: const Size(Taps.icon, Taps.icon),
+                                padding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        AppSegmented<bool>(
+                          segments: [
+                            ButtonSegment(value: true, label: Text('month'.tr)),
+                            ButtonSegment(value: false, label: Text('day'.tr)),
+                          ],
+                          selected: {_unitIsMonth},
+                          onSelectionChanged: (s) => setState(() {
+                            _unitIsMonth = s.first;
+                            _manualEnd = false;
+                            _end = _computeEnd();
+                          }),
+                        ),
+                        const SizedBox(height: 12),
+                        JalaliDateField(
+                          label: 'End date (editable)'.tr,
+                          value: _end,
+                          helper: '{days} days'.trArgs({
+                            'days': Fmt.number(
+                              _end.difference(J.dateOnly(_start)).inDays + 1,
+                            ),
+                          }),
+                          onChanged: (d) => setState(() {
+                            _end = d;
+                            _manualEnd = true;
+                          }),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 112,
-                      child: SelectField<String>(
-                        label: 'Currency'.tr,
-                        value: _receiveCurrency,
-                        items: currencies.map((c) => c.code).toList(),
-                        labelOf: (code) => Money.symbol(code),
-                        onChanged: (code) => setState(
-                          () => _receiveCurrency = code ?? _receiveCurrency,
+                  ),
+                  const SizedBox(height: 14),
+
+                  // ---------- Data volume (optional) ----------
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: AppTextField(
+                          controller: _dataLimit,
+                          label: 'Total volume',
+                          hint: 'Optional, e.g. 50',
+                          suffix: 'GB',
+                          icon: Icons.data_usage_rounded,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) {
+                              return _usedVolume.text.trim().isEmpty
+                                  ? null
+                                  : 'Enter the total volume first';
+                            }
+                            final parsed = tryParseAmount(v);
+                            return parsed == null ||
+                                    !parsed.isFinite ||
+                                    parsed <= 0
+                                ? 'Enter a valid volume in GB'
+                                : null;
+                          },
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                ListenableBuilder(
-                  listenable: Listenable.merge([_price, _received]),
-                  builder: (context, _) {
-                    final price = parseAmount(_price.text);
-                    final remaining =
-                        (_currency == _receiveCurrency && price > 0)
-                        ? price - parseAmount(_received.text)
-                        : null;
-                    if (remaining == null) return const SizedBox.shrink();
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Row(
-                        children: [
-                          Icon(
-                            remaining <= 0
-                                ? Icons.check_circle_rounded
-                                : Icons.info_outline_rounded,
-                            size: 15,
-                            color: remaining <= 0
-                                ? SemanticColors.of(context).revenue
-                                : SemanticColors.of(context).warning,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: AppTextField(
+                          controller: _usedVolume,
+                          label: 'Used volume',
+                          hint: 'Optional, e.g. 42.5',
+                          suffix: 'GB',
+                          icon: Icons.speed_rounded,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
                           ),
-                          const SizedBox(width: 6),
+                          validator: (v) {
+                            if (v == null || v.trim().isEmpty) return null;
+                            final parsed = tryParseAmount(v);
+                            if (parsed == null || !parsed.isFinite || parsed < 0) {
+                              return 'Enter a valid volume in GB';
+                            }
+                            return _dataLimit.text.trim().isEmpty
+                                ? 'Enter the total volume first'
+                                : null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  if (!isEdit) ...[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Expanded(
-                            child: Text(
-                              remaining <= 0
-                                  ? 'Paid in full'.tr
-                                  : 'The remaining balance will be recorded as customer debt: {amount}'
-                                        .trArgs({
-                                          'amount': Money.text(
-                                            remaining,
-                                            currency: _currency,
-                                          ),
-                                        }),
-                              style: TextStyle(
-                                fontSize: FontSizes.caption,
-                                color: remaining <= 0
-                                    ? SemanticColors.of(context).revenue
-                                    : SemanticColors.of(context).warning,
+                            child: AmountField(
+                              controller: _received,
+                              label: 'Received now'.tr,
+                              currency: _receiveCurrency,
+                              textInputAction: TextInputAction.next,
+                              validator: (_) => null,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            width: 112,
+                            child: SelectField<String>(
+                              label: 'Currency'.tr,
+                              value: _receiveCurrency,
+                              items: currencies.map((c) => c.code).toList(),
+                              labelOf: (code) => Money.symbol(code),
+                              onChanged: (code) => setState(
+                                () => _receiveCurrency = code ?? _receiveCurrency,
                               ),
                             ),
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 14),
-
-                AccountSelectorSection(
-                  repo: repo,
-                  categoryKind: TxnKind.income,
-                  scope: TxnScope.business,
-                  selectedCategoryId:
-                      _categoryId ??
-                      repo.defaultCategoryId(
-                        TxnKind.income,
+                      const SizedBox(height: 14),
+                      AccountSelectorSection(
+                        repo: repo,
+                        categoryKind: TxnKind.income,
                         scope: TxnScope.business,
+                        selectedCategoryId:
+                            _categoryId ??
+                            repo.defaultCategoryId(
+                              TxnKind.income,
+                              scope: TxnScope.business,
+                            ),
+                        shortcuts: repo.shortcutCategories(
+                          TxnKind.income,
+                          scope: TxnScope.business,
+                        ),
+                        onSelectCategory: (c) => setState(() => _categoryId = c.id),
                       ),
-                  shortcuts: repo.shortcutCategories(
-                    TxnKind.income,
-                    scope: TxnScope.business,
-                  ),
-                  onSelectCategory: (c) => setState(() => _categoryId = c.id),
-                ),
-                const SizedBox(height: 14),
-              ],
+                      const SizedBox(height: 14),
 
-              AppTextField(
-                controller: _note,
-                label: 'Note'.tr,
-                icon: Icons.notes_rounded,
-                maxLines: 2,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _autoRenew,
-                onChanged: (v) => setState(() => _autoRenew = v),
-                title: Text(
-                  'Auto-renew'.tr,
-                  style: TextStyle(fontSize: FontSizes.body),
-                ),
-                subtitle: Text(
-                  'Reminder only'.tr,
-                  style: TextStyle(fontSize: FontSizes.caption),
+                  ],
+
+                  AppTextField(
+                    controller: _note,
+                    label: 'Note'.tr,
+                    icon: Icons.notes_rounded,
+                    maxLines: 2,
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _autoRenew,
+                    onChanged: (v) => setState(() => _autoRenew = v),
+                    title: Text(
+                      'Auto-renew'.tr,
+                      style: TextStyle(fontSize: FontSizes.body),
+                    ),
+                    subtitle: Text(
+                      'Reminder only'.tr,
+                      style: TextStyle(fontSize: FontSizes.caption),
+                    ),
+                  ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],

@@ -459,8 +459,24 @@ void main() {
       wrap(SellSubscriptionPage(contact: repo.customers.first)),
     );
     await tester.pumpAndSettle();
+    // Calm form: essentials visible, the rest behind More details.
+    expect(find.text('Sale amount'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sale_date_summary')), findsOneWidget);
+    expect(find.text('More details'), findsOneWidget);
+    expect(find.text('Service name'), findsNothing);
+    expect(find.text('Duration:'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('sale_details_toggle')),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('sale_details_toggle')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
+    await tester.pumpAndSettle();
     expect(find.text('Service name'), findsOneWidget);
-    expect(find.text('Duration:'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -832,6 +848,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(customer.name), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('sale_details_toggle')),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('sale_details_toggle')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.widgetWithText(TextField, 'Received now'),
       120,

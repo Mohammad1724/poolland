@@ -39,6 +39,7 @@ class AppLocalization {
         'پیش از ثبت، مشخص کنید این تراکنش متعلق به کدام بخش است',
     'All': 'همه',
     'More': 'بیشتر',
+    'More details': 'جزئیات بیشتر',
     'Show less': 'کمتر',
     'Show all': 'مشاهده همه',
     'At a glance': 'در یک نگاه',

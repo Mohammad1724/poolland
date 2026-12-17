@@ -381,8 +381,17 @@ void main() {
       await tester.pumpWidget(wrap(const SellSubscriptionPage()));
       await tester.pumpAndSettle();
 
-      // The stepper sits further down the form than the viewport reaches, so
-      // bring it into view before measuring it.
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('sale_details_toggle')),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('sale_details_toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byIcon(Icons.remove_rounded),
         120,

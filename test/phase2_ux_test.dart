@@ -215,8 +215,10 @@ void main() {
       expect(find.text('اشتراک'), findsWidgets);
       expect(find.text('مخاطب'), findsNothing);
       expect(find.text('انتخاب مشتری'), findsOneWidget);
-      // Duration digit is Persian.
-      expect(find.textContaining('۱ ماه'), findsOneWidget);
+      // Date-range summary is visible; duration editing is in details.
+      expect(find.byKey(const ValueKey('sale_date_summary')), findsOneWidget);
+      expect(find.text('جزئیات بیشتر'), findsOneWidget);
+      expect(find.textContaining('۱ ماه'), findsNothing);
       // Save is visibly disabled until a customer is chosen.
       final save = tester.widget<FilledButton>(
         find.ancestor(
@@ -227,6 +229,23 @@ void main() {
       expect(save.onPressed, isNull);
       expect(find.text('ابتدا یک مشتری انتخاب کنید.'), findsOneWidget);
 
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('sale_details_toggle')),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('sale_details_toggle')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sale_details_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('۱ ماه'), findsOneWidget);
       // Short volume labels with the unit as suffix, never truncated.
       await tester.scrollUntilVisible(
         find.text('حجم کل'),
