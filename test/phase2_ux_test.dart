@@ -179,11 +179,11 @@ void main() {
       expect(find.textContaining('days since expiry'), findsWidgets);
       expect(find.byType(LinearProgressIndicator), findsNothing);
 
-      // The panel holds only sort (+ history): 3 sort chips, labelled.
+      // The panel holds only sort (+ history): 3 sort chips + history chip, labelled.
       await tester.tap(find.byType(FilterToggleButton));
       await tester.pumpAndSettle();
       expect(find.text('Sort by'), findsOneWidget);
-      expect(find.byType(AppChoiceChip), findsNWidgets(3));
+      expect(find.byType(AppChoiceChip), findsNWidgets(4));
       expect(tester.takeException(), isNull);
     });
 

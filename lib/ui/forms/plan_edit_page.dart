@@ -318,7 +318,6 @@ class _PlanEditPageState extends State<PlanEditPage> {
                     style: IconButton.styleFrom(
                       fixedSize: const Size(Taps.icon, Taps.icon),
                       padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
                   Expanded(
@@ -344,7 +343,6 @@ class _PlanEditPageState extends State<PlanEditPage> {
                     style: IconButton.styleFrom(
                       fixedSize: const Size(Taps.icon, Taps.icon),
                       padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
                 ],

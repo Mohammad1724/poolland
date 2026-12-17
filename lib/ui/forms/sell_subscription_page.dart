@@ -504,7 +504,6 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                           style: IconButton.styleFrom(
                             fixedSize: const Size(Taps.icon, Taps.icon),
                             padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                         ),
                         Expanded(
@@ -538,7 +537,6 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                           style: IconButton.styleFrom(
                             fixedSize: const Size(Taps.icon, Taps.icon),
                             padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                         ),
                       ],
