@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../core/localization.dart';
 import '../data/models.dart';
 
 /// Shared layout and typography tokens.
@@ -20,11 +21,11 @@ class Insets {
   static const double xl = 24;
 
   /// Horizontal page padding used by every scrollable list.
-  static const EdgeInsets page = EdgeInsets.fromLTRB(16, 8, 16, 100);
+  static const EdgeInsets page = EdgeInsets.fromLTRB(16, 8, 16, listBottom);
 
   /// Bottom padding for scrollable pages so the floating action button never
   /// covers the last row.
-  static const double listBottom = 100;
+  static const double listBottom = 152;
 }
 
 /// The type scale: six sizes, nothing below 12 for UI text.
@@ -75,6 +76,9 @@ class Radii {
   static const double field = 14;
   static const double card = 20;
   static const double sheet = 22;
+
+  /// Painted pill of [AppChip] and chip-like controls.
+  static const double chip = 12;
 }
 
 /// Minimum sizes for tappable controls.
@@ -370,6 +374,18 @@ class SemanticColors extends ThemeExtension<SemanticColors> {
   /// Secondary text that must stay AA (replaces low-alpha onSurface text).
   final Color muted;
 
+  /// Money a customer owes us: one colour everywhere it appears
+  /// (debtor rows, receivables totals, the detail status card) —
+  /// the same rose as [expense], never the teal [receivable] accent.
+  Color get debtor => expense;
+
+  /// A settled (zero) balance: readable green, never faded text.
+  Color get settled => revenue;
+
+  /// Money we owe a customer: the [payable] indigo everywhere
+  /// (creditor rows and payables totals alike), not [info] blue.
+  Color get creditor => payable;
+
   /// Categorical chart fills; [onChartPalette] is AA on every entry (pie
   /// percent badges), and every entry is AA as text on the card (legends).
   final List<Color> chartPalette;
@@ -524,6 +540,29 @@ class SemanticColors extends ThemeExtension<SemanticColors> {
   }
 }
 
+/// The one filter-panel group label («مرتب‌سازی بر اساس», «فیلتر»):
+/// caption, bold, [SemanticColors.muted] — panels used to hand-roll
+/// this at three weights/alphas.
+class FilterPanelLabel extends StatelessWidget {
+  const FilterPanelLabel(this.label, {super.key});
+
+  /// English source string; translated here like [SectionTitle].
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: Insets.xs),
+    child: Text(
+      label.tr,
+      style: TextStyle(
+        fontSize: FontSizes.caption,
+        fontWeight: FontWeight.w700,
+        color: SemanticColors.of(context).muted,
+      ),
+    ),
+  );
+}
+
 /// The one segmented control. Wraps [SegmentedButton] with the design
 /// system's floor baked in: 48dp tall, padded tap target, standard density,
 /// [FontSizes.body] labels — call sites cannot shrink it back down.
@@ -613,7 +652,7 @@ class AppChip extends StatelessWidget {
       selected: selected,
       label: semanticLabel,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Radii.chip),
         onTap: onTap,
         onLongPress: onLongPress,
         child: ConstrainedBox(
@@ -639,7 +678,7 @@ class AppChip extends StatelessWidget {
                   : tinted
                   ? accent.withValues(alpha: 0.10)
                   : scheme.onSurface.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(Radii.chip),
               border: Border.all(
                 color: selected
                     ? accent.withValues(alpha: 0.55)
@@ -693,6 +732,7 @@ class AppChoiceChip extends StatelessWidget {
     this.showCheckmark = true,
     this.avatar,
     this.accent,
+    this.icon,
   });
 
   final Widget label;
@@ -702,12 +742,16 @@ class AppChoiceChip extends StatelessWidget {
   final Widget? avatar;
   final Color? accent;
 
+  /// Leading icon (scope/kind chips); the selected checkmark, when
+  /// shown, takes its place so the chip never grows on selection.
+  final IconData? icon;
+
   @override
   Widget build(BuildContext context) => AppChip(
     label: label,
     selected: selected,
     accent: accent,
-    icon: selected && showCheckmark ? Icons.check_rounded : null,
+    icon: selected && showCheckmark ? Icons.check_rounded : icon,
     trailing: avatar,
     onTap: onSelected == null ? null : () => onSelected!(!selected),
   );
@@ -761,7 +805,7 @@ extension TxnKindSemanticColor on TxnKind {
   Color colorIn(SemanticColors c) => switch (this) {
     TxnKind.income => c.revenue,
     TxnKind.expense => c.expense,
-    TxnKind.receive => c.receivable,
+    TxnKind.receive => c.revenue,
     TxnKind.refund => c.warning,
     TxnKind.payablePayment => c.cash,
     // Neutral on purpose: a correction is neither money in nor out,

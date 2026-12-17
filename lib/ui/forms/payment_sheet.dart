@@ -118,7 +118,6 @@ class _PaymentSheetState extends State<_PaymentSheet> {
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final balance = repo.balanceOf(widget.customer);
     final absBalance = balance.abs();
     final catKind = _receive ? TxnKind.income : TxnKind.expense;
@@ -137,7 +136,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
     return Container(
       decoration: BoxDecoration(
         color: theme.cardColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
       child: Form(
@@ -176,7 +175,7 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                       }),
                 style: TextStyle(
                   fontSize: FontSizes.caption,
-                  color: scheme.onSurface.withValues(alpha: 0.6),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
               const SizedBox(height: 16),
@@ -238,9 +237,13 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        InkWell(
+                        AppChip(
                           key: const ValueKey('payment_full_balance_chip'),
-                          borderRadius: BorderRadius.circular(9),
+                          label: Text(
+                            '${'Full balance'.tr} (${Money.text(absBalance, compact: true)})',
+                          ),
+                          selected: isFull,
+                          accent: accent,
                           onTap: () {
                             Haptics.selection();
                             _amount.text = groupedNumber(
@@ -248,39 +251,12 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                               decimals: Money.decimals(_currency),
                             );
                           },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isFull
-                                  ? accent.withValues(alpha: 0.14)
-                                  : scheme.onSurface.withValues(alpha: 0.04),
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(
-                                color: isFull
-                                    ? accent.withValues(alpha: 0.55)
-                                    : scheme.onSurface.withValues(alpha: 0.12),
-                              ),
-                            ),
-                            child: Text(
-                              '${'Full balance'.tr} (${Money.text(absBalance, compact: true)})',
-                              style: TextStyle(
-                                fontSize: FontSizes.caption,
-                                fontWeight: isFull
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                color: isFull
-                                    ? accent
-                                    : scheme.onSurface.withValues(alpha: 0.8),
-                              ),
-                            ),
-                          ),
                         ),
-                        InkWell(
+                        AppChip(
                           key: const ValueKey('payment_half_balance_chip'),
-                          borderRadius: BorderRadius.circular(9),
+                          label: Text('50% of balance'.tr),
+                          selected: isHalf,
+                          accent: accent,
                           onTap: () {
                             Haptics.selection();
                             _amount.text = groupedNumber(
@@ -288,35 +264,6 @@ class _PaymentSheetState extends State<_PaymentSheet> {
                               decimals: Money.decimals(_currency),
                             );
                           },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isHalf
-                                  ? accent.withValues(alpha: 0.14)
-                                  : scheme.onSurface.withValues(alpha: 0.04),
-                              borderRadius: BorderRadius.circular(9),
-                              border: Border.all(
-                                color: isHalf
-                                    ? accent.withValues(alpha: 0.55)
-                                    : scheme.onSurface.withValues(alpha: 0.12),
-                              ),
-                            ),
-                            child: Text(
-                              '50% of balance'.tr,
-                              style: TextStyle(
-                                fontSize: FontSizes.caption,
-                                fontWeight: isHalf
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                                color: isHalf
-                                    ? accent
-                                    : scheme.onSurface.withValues(alpha: 0.8),
-                              ),
-                            ),
-                          ),
                         ),
                       ],
                     );

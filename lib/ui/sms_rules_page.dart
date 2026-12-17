@@ -104,8 +104,7 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       height: 1.6,
-                      color: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: 0.68),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ],
@@ -149,8 +148,7 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
                   style: TextStyle(
                     fontSize: FontSizes.caption,
                     height: 1.6,
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.68),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
               )
@@ -166,8 +164,7 @@ class _SmsRulesPageState extends State<SmsRulesPage> {
                   'No items found'.tr,
                   style: TextStyle(
                     fontSize: FontSizes.caption,
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.68),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
               )
@@ -499,44 +496,34 @@ class _SmsRuleEditPageState extends State<SmsRuleEditPage> {
                 style: TextStyle(
                   fontSize: FontSizes.caption,
                   height: 1.6,
-                  color: Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.68),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             ),
             const SizedBox(height: 14),
-            TextFormField(
+            AppTextField(
               controller: _nameController,
+              label: 'Bank or service name',
               textCapitalization: TextCapitalization.words,
-              decoration: InputDecoration(
-                labelText: 'Bank or service name'.tr,
-                border: const OutlineInputBorder(),
-              ),
               validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Enter a bank or service name.'.tr
+                  ? 'Enter a bank or service name.'
                   : null,
               onChanged: (_) => _clearPreview(),
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
               controller: _senderController,
-              decoration: InputDecoration(
-                labelText: 'Sender IDs or numbers'.tr,
-                hintText: 'Comma-separated; e.g. MYBANK, 30001234'.tr,
-                border: const OutlineInputBorder(),
-              ),
+              label: 'Sender IDs or numbers',
+              hint: 'Comma-separated; e.g. MYBANK, 30001234',
               onChanged: (_) => _clearPreview(),
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
               controller: _bodyHintController,
-              decoration: InputDecoration(
-                labelText: 'Optional phrase in SMS body'.tr,
-                hintText: 'e.g. Your wallet balance'.tr,
-                border: const OutlineInputBorder(),
-              ),
+              label: 'Optional phrase in SMS body',
+              hint: 'e.g. Your wallet balance',
               validator: (_) => _senderHints.isEmpty && _bodyHints.isEmpty
-                  ? 'Add a sender ID or body phrase to identify messages.'.tr
+                  ? 'Add a sender ID or body phrase to identify messages.'
                   : null,
               onChanged: (_) => _clearPreview(),
             ),
@@ -566,15 +553,11 @@ class _SmsRuleEditPageState extends State<SmsRuleEditPage> {
               },
             ),
             const SizedBox(height: 18),
-            TextFormField(
+            AppTextField(
               controller: _sampleController,
+              label: 'Sample SMS text (optional)',
               minLines: 3,
               maxLines: 5,
-              decoration: InputDecoration(
-                labelText: 'Sample SMS text (optional)'.tr,
-                alignLabelWithHint: true,
-                border: const OutlineInputBorder(),
-              ),
               onChanged: (_) => _clearPreview(),
             ),
             const SizedBox(height: 10),
@@ -622,7 +605,9 @@ class _SmsRuleEditPageState extends State<SmsRuleEditPage> {
         children: [
           Icon(
             recognized ? Icons.check_circle_outline : Icons.info_outline,
-            color: recognized ? colorScheme.primary : colorScheme.error,
+            color: recognized
+                ? SemanticColors.of(context).primary
+                : colorScheme.error,
           ),
           const SizedBox(width: 10),
           Expanded(

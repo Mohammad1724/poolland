@@ -49,9 +49,17 @@ class MoneyText extends StatelessWidget {
   Widget build(BuildContext context) {
     Color? color = style?.color;
     if (signed && amount != 0) {
-      color = amount > 0
-          ? (positiveColor ?? SemanticColors.of(context).revenue)
-          : (negativeColor ?? SemanticColors.of(context).expense);
+      // An explicit style colour wins over the signed default: a
+      // debtor's positive balance is rose, not revenue green. Only
+      // an explicit positive/negative colour overrides the style.
+      final explicit = amount > 0 ? positiveColor : negativeColor;
+      if (explicit != null) {
+        color = explicit;
+      } else if (color == null) {
+        color = amount > 0
+            ? SemanticColors.of(context).revenue
+            : SemanticColors.of(context).expense;
+      }
     }
     return Text(
       Money.text(
@@ -153,7 +161,7 @@ class CustomerAvatar extends StatelessWidget {
         maxLines: 1,
         style: TextStyle(
           fontSize: FontSizes.title,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           color: ink,
         ),
       ),
@@ -183,7 +191,7 @@ class SectionTitle extends StatelessWidget {
       child: Row(
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 17, color: onSurface.withValues(alpha: 0.6)),
+            Icon(icon, size: 17, color: SemanticColors.of(context).muted),
             const SizedBox(width: 6),
           ],
           Expanded(
@@ -556,7 +564,7 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
                     child: Icon(
                       icon,
                       size: 34,
-                      color: Theme.of(context).colorScheme.primary,
+                      color: SemanticColors.of(context).primary,
                     ),
                   ),
                 ),
@@ -614,7 +622,7 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
         if (onRefresh == null) return Center(child: scroll);
         return RefreshIndicator(
           onRefresh: onRefresh,
-          color: Theme.of(context).colorScheme.primary,
+          color: SemanticColors.of(context).primary,
           child: scroll,
         );
       },
@@ -737,7 +745,7 @@ class AmountField extends StatelessWidget {
       ),
       decoration: InputDecoration(
         labelText: label.tr,
-        hintText: '0',
+        hintText: Money.isPersian ? '۰' : '0',
         suffixText: ' ${Money.symbol(currency ?? Money.baseCurrency)} ',
       ),
       onChanged: (_) => onChanged?.call(),
@@ -797,8 +805,7 @@ class AmountField extends StatelessWidget {
                         style: TextStyle(
                           fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w600,
-                          color: Theme.of(context).colorScheme.primary
-                              .withValues(alpha: 0.9),
+                          color: SemanticColors.of(context).primary,
                         ),
                       ),
                     ),
@@ -856,6 +863,8 @@ class JalaliDateField extends StatelessWidget {
         ),
         child: Text(
           J.dFull(value),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontSize: FontSizes.body,
             fontWeight: FontWeight.w600,
@@ -963,6 +972,8 @@ class SelectField<T> extends StatelessWidget {
           child: Text(
             key: ValueKey(hasValue ? labelOf(value as T).tr : placeholder.tr),
             hasValue ? labelOf(value as T).tr : placeholder.tr,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: FontSizes.body,
               fontWeight: hasValue ? FontWeight.w600 : FontWeight.w400,
@@ -1075,7 +1086,7 @@ class _PickSheetState<T> extends State<_PickSheet<T>> {
       // sits between them and their nearest Material ancestor.
       builder: (ctx, controller) => Material(
         color: theme.cardColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
         child: Column(
           children: [
             const SizedBox(height: 10),
@@ -1114,7 +1125,23 @@ class _PickSheetState<T> extends State<_PickSheet<T>> {
                 ),
               ),
             Expanded(
-              child: ListView.builder(
+              child: items.isEmpty &&
+                      !widget.clearable &&
+                      widget.extraActionLabel == null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          (_q.isEmpty ? 'Nothing to select' : 'No results').tr,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
+                            color: SemanticColors.of(context).muted,
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
                 controller: controller,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 itemCount:
@@ -1159,17 +1186,29 @@ class _PickSheetState<T> extends State<_PickSheet<T>> {
                             padding: const EdgeInsetsDirectional.only(
                               start: 24,
                             ),
-                            child: Text(widget.labelOf(item).tr),
+                            child: Text(
+                              widget.labelOf(item).tr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           )
-                        : Text(widget.labelOf(item).tr),
+                        : Text(
+                            widget.labelOf(item).tr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                     subtitle: widget.subOf == null
                         ? null
-                        : Text(widget.subOf!(item)),
+                        : Text(
+                            widget.subOf!(item),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                     trailing: widget.current == item
                         ? Icon(
                             Icons.check_circle_rounded,
                             size: 20,
-                            color: theme.colorScheme.primary,
+                            color: SemanticColors.of(context).primary,
                           )
                         : null,
                     onTap: () => Navigator.pop(context, PickResult(item)),
@@ -1197,6 +1236,10 @@ class AppTextField extends StatelessWidget {
     this.keyboardType,
     this.validator,
     this.textInputAction,
+    this.onChanged,
+    this.textCapitalization = TextCapitalization.none,
+    this.minLines,
+    this.textDirection,
   });
 
   final TextEditingController controller;
@@ -1215,12 +1258,22 @@ class AppTextField extends StatelessWidget {
   /// through a form never requires tapping the screen. Pass
   /// [TextInputAction.done] on the last field of a form.
   final TextInputAction? textInputAction;
+  final ValueChanged<String>? onChanged;
+  final TextCapitalization textCapitalization;
+  final int? minLines;
+
+  /// Phone numbers and usernames read left-to-right even in RTL.
+  final TextDirection? textDirection;
 
   @override
   Widget build(BuildContext context) {
     return TextFormField(
       controller: controller,
       maxLines: maxLines,
+      minLines: minLines,
+      textCapitalization: textCapitalization,
+      textDirection: textDirection,
+      onChanged: onChanged,
       keyboardType: keyboardType,
       textInputAction:
           textInputAction ?? (maxLines == 1 ? TextInputAction.next : null),
@@ -1416,7 +1469,7 @@ class InfoRow extends StatelessWidget {
       child: Row(
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 15, color: onSurface.withValues(alpha: 0.65)),
+            Icon(icon, size: 15, color: SemanticColors.of(context).muted),
             const SizedBox(width: 6),
           ],
           Expanded(
@@ -1461,7 +1514,6 @@ class TxnTile extends StatelessWidget {
     required this.txn,
     required this.categoryName,
     this.customerName,
-    this.symbol = 'Toman',
     this.onTap,
     this.showCustomer = true,
     this.showDate = true,
@@ -1471,7 +1523,6 @@ class TxnTile extends StatelessWidget {
   final Txn txn;
   final String categoryName;
   final String? customerName;
-  final String symbol;
   final VoidCallback? onTap;
   final bool showCustomer;
 
@@ -1799,7 +1850,7 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
                       Icon(
                         widget.icon,
                         size: 17,
-                        color: onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                       const SizedBox(width: Insets.sm),
                     ],
@@ -1835,7 +1886,7 @@ class _CollapsibleCardState extends State<CollapsibleCard> {
                       child: Icon(
                         Icons.expand_more_rounded,
                         size: 20,
-                        color: onSurface.withValues(alpha: 0.65),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                     ],
@@ -1894,7 +1945,7 @@ class FilterToggleButton extends StatelessWidget {
           message: 'Filters'.tr,
           child: Material(
             color: highlighted
-                ? scheme.primary.withValues(alpha: 0.12)
+                ? SemanticColors.of(context).primary.withValues(alpha: 0.12)
                 : Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(Radii.field),
             child: InkWell(
@@ -1910,7 +1961,7 @@ class FilterToggleButton extends StatelessWidget {
                   borderRadius: BorderRadius.circular(Radii.field),
                   border: Border.all(
                     color: highlighted
-                        ? scheme.primary.withValues(alpha: 0.5)
+                        ? SemanticColors.of(context).primary.withValues(alpha: 0.5)
                         : Theme.of(context).dividerColor,
                   ),
                 ),
@@ -1924,7 +1975,7 @@ class FilterToggleButton extends StatelessWidget {
                         child: Icon(
                           Icons.tune_rounded,
                           size: 20,
-                          color: highlighted ? scheme.primary : null,
+                          color: highlighted ? SemanticColors.of(context).primary : null,
                         ),
                       ),
                       if (activeCount > 0)
@@ -1988,7 +2039,7 @@ class FilterToggleButton extends StatelessWidget {
         icon: icon,
         selected: true,
         semanticLabel: 'Clear filter: {filter}'.trArgs({'filter': label}),
-        trailing: Icon(Icons.close_rounded, size: 16, color: scheme.primary),
+        trailing: Icon(Icons.close_rounded, size: 16, color: SemanticColors.of(context).primary),
         onTap: onClear,
       );
     }
@@ -2316,10 +2367,10 @@ class FilterToggleButton extends StatelessWidget {
                 const SizedBox(width: 5),
                 Text(
                   'Copied'.tr,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: FontSizes.caption,
                     fontWeight: FontWeight.w700,
-                    color: Colors.white,
+                    color: scheme.onInverseSurface,
                   ),
                 ),
               ],
@@ -2756,6 +2807,8 @@ class TxnKindTile extends StatelessWidget {
         },
         child: AnimatedContainer(
           duration: Motion.adaptive(context, Motion.quick),
+          constraints: const BoxConstraints(minHeight: Taps.minHeight),
+          alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             color: selected
@@ -2774,7 +2827,7 @@ class TxnKindTile extends StatelessWidget {
               Icon(
                 kind.icon,
                 size: 17,
-                color: selected ? color : onSurface.withValues(alpha: 0.6),
+                color: selected ? color : SemanticColors.of(context).muted,
               ),
               const SizedBox(height: 2),
               Text(
@@ -2795,45 +2848,6 @@ class TxnKindTile extends StatelessWidget {
   }
 }
 
-/// Business/personal scope: a full-width 48dp segment plus the one-line
-/// hint that says what the choice does to the books.
-class ScopeSegment extends StatelessWidget {
-  const ScopeSegment({
-    super.key,
-    required this.selected,
-    required this.onSelect,
-  });
-
-  final TxnScope selected;
-  final ValueChanged<TxnScope> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        AppSegmented<TxnScope>(
-          segments: [
-            for (final sc in TxnScope.values)
-              ButtonSegment(value: sc, label: Text(sc.label)),
-          ],
-          selected: {selected},
-          onSelectionChanged: (s) => onSelect(s.first),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          selected.hint,
-          style: TextStyle(
-            fontSize: FontSizes.caption,
-            color: onSurface.withValues(alpha: 0.65),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// A small section caption; [label] is a localization key.
 class SectionCaption extends StatelessWidget {
   const SectionCaption(this.label, {super.key});
@@ -2847,9 +2861,9 @@ class SectionCaption extends StatelessWidget {
       child: Text(
         label.tr,
         style: TextStyle(
-          fontSize: FontSizes.caption,
+          fontSize: FontSizes.body,
           fontWeight: FontWeight.w700,
-          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+          color: SemanticColors.of(context).muted,
         ),
       ),
     );
@@ -2943,7 +2957,7 @@ class ContactBalanceCard extends StatelessWidget {
           Icon(
             Icons.account_balance_wallet_outlined,
             size: 16,
-            color: scheme.primary,
+            color: SemanticColors.of(context).primary,
           ),
           const SizedBox(width: 8),
           Expanded(

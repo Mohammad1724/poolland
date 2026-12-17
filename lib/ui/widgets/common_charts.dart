@@ -120,7 +120,7 @@ class _MonthlyBarChartState extends State<MonthlyBarChart>
                       style: TextStyle(
                         fontSize:
                             FontSizes.caption,
-                        color: onSurface.withValues(alpha: 0.65),
+                        color: SemanticColors.of(context).muted,
                       ),
                       textAlign: TextAlign.left,
                     );
@@ -258,7 +258,8 @@ class _CategoryPieChartState extends State<CategoryPieChart>
     super.dispose();
   }
 
-  List<Color> get _palette => SemanticColors.of(context).chartPalette;
+  // One category palette app-wide: the approved donut colours.
+  List<Color> get _palette => DonutColors.palette;
 
   @override
   Widget build(BuildContext context) {
@@ -320,9 +321,20 @@ class _CategoryPieChartState extends State<CategoryPieChart>
                                         style: TextStyle(
                                           fontFamily: 'Vazirmatn',
                                           fontSize: FontSizes.caption,
-                                          fontWeight: FontWeight.w800,
-                                          color: SemanticColors.of(context)
-                                              .onChartPalette,
+                                          fontWeight: FontWeight.w700,
+                                          // Ink chosen per slice: white
+                                          // fails on the orange/green
+                                          // donut colours.
+                                          color:
+                                              ThemeData.estimateBrightnessForColor(
+                                                    _palette[i %
+                                                        _palette.length],
+                                                  ) ==
+                                                  Brightness.dark
+                                              ? Colors.white
+                                              : SemanticColors.of(
+                                                  context,
+                                                ).background,
                                           height: 1.0,
                                         ),
                                       ),

@@ -64,7 +64,7 @@ class _SettingIconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = color ?? Theme.of(context).colorScheme.primary;
+    final c = color ?? SemanticColors.of(context).primary;
     return Container(
       width: 36,
       height: 36,
@@ -272,9 +272,11 @@ class SettingsPage extends StatelessWidget {
                     icon: Icons.currency_exchange_rounded,
                     iconColor: SemanticColors.of(context).revenue,
                     title: 'Currencies and exchange rates'.tr,
-                    subtitle: s.currencies
-                        .map((c) => '${c.code} ${Fmt.number(c.rateToBase)}')
-                        .join(' • '),
+                    subtitle: [
+                      for (final c in s.currencies.take(3))
+                        '${c.code} ${Fmt.number(c.rateToBase)}',
+                      if (s.currencies.length > 3) '…',
+                    ].join(' • '),
                     page: const RatesPage(),
                   ),
                   Divider(color: Theme.of(context).dividerColor),
@@ -371,7 +373,7 @@ class SettingsPage extends StatelessWidget {
             // ---------- Daily reminder ----------
             if (reminder.supported) ...[
               const SectionTitle(
-                'Daily reminder',
+                'Notifications',
                 icon: Icons.notifications_active_outlined,
               ),
               CardBox(
@@ -510,7 +512,9 @@ class SettingsPage extends StatelessWidget {
                           ),
                         ),
                         subtitle: Text(
-                          '${s.reminderHour.toString().padLeft(2, '0')}:${s.reminderMinute.toString().padLeft(2, '0')}',
+                          Fmt.clock(
+                            DateTime(2000, 1, 1, s.reminderHour, s.reminderMinute),
+                          ),
                           style: const TextStyle(fontSize: FontSizes.caption),
                         ),
                         onTap: () async {
@@ -530,44 +534,37 @@ class SettingsPage extends StatelessWidget {
                           );
                         },
                       ),
-                      Divider(color: Theme.of(context).dividerColor),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: _SettingIconBadge(
-                          icon: Icons.send_rounded,
-                          color: SemanticColors.of(context).revenue,
-                        ),
-                        title: Text(
-                          'Send test notification'.tr,
-                          style: const TextStyle(
-                            fontSize: FontSizes.body,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'Check that notifications are displayed'.tr,
-                          style: const TextStyle(fontSize: FontSizes.caption),
-                        ),
-                        onTap: () async {
-                          try {
-                            await reminder.showNow(
-                              title: 'Poolland reminder test'.tr,
-                              body: 'If you can see this message, notifications are working',
-                              soundUri: s.notificationSoundUri,
-                              soundName: s.notificationSoundName,
-                            );
-                          } catch (_) {
-                            if (context.mounted) {
-                              showSnack(
-                                context,
-                                'Could not send notification',
-                                error: true,
-                              );
-                            }
-                          }
-                        },
-                      ),
                     ],
+                    Divider(color: Theme.of(context).dividerColor),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: _SettingIconBadge(
+                        icon: Icons.notifications_active_outlined,
+                        color: SemanticColors.of(context).warning,
+                      ),
+                      title: Text(
+                        'Expiry reminders'.tr,
+                        style: const TextStyle(
+                          fontSize: FontSizes.body,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '{days} days before expiry'.trArgs({
+                          'days': s.reminderDays,
+                        }),
+                        style: const TextStyle(fontSize: FontSizes.caption),
+                      ),
+                      trailing: const Icon(Icons.edit_outlined, size: 18),
+                      onTap: () => _editInt(
+                        context,
+                        title: 'How many days before expiry should we remind you?'
+                            .tr,
+                        initial: s.reminderDays,
+                        onSave: (v) =>
+                            repo.updateSettings(s.copyWith(reminderDays: v)),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -578,6 +575,9 @@ class SettingsPage extends StatelessWidget {
             CardBox(
               child: Column(
                 children: [
+                  // Persian UI always uses Persian digits, so the
+                  // toggle only exists in English.
+                  if (s.languageCode != 'fa') ...[
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     secondary: _SettingIconBadge(
@@ -596,36 +596,7 @@ class SettingsPage extends StatelessWidget {
                     ),
                   ),
                   Divider(color: Theme.of(context).dividerColor),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _SettingIconBadge(
-                      icon: Icons.notifications_active_outlined,
-                      color: SemanticColors.of(context).warning,
-                    ),
-                    title: Text(
-                      'Expiry reminders'.tr,
-                      style: const TextStyle(
-                        fontSize: FontSizes.body,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(
-                      '{days} days before expiry'.trArgs({
-                        'days': s.reminderDays,
-                      }),
-                      style: const TextStyle(fontSize: FontSizes.caption),
-                    ),
-                    trailing: const Icon(Icons.edit_outlined, size: 18),
-                    onTap: () => _editInt(
-                      context,
-                      title: 'How many days before expiry should we remind you?'
-                          .tr,
-                      initial: s.reminderDays,
-                      onSave: (v) =>
-                          repo.updateSettings(s.copyWith(reminderDays: v)),
-                    ),
-                  ),
-                  Divider(color: Theme.of(context).dividerColor),
+                  ],
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Column(
@@ -695,7 +666,7 @@ class SettingsPage extends StatelessWidget {
             ),
 
             // ---------- Gesture guide ----------
-            const SizedBox(height: 8),
+            const SectionTitle('Help & guide', icon: Icons.touch_app_outlined),
             CardBox(
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -819,7 +790,10 @@ class SettingsPage extends StatelessWidget {
             ),
 
             // ---------- Data actions (second card of Backup and data) ----------
-            const SizedBox(height: 8),
+            const SectionTitle(
+              'Data actions',
+              icon: Icons.dataset_outlined,
+            ),
             CardBox(
               child: Column(
                 children: [
@@ -905,7 +879,7 @@ class SettingsPage extends StatelessWidget {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       height: 1.9,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ],
@@ -1192,7 +1166,6 @@ class _DataSummaryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     Widget pill(String label, int count, Color color) => Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
@@ -1209,7 +1182,7 @@ class _DataSummaryRow extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: FontSizes.body,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: color,
               ),
             ),
@@ -1221,7 +1194,7 @@ class _DataSummaryRow extends StatelessWidget {
               style: TextStyle(
                 fontSize: FontSizes.caption,
                 fontWeight: FontWeight.w600,
-                color: onSurface.withValues(alpha: 0.65),
+                color: SemanticColors.of(context).muted,
               ),
             ),
           ],
@@ -1247,12 +1220,6 @@ class _DataSummaryRow extends StatelessWidget {
           'Transactions',
           repo.transactions.length,
           SemanticColors.of(context).info,
-        ),
-        const SizedBox(width: 6),
-        pill(
-          'Categories',
-          repo.categories.length,
-          SemanticColors.of(context).receivable,
         ),
       ],
     );
@@ -1461,7 +1428,7 @@ class _IntPromptDialogState extends State<_IntPromptDialog> {
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController(text: '${widget.initial}');
+    _ctrl = TextEditingController(text: groupedNumber(widget.initial));
   }
 
   @override
@@ -1554,11 +1521,14 @@ class RatesPage extends StatelessWidget {
                             .withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
                         c.symbol,
                         style: const TextStyle(
                           fontSize: FontSizes.body,
                           fontWeight: FontWeight.w700,
+                        ),
                         ),
                       ),
                     ),
@@ -1578,11 +1548,10 @@ class RatesPage extends StatelessWidget {
                           Text(
                             c.code == s.baseCurrency
                                 ? 'Base currency'.tr
-                                : '1 ${c.name.tr} = ${Money.text(c.rateToBase)}',
+                                : '${Fmt.ordinal(1)} ${c.name.tr} = ${Money.text(c.rateToBase)}',
                             style: TextStyle(
                               fontSize: FontSizes.caption,
-                              color: Theme.of(context).colorScheme.onSurface
-                                  .withValues(alpha: 0.6),
+                              color: SemanticColors.of(context).muted,
                             ),
                           ),
                         ],
@@ -1844,23 +1813,42 @@ class CategoriesPage extends StatefulWidget {
   State<CategoriesPage> createState() => _CategoriesPageState();
 }
 
-class _CategoriesPageState extends State<CategoriesPage> {
+class _CategoriesPageState extends State<CategoriesPage>
+    with SingleTickerProviderStateMixin {
   TxnScope _scope = TxnScope.business;
+  late final TabController _tabs = TabController(length: 2, vsync: this)
+    ..addListener(() {
+      if (!_tabs.indexIsChanging) setState(() {});
+    });
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
+    return Scaffold(
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
           title: Text('Categories'.tr),
           bottom: TabBar(
+            controller: _tabs,
             tabs: [
               Tab(text: 'Income'.tr),
               Tab(text: 'Expense'.tr),
             ],
           ),
+        ),
+        // Same extended FAB as budgets/recurring/rates.
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _categoryDialog(
+            context,
+            _tabs.index == 0 ? TxnKind.income : TxnKind.expense,
+          ),
+          icon: const Icon(Icons.add_rounded),
+          label: Text('Add category'.tr),
         ),
         body: Column(
           children: [
@@ -1869,34 +1857,28 @@ class _CategoriesPageState extends State<CategoriesPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Scope'.tr,
-                    style: TextStyle(
-                      fontSize: FontSizes.body,
-                      fontWeight: FontWeight.w700,
-                      color: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: 0.6),
+                  const FilterPanelLabel('Scope'),
+                  SizedBox(
+                    width: double.infinity,
+                    child: AppSegmented<TxnScope>(
+                      segments: [
+                        for (final sc in const [
+                          TxnScope.personal,
+                          TxnScope.business,
+                        ])
+                          ButtonSegment(value: sc, label: Text(sc.label)),
+                      ],
+                      selected: {_scope},
+                      onSelectionChanged: (s) =>
+                          setState(() => _scope = s.first),
                     ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: Insets.sm,
-                    runSpacing: Insets.sm,
-                    children: [
-                      for (final sc in TxnScope.values)
-                        AppChoiceChip(
-                          label: Text(sc.label),
-                          showCheckmark: false,
-                          selected: _scope == sc,
-                          onSelected: (_) => setState(() => _scope = sc),
-                        ),
-                    ],
                   ),
                 ],
               ),
             ),
             Expanded(
               child: TabBarView(
+                controller: _tabs,
                 children: [
                   _list(context, TxnKind.income),
                   _list(context, TxnKind.expense),
@@ -1905,7 +1887,6 @@ class _CategoriesPageState extends State<CategoriesPage> {
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -1938,6 +1919,13 @@ class _CategoriesPageState extends State<CategoriesPage> {
         ),
       );
     }
+    if (rows.isEmpty) {
+      return EmptyState(
+        icon: Icons.category_outlined,
+        title: 'No categories yet',
+        text: 'Add a category with the button below.',
+      );
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
       children: [
@@ -1949,12 +1937,6 @@ class _CategoriesPageState extends State<CategoriesPage> {
             ),
             child: _categoryCard(context, kind, row.category, row.child),
           ),
-        const SizedBox(height: 8),
-        FilledButton.tonalIcon(
-          onPressed: () => _categoryDialog(context, kind),
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: Text('Add category'.tr),
-        ),
       ],
     );
   }
@@ -2001,7 +1983,7 @@ class _CategoriesPageState extends State<CategoriesPage> {
                   ? (kind == TxnKind.income
                         ? SemanticColors.of(context).revenue
                         : SemanticColors.of(context).expense)
-                  : onSurface.withValues(alpha: 0.65),
+                  : SemanticColors.of(context).muted,
             ),
             onPressed: () => repo.toggleCategoryShortcut(c.id),
           ),
@@ -2238,7 +2220,6 @@ class ArchivedCustomersPage extends StatelessWidget {
     final balances = repo.balancesMap();
     final archived = repo.customers.where((c) => c.archived).toList()
       ..sort((a, b) => a.name.compareTo(b.name));
-    final onSurface = Theme.of(context).colorScheme.onSurface;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -2246,7 +2227,7 @@ class ArchivedCustomersPage extends StatelessWidget {
       body: archived.isEmpty
           ? EmptyState(
               icon: Icons.inventory_2_outlined,
-              title: 'No archived customers'.tr,
+              title: 'No archived customers',
               text: 'Archived customers appear here so you can restore them anytime.'
                   .tr,
             )
@@ -2267,22 +2248,7 @@ class ArchivedCustomersPage extends StatelessWidget {
                     ),
                     child: Row(
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: onSurface.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(
-                            c.name.characters.first,
-                            style: const TextStyle(
-                              fontSize: FontSizes.title,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
+                        CustomerAvatar(name: c.name),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -2298,17 +2264,26 @@ class ArchivedCustomersPage extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 3),
-                              Text(
-                                debt > 0
-                                    ? '${'Debtor'.tr}: ${Money.text(debt)}'
-                                    : (debt < 0
-                                          ? '${'Creditor'.tr}: ${Money.text(-debt)}'
-                                          : 'Settled'.tr),
-                                style: TextStyle(
-                                  fontSize: FontSizes.caption,
-                                  color: debt > 0
-                                      ? SemanticColors.of(context).expense
-                                      : onSurface.withValues(alpha: 0.6),
+                              Tooltip(
+                                message: debt == 0
+                                    ? 'Settled'.tr
+                                    : Money.text(debt.abs()),
+                                child: Text(
+                                  debt > 0
+                                      ? '${'Debtor'.tr}: ${Money.text(debt, compact: true)}'
+                                      : (debt < 0
+                                            ? '${'Creditor'.tr}: ${Money.text(-debt, compact: true)}'
+                                            : 'Settled'.tr),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: FontSizes.caption,
+                                    color: debt > 0
+                                        ? SemanticColors.of(context).debtor
+                                        : debt < 0
+                                        ? SemanticColors.of(context).creditor
+                                        : SemanticColors.of(context).settled,
+                                  ),
                                 ),
                               ),
                             ],
@@ -2358,7 +2333,7 @@ class BudgetsManagePage extends StatelessWidget {
       body: usages.isEmpty
           ? EmptyState(
               icon: Icons.pie_chart_outline_rounded,
-              title: 'Monthly budgets'.tr,
+              title: 'No budgets yet',
               text: 'Set a monthly limit for each category (such as food or transport); this page will show how much of each limit remains.'
                   .tr,
             )
@@ -2397,7 +2372,7 @@ class BudgetsManagePage extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '${Money.text(u.spent, compact: true)} / ${Money.text(u.budget.limit, compact: true)}',
+                              '${Money.text(u.spent, compact: true)} / ${Money.text(u.budget.limit, compact: true)} (${Fmt.percent(pct)})',
                               style: TextStyle(
                                 fontSize: FontSizes.caption,
                                 fontWeight: FontWeight.w700,
@@ -2410,7 +2385,16 @@ class BudgetsManagePage extends StatelessWidget {
                                 Icons.delete_outline_rounded,
                                 size: 18,
                               ),
-                              onPressed: () => repo.deleteBudget(u.budget.id),
+                              onPressed: () async {
+                                final ok = await confirmDialog(
+                                  context,
+                                  title: 'Delete this budget?'.tr,
+                                  message: u.categoryName.tr,
+                                  okLabel: 'Delete'.tr,
+                                  danger: true,
+                                );
+                                if (ok) await repo.deleteBudget(u.budget.id);
+                              },
                             ),
                           ],
                         ),
@@ -2451,7 +2435,6 @@ class RecurringManagePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
     final rules = repo.recurringRules;
-    final onSurface = Theme.of(context).colorScheme.onSurface;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -2467,7 +2450,7 @@ class RecurringManagePage extends StatelessWidget {
       body: rules.isEmpty
           ? EmptyState(
               icon: Icons.autorenew_rounded,
-              title: 'Recurring transactions'.tr,
+              title: 'No recurring rules yet',
               text: 'Set up rent, internet, subscriptions, and salary once; the app will record them automatically on schedule.'
                   .tr,
             )
@@ -2523,7 +2506,7 @@ class RecurringManagePage extends StatelessWidget {
                                           }),
                                 style: TextStyle(
                                   fontSize: FontSizes.caption,
-                                  color: onSurface.withValues(alpha: 0.6),
+                                  color: SemanticColors.of(context).muted,
                                 ),
                               ),
                             ],
@@ -2532,7 +2515,7 @@ class RecurringManagePage extends StatelessWidget {
                         if (!rule.enabled)
                           TagChip(
                             'Inactive',
-                            color: onSurface.withValues(alpha: 0.65),
+                            color: SemanticColors.of(context).muted,
                             dense: true,
                           ),
                         IconButton(
@@ -2541,7 +2524,16 @@ class RecurringManagePage extends StatelessWidget {
                             Icons.delete_outline_rounded,
                             size: 18,
                           ),
-                          onPressed: () => repo.deleteRecurring(rule.id),
+                          onPressed: () async {
+                            final ok = await confirmDialog(
+                              context,
+                              title: 'Delete this recurring rule?'.tr,
+                              message: rule.title,
+                              okLabel: 'Delete'.tr,
+                              danger: true,
+                            );
+                            if (ok) await repo.deleteRecurring(rule.id);
+                          },
                         ),
                       ],
                     ),

@@ -75,8 +75,6 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final onSurface = theme.colorScheme.onSurface;
     final length = J.monthLength(year, month);
     final blanks = J.leadingBlanks(year, month);
     final selectedJ = J.of(selected);
@@ -95,9 +93,12 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
                 IconButton(
                   tooltip: 'Previous year'.tr,
                   onPressed: () => setState(() => year--),
-                  icon: const Icon(
-                    Icons.keyboard_double_arrow_left_rounded,
+                  icon: Icon(
+                    Directionality.of(context) == TextDirection.rtl
+                        ? Icons.keyboard_double_arrow_right_rounded
+                        : Icons.keyboard_double_arrow_left_rounded,
                     size: 20,
+                    textDirection: TextDirection.ltr,
                   ),
                 ),
                 IconButton(
@@ -136,9 +137,12 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
                 IconButton(
                   tooltip: 'Next year'.tr,
                   onPressed: () => setState(() => year++),
-                  icon: const Icon(
-                    Icons.keyboard_double_arrow_right_rounded,
+                  icon: Icon(
+                    Directionality.of(context) == TextDirection.rtl
+                        ? Icons.keyboard_double_arrow_left_rounded
+                        : Icons.keyboard_double_arrow_right_rounded,
                     size: 20,
+                    textDirection: TextDirection.ltr,
                   ),
                 ),
               ],
@@ -157,7 +161,7 @@ class _JalaliPickerDialogState extends State<_JalaliPickerDialog> {
                         style: TextStyle(
                           fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w700,
-                          color: onSurface.withValues(alpha: 0.65),
+                          color: SemanticColors.of(context).muted,
                         ),
                       ),
                     ),
@@ -234,8 +238,9 @@ class _DayCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
-    final onSurface = Theme.of(context).colorScheme.onSurface;
+    final scheme = Theme.of(context).colorScheme;
+    final primary = scheme.primary;
+    final onSurface = scheme.onSurface;
 
     return Padding(
       padding: const EdgeInsets.all(2),
@@ -261,10 +266,10 @@ class _DayCell extends StatelessWidget {
                       ? FontWeight.w700
                       : FontWeight.w500,
                   color: isSelected
-                      ? Colors.white
+                      ? scheme.onPrimary
                       : enabled
                       ? onSurface
-                      : onSurface.withValues(alpha: 0.3),
+                      : SemanticColors.of(context).muted,
                 ),
               ),
             ),

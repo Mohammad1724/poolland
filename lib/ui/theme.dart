@@ -76,7 +76,7 @@ class AppTheme {
         margin: EdgeInsets.zero,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(Radii.card),
           side: BorderSide(color: semantic.border),
         ),
       ),
@@ -120,15 +120,15 @@ class AppTheme {
           vertical: 15,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(Radii.field),
           borderSide: BorderSide(color: semantic.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(Radii.field),
           borderSide: BorderSide(color: semantic.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(Radii.field),
           borderSide: const BorderSide(color: seed, width: 1.8),
         ),
         labelStyle: const TextStyle(
@@ -158,7 +158,7 @@ class AppTheme {
         ),
         checkmarkColor: scheme.onPrimaryContainer,
         iconTheme: IconThemeData(color: scheme.onSurfaceVariant),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.chip)),
         side: BorderSide(color: semantic.border),
       ),
       dividerTheme: DividerThemeData(
@@ -181,13 +181,13 @@ class AppTheme {
           color: Colors.white,
         ),
         actionTextColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.chip)),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(Radii.field),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Vazirmatn',
@@ -198,25 +198,29 @@ class AppTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size.fromHeight(48),
+          // Same 52dp height and body text as FilledButton, so a
+          // dialog's Cancel/Save pair never sits at two heights or
+          // two type sizes.
+          minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(Radii.field),
           ),
           side: BorderSide(color: semantic.border),
           textStyle: const TextStyle(
             fontFamily: 'Vazirmatn',
-            fontSize: FontSizes.caption,
+            fontSize: FontSizes.body,
             fontWeight: FontWeight.w600,
           ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          minimumSize: const Size(0, Taps.minHeight),
+          // 52dp like Filled/Outlined: dialog pairs stay equal.
+          minimumSize: const Size(0, 52),
           tapTargetSize: MaterialTapTargetSize.padded,
           textStyle: const TextStyle(
             fontFamily: 'Vazirmatn',
-            fontSize: FontSizes.caption,
+            fontSize: FontSizes.body,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -235,7 +239,7 @@ class AppTheme {
         ),
       ),
       dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.card)),
         titleTextStyle: TextStyle(
           fontFamily: 'Vazirmatn',
           fontSize: FontSizes.title,
@@ -273,7 +277,7 @@ class AppTheme {
           textStyle: WidgetStateProperty.all(
             const TextStyle(
               fontFamily: 'Vazirmatn',
-              fontSize: FontSizes.caption,
+              fontSize: FontSizes.body,
               fontWeight: FontWeight.w600,
             ),
           ),

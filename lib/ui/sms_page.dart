@@ -400,7 +400,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
         style: TextStyle(
           fontSize: FontSizes.caption,
           height: 1.6,
-          color: onSurface.withValues(alpha: 0.68),
+          color: SemanticColors.of(context).muted,
         ),
       ),
       const SizedBox(height: 10),
@@ -556,8 +556,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
             style: TextStyle(
               fontSize: FontSizes.caption,
               height: 1.6,
-              color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.68),
+              color: SemanticColors.of(context).muted,
             ),
           ),
         ),
@@ -644,7 +643,7 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
             subtitle,
             style: TextStyle(
               fontSize: FontSizes.caption,
-              color: onSurface.withValues(alpha: 0.6),
+              color: SemanticColors.of(context).muted,
             ),
           ),
         ],
@@ -712,7 +711,7 @@ class _SmsCard extends StatelessWidget {
                       '${J.d(sms.message.date)} · ${Fmt.clock(sms.message.date)}',
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -798,7 +797,7 @@ class _SmsCard extends StatelessWidget {
                   '(Auto-matched)'.tr,
                   style: TextStyle(
                     fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
               ],
@@ -812,7 +811,7 @@ class _SmsCard extends StatelessWidget {
             style: TextStyle(
               fontSize: FontSizes.caption,
               height: 1.6,
-              color: onSurface.withValues(alpha: 0.6),
+              color: SemanticColors.of(context).muted,
             ),
           ),
           if (sms.note.isNotEmpty) ...[
@@ -972,8 +971,7 @@ class _SmsHistoryCard extends StatelessWidget {
                       }),
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: Theme.of(context).colorScheme.onSurface
-                            .withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -1045,8 +1043,7 @@ class _SmsHistoryCard extends StatelessWidget {
             style: TextStyle(
               fontSize: FontSizes.caption,
               height: 1.55,
-              color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.68),
+              color: SemanticColors.of(context).muted,
             ),
           ),
           if (entry.wasRejected) ...[
@@ -1128,12 +1125,11 @@ class _ImportSmsSheetState extends State<_ImportSmsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final canAdd = _text.text.trim().isNotEmpty;
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
       child: SingleChildScrollView(
@@ -1157,20 +1153,16 @@ class _ImportSmsSheetState extends State<_ImportSmsSheet> {
               style: TextStyle(
                 fontSize: FontSizes.caption,
                 height: 1.7,
-                color: onSurface.withValues(alpha: 0.65),
+                color: SemanticColors.of(context).muted,
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
+            AppTextField(
               controller: _text,
+              label: 'Bank SMS text',
               minLines: 4,
               maxLines: 8,
-              textAlignVertical: TextAlignVertical.top,
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: 'Bank SMS text'.tr,
-                border: const OutlineInputBorder(),
-              ),
             ),
             const SizedBox(height: 10),
             Row(

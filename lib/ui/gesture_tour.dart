@@ -72,7 +72,7 @@ class _TourSheet extends StatelessWidget {
                   Icon(
                     Icons.touch_app_rounded,
                     size: 20,
-                    color: scheme.primary,
+                    color: SemanticColors.of(context).primary,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -80,7 +80,7 @@ class _TourSheet extends StatelessWidget {
                       'Gesture guide'.tr,
                       style: const TextStyle(
                         fontSize: FontSizes.title,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -190,7 +190,7 @@ class _TourCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       height: 1.5,
-                      color: scheme.onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ],
@@ -261,7 +261,7 @@ class _SwipeDemo extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.edit_rounded,
+                    Icons.edit_outlined,
                     size: 12,
                     color: SemanticColors.of(context).info,
                   ),
@@ -325,7 +325,7 @@ class _CopyDemo extends StatelessWidget {
               '125,000',
               style: TextStyle(
                 fontSize: FontSizes.body,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 color: Theme.of(context).colorScheme.onSurface,
               ),
             ),
@@ -349,18 +349,20 @@ class _CopyDemo extends StatelessWidget {
                     child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.check_rounded,
                         size: 10,
-                        color: Colors.white,
+                        color: Theme.of(context).colorScheme.onInverseSurface,
                       ),
                       const SizedBox(width: 3),
                       Text(
                         'Copied'.tr,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.onInverseSurface,
                         ),
                       ),
                     ],
@@ -537,11 +539,11 @@ class _HoldDemo extends StatelessWidget {
                       Icon(
                         Icons.call_received_rounded,
                         size: 10,
-                        color: SemanticColors.of(context).receivable,
+                        color: SemanticColors.of(context).revenue,
                       ),
                       SizedBox(width: 8),
                       Icon(
-                        Icons.edit_rounded,
+                        Icons.edit_outlined,
                         size: 10,
                         color: SemanticColors.of(context).info,
                       ),

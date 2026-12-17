@@ -82,7 +82,7 @@ class _PermissionsIntroPageState extends State<PermissionsIntroPage> {
                 Icon(
                   Icons.privacy_tip_outlined,
                   size: 54,
-                  color: Theme.of(context).colorScheme.primary,
+                  color: SemanticColors.of(context).primary,
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -90,7 +90,7 @@ class _PermissionsIntroPageState extends State<PermissionsIntroPage> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: FontSizes.headline,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -178,7 +178,7 @@ class _PermissionRow extends StatelessWidget {
     final color = switch (state) {
       true => SemanticColors.of(context).revenue,
       false => SemanticColors.of(context).expense,
-      null => Theme.of(context).colorScheme.primary,
+      null => SemanticColors.of(context).primary,
     };
     return CardBox(
       child: Padding(
@@ -205,8 +205,7 @@ class _PermissionRow extends StatelessWidget {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       height: 1.6,
-                      color: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ],

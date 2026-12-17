@@ -15,7 +15,7 @@ import 'widgets/widgets.dart';
 
 import '../core/localization.dart';
 
-enum _TxnDirectionTab { all, outflows, inflows }
+enum _TxnDirectionTab { all, inflows, outflows }
 
 class TransactionsPage extends StatefulWidget {
   const TransactionsPage({super.key, this.controller});
@@ -68,12 +68,48 @@ class _TransactionsPageState extends State<TransactionsPage> {
     });
   }
 
-  /// Number of filters currently narrowing the list (scope + type).
-  /// Shown on the filter button badge so the state stays visible while the
-  /// chips themselves are tucked away inside the panel.
+  /// Number of filters currently narrowing the list (scope + type +
+  /// direction). Shown on the filter button badge so the state stays
+  /// visible while the chips themselves are tucked away inside the
+  /// panel; Reset enables on the same count it clears.
   int get _activeFilterCount =>
       (context.read<AppRepository>().scopeFilter == null ? 0 : 1) +
-      (_kind == null ? 0 : 1);
+      (_kind == null ? 0 : 1) +
+      (_directionTab == _TxnDirectionTab.all ? 0 : 1);
+
+  /// Kind and direction must never contradict (an expense kind under
+  /// the inflows tab showed an empty list with no explanation):
+  /// picking a kind moves the tab, picking a tab drops a kind that
+  /// cannot appear under it.
+  void _selectKind(TxnKind? kind) {
+    setState(() {
+      _kind = kind;
+      _directionTab = switch (kind) {
+        TxnKind.income || TxnKind.receive => _TxnDirectionTab.inflows,
+        TxnKind.expense ||
+        TxnKind.refund ||
+        TxnKind.payablePayment => _TxnDirectionTab.outflows,
+        _ => _TxnDirectionTab.all,
+      };
+    });
+  }
+
+  void _selectDirection(_TxnDirectionTab tab) {
+    setState(() {
+      _directionTab = tab;
+      final kind = _kind;
+      if (kind == null) return;
+      final inflowKind = kind == TxnKind.income || kind == TxnKind.receive;
+      final outflowKind =
+          kind == TxnKind.expense ||
+          kind == TxnKind.refund ||
+          kind == TxnKind.payablePayment;
+      if ((tab == _TxnDirectionTab.inflows && !inflowKind) ||
+          (tab == _TxnDirectionTab.outflows && !outflowKind)) {
+        _kind = null;
+      }
+    });
+  }
 
   void _resetFilters() {
     context.read<AppRepository>().setScopeFilter(null);
@@ -83,28 +119,20 @@ class _TransactionsPageState extends State<TransactionsPage> {
     });
   }
 
-  Widget _filterGroupLabel(String label) => Text(
-    label.tr,
-    style: TextStyle(
-      fontSize: FontSizes.body,
-      fontWeight: FontWeight.w700,
-      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-    ),
-  );
+  Widget _filterGroupLabel(String label) => FilterPanelLabel(label);
 
   Widget _buildDirectionTabBar(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final items = <(_TxnDirectionTab, String, Color)>[
-      (_TxnDirectionTab.all, 'All'.tr, scheme.primary),
-      (
-        _TxnDirectionTab.outflows,
-        'Outflows'.tr,
-        SemanticColors.of(context).expense,
-      ),
+      (_TxnDirectionTab.all, 'All'.tr, SemanticColors.of(context).primary),
       (
         _TxnDirectionTab.inflows,
         'Inflows'.tr,
         SemanticColors.of(context).revenue,
+      ),
+      (
+        _TxnDirectionTab.outflows,
+        'Outflows'.tr,
+        SemanticColors.of(context).expense,
       ),
     ];
 
@@ -122,7 +150,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _directionTab = tab),
+                onTap: () => _selectDirection(tab),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   padding: const EdgeInsets.symmetric(
@@ -143,11 +171,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       fontWeight: _directionTab == tab
-                          ? FontWeight.w800
+                          ? FontWeight.w700
                           : FontWeight.w600,
                       color: _directionTab == tab
                           ? color
-                          : scheme.onSurface.withValues(alpha: 0.65),
+                          : SemanticColors.of(context).muted,
                     ),
                   ),
                 ),
@@ -275,13 +303,23 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       // Two clean stat lines, each auto-shrinking —
                       // the old joined sentence wrapped awkwardly and
                       // read reversed around the compact amounts.
-                      FittedBox(
+                      // Labels say received/paid (the cash figures
+                      // they are) and semantics carry the full
+                      // amounts plus the scope they cover.
+                      Semantics(
+                        label:
+                            '${J.mLabel(monthStart)} • '
+                            '${repo.scopeFilter?.label ?? 'All'.tr}: '
+                            '${'Income received'.tr} ${Money.text(summary.income)}, '
+                            '${'Expenses paid'.tr} ${Money.text(summary.expensePaid)}',
+                        child: ExcludeSemantics(
+                          child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Column(
                           children: [
                             Text(
                               key: const ValueKey('txn_month_income'),
-                              '${'Income'.tr}  '
+                              '${'Income received'.tr}  '
                               '${Money.text(summary.income, compact: true)}',
                               maxLines: 1,
                               softWrap: false,
@@ -293,7 +331,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                             ),
                             Text(
                               key: const ValueKey('txn_month_expense'),
-                              '${'Expense'.tr}  '
+                              '${'Expenses paid'.tr}  '
                               '${Money.text(summary.expensePaid, compact: true)}',
                               maxLines: 1,
                               softWrap: false,
@@ -304,6 +342,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
                               ),
                             ),
                           ],
+                        ),
+                          ),
                         ),
                       ),
                     ],
@@ -368,7 +408,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   ),
                 ),
               ],
-              if (_activeFilterCount > 0) ...[
+              if (_activeFilterCount > 0 && !_filtersOpen) ...[
                 const SizedBox(height: Insets.sm),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -388,7 +428,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         FilterPill(
                           label: _kind!.shortLabel,
                           icon: _kind!.icon,
-                          onClear: () => setState(() => _kind = null),
+                          onClear: () => _selectKind(null),
                         ),
                         const SizedBox(width: Insets.sm),
                       ],
@@ -415,15 +455,19 @@ class _TransactionsPageState extends State<TransactionsPage> {
                               children: [
                                 for (final opt in <TxnScope?>[
                                   null,
-                                  TxnScope.business,
                                   TxnScope.personal,
+                                  TxnScope.business,
                                 ])
                                   AppChoiceChip(
+                                    icon: switch (opt) {
+                                      null => Icons.apps_rounded,
+                                      TxnScope.personal =>
+                                        Icons.person_outline_rounded,
+                                      TxnScope.business =>
+                                        Icons.storefront_outlined,
+                                    },
                                     label: Text(
                                       opt == null ? 'All'.tr : opt.label,
-                                      style: const TextStyle(
-                                        fontSize: FontSizes.body,
-                                      ),
                                     ),
                                     showCheckmark: false,
                                     selected: repo.scopeFilter == opt,
@@ -442,17 +486,15 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                   label: Text('All'.tr),
                                   showCheckmark: false,
                                   selected: _kind == null,
-                                  onSelected: (_) =>
-                                      setState(() => _kind = null),
+                                  onSelected: (_) => _selectKind(null),
                                 ),
                                 for (final k in TxnKind.values)
                                   AppChoiceChip(
-                                    avatar: Icon(k.icon, size: 15),
+                                    icon: k.icon,
                                     label: Text(k.shortLabel),
                                     showCheckmark: false,
                                     selected: _kind == k,
-                                    onSelected: (_) =>
-                                        setState(() => _kind = k),
+                                    onSelected: (_) => _selectKind(k),
                                   ),
                               ],
                             ),
@@ -497,10 +539,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
               : RepaintBoundary(
                   child: RefreshIndicator(
                     onRefresh: () => repo.refreshAll(),
-                    color: Theme.of(context).colorScheme.primary,
+                    color: SemanticColors.of(context).primary,
                     child: ListView.builder(
                       controller: widget.controller,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 152),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, Insets.listBottom),
                       // Build a bit beyond the viewport so fast flings over long
                       // histories never show blank space.
                       // ignore: deprecated_member_use
@@ -561,29 +603,36 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                               ? 110
                                               : 180,
                                         ),
-                                        child: Text(
-                                          Money.text(
-                                            dayTotal,
-                                            compact: true,
-                                            signed: true,
-                                          ),
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          overflow: TextOverflow.ellipsis,
-                                          textDirection: TextDirection.ltr,
-                                          textAlign: TextAlign.end,
-                                          style: TextStyle(
-                                            fontSize: FontSizes.caption,
-                                            fontWeight: FontWeight.w800,
-                                            color: dayTotal > 0
-                                                ? SemanticColors.of(context)
-                                                      .revenue
-                                                : dayTotal < 0
-                                                ? SemanticColors.of(context)
-                                                      .expense
-                                                : onSurface.withValues(
-                                                    alpha: 0.6,
-                                                  ),
+                                        // Fitted, never ellipsized: a
+                                        // truncated digit is a wrong
+                                        // amount, not a shorter one.
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment:
+                                              AlignmentDirectional.centerEnd,
+                                          child: Text(
+                                            Money.text(
+                                              dayTotal,
+                                              compact: true,
+                                              signed: true,
+                                            ),
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            textDirection: TextDirection.ltr,
+                                            textAlign: TextAlign.end,
+                                            style: TextStyle(
+                                              fontSize: FontSizes.caption,
+                                              fontWeight: FontWeight.w700,
+                                              color: dayTotal > 0
+                                                  ? SemanticColors.of(context)
+                                                        .revenue
+                                                  : dayTotal < 0
+                                                  ? SemanticColors.of(context)
+                                                        .expense
+                                                  : SemanticColors.of(
+                                                      context,
+                                                    ).muted,
+                                            ),
                                           ),
                                         ),
                                       ),

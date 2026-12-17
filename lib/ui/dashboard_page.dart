@@ -140,7 +140,7 @@ class _DashboardPageState extends State<DashboardPage>
         // paint their ink on it instead of under a DecoratedBox.
         return Material(
           color: Theme.of(ctx).cardColor,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Column(
@@ -158,18 +158,18 @@ class _DashboardPageState extends State<DashboardPage>
                       icon,
                       size: 20,
                       color: _period == period
-                          ? scheme.primary
-                          : scheme.onSurface.withValues(alpha: 0.65),
+                          ? SemanticColors.of(context).primary
+                          : SemanticColors.of(context).muted,
                     ),
                     title: Text(
                       label,
                       style: TextStyle(
                         fontSize: FontSizes.body,
                         fontWeight: _period == period
-                            ? FontWeight.w800
+                            ? FontWeight.w700
                             : FontWeight.w600,
                         color: _period == period
-                            ? scheme.primary
+                            ? SemanticColors.of(context).primary
                             : scheme.onSurface,
                       ),
                     ),
@@ -177,7 +177,7 @@ class _DashboardPageState extends State<DashboardPage>
                         ? Icon(
                             Icons.check_circle_rounded,
                             size: 19,
-                            color: scheme.primary,
+                            color: SemanticColors.of(context).primary,
                           )
                         : null,
                     onTap: () => Navigator.pop(ctx, period),
@@ -211,7 +211,7 @@ class _DashboardPageState extends State<DashboardPage>
               decoration: BoxDecoration(
                 color: Theme.of(ctx).cardColor,
                 borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(24),
+                  top: Radius.circular(Radii.sheet),
                 ),
               ),
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
@@ -225,7 +225,7 @@ class _DashboardPageState extends State<DashboardPage>
                     'Select date range'.tr,
                     style: const TextStyle(
                       fontSize: FontSizes.title,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -528,10 +528,10 @@ class _DashboardPageState extends State<DashboardPage>
           onHorizontalDragEnd: (d) => _handleHorizontalDragEnd(repo, d),
           child: RefreshIndicator(
             onRefresh: () => repo.refreshAll(),
-            color: Theme.of(context).colorScheme.primary,
+            color: SemanticColors.of(context).primary,
             child: ListView(
               controller: widget.controller,
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 132),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, Insets.listBottom),
               children: [
                 // -------- Month header --------
                 _topHeader(context, repo),
@@ -595,8 +595,9 @@ class _DashboardPageState extends State<DashboardPage>
         final alignX = -1.0 + 2.0 * p;
 
         return Container(
-          height: 50,
-          padding: const EdgeInsets.all(3.5),
+          // 56 - 2*4 padding = a full 48dp tab hit area.
+          height: 56,
+          padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             color: scheme.onSurface.withValues(alpha: 0.055),
             borderRadius: BorderRadius.circular(14),
@@ -768,8 +769,8 @@ class _DashboardPageState extends State<DashboardPage>
     DashboardSection.forecast => Icons.insights_rounded,
     DashboardSection.upcoming => Icons.timeline_rounded,
     DashboardSection.breakdown => Icons.pie_chart_outline_rounded,
-    DashboardSection.budgets => Icons.savings_outlined,
-    DashboardSection.trend => Icons.bar_chart_rounded,
+    DashboardSection.budgets => Icons.pie_chart_outline_rounded,
+    DashboardSection.trend => Icons.donut_large_rounded,
     DashboardSection.recent => Icons.receipt_long_outlined,
     DashboardSection.receivables => Icons.account_balance_wallet_outlined,
     DashboardSection.cash => Icons.wallet_outlined,
@@ -800,7 +801,7 @@ class _DashboardPageState extends State<DashboardPage>
             return Material(
               color: Theme.of(ctx).cardColor,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(24),
+                top: Radius.circular(Radii.sheet),
               ),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
@@ -817,7 +818,7 @@ class _DashboardPageState extends State<DashboardPage>
                             'Customize dashboard'.tr,
                             style: const TextStyle(
                               fontSize: FontSizes.title,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
@@ -838,9 +839,7 @@ class _DashboardPageState extends State<DashboardPage>
                           : 'Business'.tr,
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: Theme.of(
-                          ctx,
-                        ).colorScheme.onSurface.withValues(alpha: 0.65),
+                        color: SemanticColors.of(ctx).muted,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -1138,7 +1137,7 @@ class _DashboardPageState extends State<DashboardPage>
           // Zero at title size: Vazirmatn's «۰» is a tiny dot.
           fontSize: count == 0 ? FontSizes.title : FontSizes.body,
           height: 1,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           color: scheme.onSurface.withValues(alpha: 0.85),
         ),
       ),
@@ -1250,7 +1249,7 @@ class _DashboardPageState extends State<DashboardPage>
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -1268,7 +1267,7 @@ class _DashboardPageState extends State<DashboardPage>
                 ),
                 style: TextStyle(
                   fontSize: FontSizes.body,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: color,
                 ),
               ),
@@ -1351,7 +1350,7 @@ class _DashboardPageState extends State<DashboardPage>
                   Icon(
                     Icons.info_outline_rounded,
                     size: 16,
-                    color: onSurface.withValues(alpha: 0.55),
+                    color: SemanticColors.of(context).muted,
                   ),
                   const SizedBox(width: 6),
                   Expanded(
@@ -1364,7 +1363,7 @@ class _DashboardPageState extends State<DashboardPage>
                       style: TextStyle(
                         fontSize: FontSizes.caption,
                         height: 1.3,
-                        color: onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ),
@@ -1424,7 +1423,7 @@ class _DashboardPageState extends State<DashboardPage>
                       fontSize: FontSizes.caption,
                       height: 1.25,
                       fontWeight: FontWeight.w700,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ),
@@ -1451,15 +1450,15 @@ class _DashboardPageState extends State<DashboardPage>
                   // ۵۸/۳۵/۱ on the phone. Layout height is unchanged.
                   fontSize: count == 0 ? FontSizes.hero : FontSizes.display,
                   height: 1.2,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: color,
                 ),
               ),
               if (detail != null || reserveDetail) ...[
                 const SizedBox(height: 1),
-                SizedBox(
-                  height: 16,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 16),
                   child: detail == null
                       ? null
                       : Text(
@@ -1469,7 +1468,7 @@ class _DashboardPageState extends State<DashboardPage>
                           style: TextStyle(
                             fontSize: FontSizes.caption,
                             height: 1.3,
-                            color: onSurface.withValues(alpha: 0.55),
+                            color: SemanticColors.of(context).muted,
                           ),
                         ),
                 ),
@@ -1580,7 +1579,8 @@ class _DashboardPageState extends State<DashboardPage>
                   ),
                 ),
               ),
-              InkWell(
+              Flexible(
+                child: InkWell(
                 onTap: () => _showDashboardPeriodSheet(context),
                 borderRadius: BorderRadius.circular(10),
                 child: ConstrainedBox(
@@ -1591,10 +1591,11 @@ class _DashboardPageState extends State<DashboardPage>
                       Icon(
                         Icons.calendar_month_rounded,
                         size: 16,
-                        color: Theme.of(context).colorScheme.primary,
+                        color: SemanticColors.of(context).primary,
                       ),
                       const SizedBox(width: 6),
-                      Text(
+                      Flexible(
+                        child: Text(
                         _periodLabel(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1603,14 +1604,16 @@ class _DashboardPageState extends State<DashboardPage>
                           fontWeight: FontWeight.w700,
                           color: onSurface.withValues(alpha: 0.78),
                         ),
+                        ),
                       ),
                       Icon(
                         Icons.expand_more_rounded,
                         size: 18,
-                        color: onSurface.withValues(alpha: 0.65),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ],
                   ),
+                ),
                 ),
               ),
             ],
@@ -1628,7 +1631,7 @@ class _DashboardPageState extends State<DashboardPage>
                 softWrap: false,
                 style: TextStyle(
                   fontSize: FontSizes.headline,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: profitColor,
                 ),
               ),
@@ -1673,7 +1676,7 @@ class _DashboardPageState extends State<DashboardPage>
               label.tr,
               style: TextStyle(
                 fontSize: FontSizes.caption,
-                color: onSurface.withValues(alpha: 0.65),
+                color: SemanticColors.of(context).muted,
               ),
             ),
           ),
@@ -1720,7 +1723,7 @@ class _DashboardPageState extends State<DashboardPage>
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: FontSizes.body,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -1731,7 +1734,7 @@ class _DashboardPageState extends State<DashboardPage>
                 }),
                 style: TextStyle(
                     fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.65),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             ],
@@ -1741,7 +1744,7 @@ class _DashboardPageState extends State<DashboardPage>
             'If this pace continues'.tr,
             style: TextStyle(
               fontSize: FontSizes.caption,
-              color: onSurface.withValues(alpha: 0.65),
+              color: SemanticColors.of(context).muted,
             ),
           ),
           const SizedBox(height: 6),
@@ -1758,7 +1761,7 @@ class _DashboardPageState extends State<DashboardPage>
                 softWrap: false,
                 style: TextStyle(
                   fontSize: FontSizes.display,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   color: color,
                 ),
               ),
@@ -1822,7 +1825,7 @@ class _DashboardPageState extends State<DashboardPage>
             }),
             style: TextStyle(
               fontSize: FontSizes.caption,
-              color: onSurface.withValues(alpha: 0.55),
+              color: SemanticColors.of(context).muted,
             ),
           ),
         ],
@@ -1876,7 +1879,7 @@ class _DashboardPageState extends State<DashboardPage>
             ).colorIn(semantic),
             title: customer?.name ?? 'No customer'.tr,
             subtitle:
-                '${sub.planName.tr} • ${Fmt.expiryLabel(days)} • ${J.d(sub.endDate)}',
+                '${sub.planName.tr} • ${Fmt.relativeExpiry(days)} • ${J.d(sub.endDate)}',
             onTap: customer == null
                 ? () => widget.onNavigate(2)
                 : () => Navigator.push(
@@ -1907,7 +1910,7 @@ class _DashboardPageState extends State<DashboardPage>
           _TimelineEvent(
             date: now,
             icon: Icons.account_balance_wallet_outlined,
-            color: semantic.receivable,
+            color: semantic.debtor,
             title: 'Business receivables'.tr,
             subtitle:
                 '${Money.text(totals.receivable, compact: true)} • '
@@ -2001,7 +2004,7 @@ class _DashboardPageState extends State<DashboardPage>
                 textAlign: TextAlign.end,
                 style: TextStyle(
                 fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.6),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             ),
@@ -2093,7 +2096,7 @@ class _DashboardPageState extends State<DashboardPage>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: FontSizes.caption,
-                            color: onSurface.withValues(alpha: 0.6),
+                            color: SemanticColors.of(context).muted,
                           ),
                         ),
                       ],
@@ -2110,7 +2113,7 @@ class _DashboardPageState extends State<DashboardPage>
                           ? Icons.chevron_left_rounded
                           : Icons.chevron_right_rounded,
                       size: 18,
-                      color: onSurface.withValues(alpha: 0.45),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
               ],
@@ -2139,7 +2142,7 @@ class _DashboardPageState extends State<DashboardPage>
             Icon(
               Icons.pie_chart_outline_rounded,
               size: 18,
-              color: Theme.of(context).colorScheme.primary,
+              color: SemanticColors.of(context).primary,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -2203,7 +2206,7 @@ class _DashboardPageState extends State<DashboardPage>
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: FontSizes.caption,
-                            color: onSurface.withValues(alpha: 0.65),
+                            color: SemanticColors.of(context).muted,
                           ),
                         ),
                       ),
@@ -2262,7 +2265,7 @@ class _DashboardPageState extends State<DashboardPage>
                 label.tr,
                 style: TextStyle(
                   fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.65),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
               const SizedBox(height: 6),
@@ -2283,7 +2286,7 @@ class _DashboardPageState extends State<DashboardPage>
                 sub,
                 style: TextStyle(
                   fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.65),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             ],
@@ -2333,7 +2336,7 @@ class _DashboardPageState extends State<DashboardPage>
             'Business cash balance (today)'.tr,
             style: TextStyle(
               fontSize: FontSizes.caption,
-              color: onSurface.withValues(alpha: 0.65),
+              color: SemanticColors.of(context).muted,
             ),
           ),
           const SizedBox(height: 6),
@@ -2362,7 +2365,7 @@ class _DashboardPageState extends State<DashboardPage>
                 : 'Cash + bank'.tr,
             style: TextStyle(
               fontSize: FontSizes.caption,
-              color: onSurface.withValues(alpha: 0.65),
+              color: SemanticColors.of(context).muted,
             ),
           ),
         ],
@@ -2377,7 +2380,6 @@ class _DashboardPageState extends State<DashboardPage>
     Color color,
     IconData icon,
   ) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2392,7 +2394,7 @@ class _DashboardPageState extends State<DashboardPage>
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.65),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             ),
@@ -2471,8 +2473,8 @@ class _DashboardScopeTab extends StatelessWidget {
                 icon,
                 size: 16,
                 color: selected
-                    ? scheme.primary
-                    : onSurface.withValues(alpha: 0.6),
+                    ? SemanticColors.of(context).primary
+                    : SemanticColors.of(context).muted,
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -2482,9 +2484,9 @@ class _DashboardScopeTab extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: FontSizes.body,
-                    fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected
-                        ? scheme.primary
+                        ? SemanticColors.of(context).primary
                         : onSurface.withValues(alpha: 0.72),
                   ),
                 ),
@@ -2507,7 +2509,10 @@ class _DualDonutSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = SemanticColors.of(context).chartPalette;
+    // One category palette everywhere: the approved donut colours,
+    // so a category is the same colour in the donut above and in
+    // this breakdown (chartPalette is for generic chart series).
+    const palette = DonutColors.palette;
     final expense = _entries(expenseData);
     final income = _entries(incomeData);
     if (expense.isEmpty && income.isEmpty) return const SizedBox.shrink();
@@ -2536,7 +2541,7 @@ class _DualDonutSection extends StatelessWidget {
               icon: Icons.trending_up_rounded,
               accent: SemanticColors.of(context).revenue,
               entries: income,
-              palette: [...palette.sublist(5), ...palette.sublist(0, 5)],
+              palette: palette,
             ),
         ],
       ),
@@ -2596,7 +2601,7 @@ class _BreakdownBlockState extends State<_BreakdownBlock> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: FontSizes.body,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -2687,15 +2692,20 @@ class _DonutLegendRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                Money.text(amount, compact: true, withSymbol: false),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: FontSizes.caption,
-                  fontWeight: FontWeight.w700,
-                  color: onSurface.withValues(alpha: 0.82),
+            Tooltip(
+              message: Money.text(amount),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  Money.text(amount, compact: true, withSymbol: false),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    fontWeight: FontWeight.w700,
+                    color: onSurface.withValues(alpha: 0.82),
+                  ),
                 ),
               ),
             ),

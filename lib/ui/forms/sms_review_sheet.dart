@@ -27,7 +27,7 @@ import 'contact_edit_page.dart';
 ///   directly searching categories and subcategories.
 /// - One-tap subcategory shortcuts (`میان‌بر`) pinned directly on the sheet,
 ///   color-coded to match Expense (red) or Income (green).
-/// - Contact («مخاطب») selector button in Business scope that opens a contact
+/// - Contact («مشتری») selector button in Business scope that opens a contact
 ///   picker sheet, automatically settling debt for debtor contacts (`Receive`)
 ///   or renewing/creating a subscription for non-debtor contacts.
 class SmsReviewSheet extends StatefulWidget {
@@ -539,8 +539,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
                   hintStyle: TextStyle(
                     fontSize: FontSizes.caption,
                     fontWeight: FontWeight.w500,
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.50),
+                    color: SemanticColors.of(context).muted,
                   ),
                   prefixIcon: Icon(
                     Icons.notes_rounded,
@@ -779,8 +778,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
                 style: TextStyle(
                   fontSize: FontSizes.caption,
                   fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.onSurface
-                      .withValues(alpha: 0.65),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             ],
@@ -836,7 +834,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: FontSizes.caption,
-                  color: scheme.onSurface.withValues(alpha: 0.6),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             ],
@@ -1005,7 +1003,7 @@ class ScopeMagneticBar extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: scheme.onSurface.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Radii.chip),
         border: Border.all(color: scheme.onSurface.withValues(alpha: 0.08)),
       ),
       child: Stack(
@@ -1167,13 +1165,13 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
       children: [
         // Main «به حساب» / «از حساب» button
         InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(Radii.chip),
           onTap: () => _openSheet(context),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: accent.withValues(alpha: 0.06),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(Radii.chip),
               border: Border.all(
                 color: accent.withValues(alpha: 0.28),
                 width: 1.2,
@@ -1203,7 +1201,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                         buttonLabel,
                         style: TextStyle(
                           fontSize: FontSizes.caption,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           color: accent,
                         ),
                       ),
@@ -1226,7 +1224,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                 Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 20,
-                  color: scheme.onSurface.withValues(alpha: 0.6),
+                  color: SemanticColors.of(context).muted,
                 ),
               ],
             ),
@@ -1252,7 +1250,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
             hintStyle: TextStyle(
               fontSize: FontSizes.caption,
               fontWeight: FontWeight.w500,
-              color: scheme.onSurface.withValues(alpha: 0.65),
+              color: SemanticColors.of(context).muted,
             ),
             prefixIcon: Icon(
               Icons.search_rounded,
@@ -1310,7 +1308,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                     'No matching category'.tr,
                     style: TextStyle(
                       fontSize: FontSizes.caption,
-                      color: scheme.onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 )
@@ -1357,37 +1355,16 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                     widget.onSelectCategory(sc);
                   },
                 ),
-              InkWell(
-                borderRadius: BorderRadius.circular(9),
-                onTap: () => _openSheet(context),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: accent.withValues(alpha: 0.22)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.push_pin_outlined, size: 13, color: accent),
-                      const SizedBox(width: 3),
-                      Text(
-                        widget.shortcuts.isEmpty
-                            ? 'Choose shortcuts'.tr
-                            : '+ Shortcut'.tr,
-                        style: TextStyle(
-                          fontSize: FontSizes.caption,
-                          fontWeight: FontWeight.w600,
-                          color: accent,
-                        ),
-                      ),
-                    ],
-                  ),
+              AppChip(
+                label: Text(
+                  widget.shortcuts.isEmpty
+                      ? 'Choose shortcuts'.tr
+                      : '+ Shortcut'.tr,
                 ),
+                icon: Icons.push_pin_outlined,
+                accent: accent,
+                tinted: true,
+                onTap: () => _openSheet(context),
               ),
             ],
           ),
@@ -1502,7 +1479,7 @@ _ContactSmartMatch? _computeContactSmartMatch({
   return null;
 }
 
-/// Selector button for picking a Contact («مخاطب») in Business scope, styled
+/// Selector button for picking a Contact («مشتری») in Business scope, styled
 /// like the Category («به حساب» / «از حساب») selector button.
 ///
 /// Tapping opens [ContactPickerSheet] where the user can search contacts,
@@ -1545,7 +1522,7 @@ class ContactSelectorSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final accent = scheme.primary;
+    final accent = SemanticColors.of(context).primary;
     final hasContact = selectedCustomer != null;
     final labelText = hasContact ? selectedCustomer!.name : placeholder.tr;
 
@@ -1573,13 +1550,13 @@ class ContactSelectorSection extends StatelessWidget {
       children: [
         InkWell(
           key: const ValueKey('contact_selector_button'),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(Radii.chip),
           onTap: () => _openSheet(context),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
               color: accent.withValues(alpha: hasContact ? 0.08 : 0.04),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(Radii.chip),
               border: Border.all(
                 color: accent.withValues(alpha: hasContact ? 0.35 : 0.22),
                 width: 1.2,
@@ -1633,7 +1610,7 @@ class ContactSelectorSection extends StatelessWidget {
                           'Amount match'.tr,
                           style: TextStyle(
                             fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: SemanticColors.of(context).revenue,
                           ),
                         ),
@@ -1650,19 +1627,20 @@ class ContactSelectorSection extends StatelessWidget {
                       Haptics.selection();
                       onSelectCustomer(null);
                     },
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
+                    child: SizedBox(
+                      width: Taps.icon,
+                      height: Taps.icon,
                       child: Icon(
                         Icons.close_rounded,
                         size: 17,
-                        color: scheme.onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ),
                 Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 20,
-                  color: scheme.onSurface.withValues(alpha: 0.6),
+                  color: SemanticColors.of(context).muted,
                 ),
               ],
             ),
@@ -1723,7 +1701,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
     final scheme = Theme.of(context).colorScheme;
-    final accent = scheme.primary;
+    final accent = SemanticColors.of(context).primary;
     final balances = repo.balancesMap();
 
     final q = Fmt.normalizeDigits(_searchCtrl.text.trim().toLowerCase());
@@ -1805,14 +1783,14 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                       'Select contact'.tr,
                       style: const TextStyle(
                         fontSize: FontSizes.title,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
                       'Choose a contact or add a new one'.tr,
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: scheme.onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -1854,7 +1832,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                     Icon(
                       Icons.person_off_outlined,
                       size: 17,
-                      color: scheme.onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -1882,7 +1860,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                         'No customers yet'.tr,
                         style: TextStyle(
                           fontSize: FontSizes.body,
-                          color: scheme.onSurface.withValues(alpha: 0.65),
+                          color: SemanticColors.of(context).muted,
                         ),
                       ),
                     ),
@@ -1903,10 +1881,10 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                           ? SemanticColors.of(context).expense
                           : (isCreditor
                                 ? SemanticColors.of(context).revenue
-                                : scheme.onSurface.withValues(alpha: 0.65));
+                                : SemanticColors.of(context).muted);
 
                       return InkWell(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(Radii.chip),
                         onTap: () =>
                             Navigator.pop(context, _ContactPickResult(c)),
                         child: Container(
@@ -1922,7 +1900,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                       : scheme.onSurface.withValues(
                                           alpha: 0.03,
                                         )),
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(Radii.chip),
                             border: Border.all(
                               color: selected
                                   ? accent.withValues(alpha: 0.50)
@@ -1942,7 +1920,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                   c.initial,
                                   style: TextStyle(
                                     fontSize: FontSizes.body,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w700,
                                     color: accent,
                                   ),
                                 ),
@@ -1959,7 +1937,7 @@ class _ContactPickerSheetState extends State<ContactPickerSheet> {
                                       style: TextStyle(
                                         fontSize: FontSizes.body,
                                         fontWeight: selected || match != null
-                                            ? FontWeight.w800
+                                            ? FontWeight.w700
                                             : FontWeight.w600,
                                       ),
                                     ),
@@ -2091,7 +2069,7 @@ class SubscriptionActionSelector extends StatelessWidget {
     final hasAction = renewSub != null || newPlan != null;
     final accent = hasAction
         ? SemanticColors.of(context).revenue
-        : scheme.primary;
+        : SemanticColors.of(context).primary;
     final String labelText;
     if (renewSub != null) {
       labelText = 'Renew: {plan}'.trArgs({'plan': renewSub!.planName.tr});
@@ -2103,13 +2081,13 @@ class SubscriptionActionSelector extends StatelessWidget {
 
     return InkWell(
       key: const ValueKey('subscription_action_button'),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(Radii.chip),
       onTap: () => _openSheet(context),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: accent.withValues(alpha: hasAction ? 0.08 : 0.04),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(Radii.chip),
           border: Border.all(
             color: accent.withValues(alpha: hasAction ? 0.35 : 0.20),
             width: 1.2,
@@ -2138,7 +2116,7 @@ class SubscriptionActionSelector extends StatelessWidget {
                     'Service / Subscription'.tr,
                     style: TextStyle(
                       fontSize: FontSizes.caption,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: accent,
                     ),
                   ),
@@ -2154,9 +2132,9 @@ class SubscriptionActionSelector extends StatelessWidget {
                 style: TextStyle(
                   fontSize: FontSizes.caption,
                   fontWeight: hasAction ? FontWeight.w700 : FontWeight.w600,
-                  color: scheme.onSurface.withValues(
-                    alpha: hasAction ? 0.92 : 0.62,
-                  ),
+                  color: hasAction
+                      ? scheme.onSurface
+                      : SemanticColors.of(context).muted,
                 ),
               ),
             ),
@@ -2168,19 +2146,20 @@ class SubscriptionActionSelector extends StatelessWidget {
                   Haptics.selection();
                   onSelect(const SubscriptionActionResult());
                 },
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
+                child: SizedBox(
+                  width: Taps.icon,
+                  height: Taps.icon,
                   child: Icon(
                     Icons.close_rounded,
                     size: 17,
-                    color: scheme.onSurface.withValues(alpha: 0.6),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
               ),
             Icon(
               Icons.keyboard_arrow_down_rounded,
               size: 20,
-              color: scheme.onSurface.withValues(alpha: 0.6),
+              color: SemanticColors.of(context).muted,
             ),
           ],
         ),
@@ -2250,7 +2229,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                       'Select service action'.tr,
                       style: const TextStyle(
                         fontSize: FontSizes.title,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
@@ -2258,7 +2237,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                           .tr,
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: scheme.onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -2274,7 +2253,7 @@ class SubscriptionActionSheet extends StatelessWidget {
               children: [
                 // 1. Transaction only
                 InkWell(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(Radii.chip),
                   onTap: () =>
                       Navigator.pop(context, const SubscriptionActionResult()),
                   child: Container(
@@ -2284,12 +2263,12 @@ class SubscriptionActionSheet extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: isTxnOnly
-                          ? scheme.primary.withValues(alpha: 0.10)
+                          ? SemanticColors.of(context).primary.withValues(alpha: 0.10)
                           : scheme.onSurface.withValues(alpha: 0.03),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(Radii.chip),
                       border: Border.all(
                         color: isTxnOnly
-                            ? scheme.primary.withValues(alpha: 0.50)
+                            ? SemanticColors.of(context).primary.withValues(alpha: 0.50)
                             : scheme.onSurface.withValues(alpha: 0.10),
                       ),
                     ),
@@ -2299,8 +2278,8 @@ class SubscriptionActionSheet extends StatelessWidget {
                           Icons.receipt_long_outlined,
                           size: 18,
                           color: isTxnOnly
-                              ? scheme.primary
-                              : scheme.onSurface.withValues(alpha: 0.65),
+                              ? SemanticColors.of(context).primary
+                              : SemanticColors.of(context).muted,
                         ),
                         const SizedBox(width: 10),
                         Expanded(
@@ -2309,7 +2288,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                             style: TextStyle(
                               fontSize: FontSizes.body,
                               fontWeight: isTxnOnly
-                                  ? FontWeight.w800
+                                  ? FontWeight.w700
                                   : FontWeight.w600,
                             ),
                           ),
@@ -2318,7 +2297,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                           Icon(
                             Icons.check_circle_rounded,
                             size: 19,
-                            color: scheme.primary,
+                            color: SemanticColors.of(context).primary,
                           ),
                       ],
                     ),
@@ -2337,7 +2316,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(Radii.chip),
                             onTap: () => Navigator.pop(
                               context,
                               SubscriptionActionResult(renewSub: s),
@@ -2351,7 +2330,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                 color: selected
                                     ? accent.withValues(alpha: 0.10)
                                     : scheme.onSurface.withValues(alpha: 0.03),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(Radii.chip),
                                 border: Border.all(
                                   color: selected
                                       ? accent.withValues(alpha: 0.50)
@@ -2378,7 +2357,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                           style: TextStyle(
                                             fontSize: FontSizes.body,
                                             fontWeight: selected
-                                                ? FontWeight.w800
+                                                ? FontWeight.w700
                                                 : FontWeight.w600,
                                           ),
                                         ),
@@ -2438,7 +2417,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
+                            borderRadius: BorderRadius.circular(Radii.chip),
                             onTap: () => Navigator.pop(
                               context,
                               SubscriptionActionResult(newPlan: p),
@@ -2452,7 +2431,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                 color: selected
                                     ? accent.withValues(alpha: 0.10)
                                     : scheme.onSurface.withValues(alpha: 0.03),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(Radii.chip),
                                 border: Border.all(
                                   color: selected
                                       ? accent.withValues(alpha: 0.50)
@@ -2479,7 +2458,7 @@ class SubscriptionActionSheet extends StatelessWidget {
                                           style: TextStyle(
                                             fontSize: FontSizes.body,
                                             fontWeight: selected
-                                                ? FontWeight.w800
+                                                ? FontWeight.w700
                                                 : FontWeight.w600,
                                           ),
                                         ),
@@ -2705,7 +2684,7 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                       title,
                       style: const TextStyle(
                         fontSize: FontSizes.title,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(
@@ -2713,7 +2692,7 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                           .tr,
                       style: TextStyle(
                         fontSize: FontSizes.caption,
-                        color: scheme.onSurface.withValues(alpha: 0.6),
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -2791,7 +2770,7 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                           color: expanded
                               ? accent.withValues(alpha: 0.05)
                               : scheme.onSurface.withValues(alpha: 0.03),
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(Radii.chip),
                           border: Border.all(
                             color: parentSelected
                                 ? accent.withValues(alpha: 0.45)
@@ -2802,7 +2781,7 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             InkWell(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(Radii.chip),
                               onTap: () {
                                 Haptics.selection();
                                 setState(() {
@@ -2836,7 +2815,7 @@ class _AccountCategorySheetState extends State<AccountCategorySheet> {
                                         style: TextStyle(
                                           fontSize: FontSizes.body,
                                           fontWeight: parentSelected
-                                              ? FontWeight.w800
+                                              ? FontWeight.w700
                                               : FontWeight.w600,
                                         ),
                                       ),
@@ -2996,7 +2975,7 @@ class _SubcategoryTile extends StatelessWidget {
                   ? Icons.radio_button_checked_rounded
                   : Icons.subdirectory_arrow_left_rounded,
               size: 16,
-              color: selected ? accent : onSurface.withValues(alpha: 0.65),
+              color: selected ? accent : SemanticColors.of(context).muted,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -3024,7 +3003,7 @@ class _SubcategoryTile extends StatelessWidget {
                       size: 15,
                       color: category.isShortcut
                           ? accent
-                          : onSurface.withValues(alpha: 0.4),
+                          : SemanticColors.of(context).muted,
                     ),
                     const SizedBox(width: 3),
                     Text(
@@ -3036,7 +3015,7 @@ class _SubcategoryTile extends StatelessWidget {
                             : FontWeight.w500,
                         color: category.isShortcut
                             ? accent
-                            : onSurface.withValues(alpha: 0.65),
+                            : SemanticColors.of(context).muted,
                       ),
                     ),
                   ],
@@ -3083,8 +3062,8 @@ class _ScopeChip extends StatelessWidget {
                 icon,
                 size: 16,
                 color: selected
-                    ? scheme.primary
-                    : onSurface.withValues(alpha: 0.6),
+                    ? SemanticColors.of(context).primary
+                    : SemanticColors.of(context).muted,
               ),
               const SizedBox(width: 6),
               Text(
@@ -3093,7 +3072,7 @@ class _ScopeChip extends StatelessWidget {
                   fontSize: FontSizes.caption,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: selected
-                      ? scheme.primary
+                      ? SemanticColors.of(context).primary
                       : onSurface.withValues(alpha: 0.72),
                 ),
               ),

@@ -392,7 +392,7 @@ class _ReportsPageState extends State<ReportsPage> {
               decoration: BoxDecoration(
                 color: Theme.of(ctx).cardColor,
                 borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(24),
+                  top: Radius.circular(Radii.sheet),
                 ),
               ),
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
@@ -406,7 +406,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     'Select date range'.tr,
                     style: const TextStyle(
                       fontSize: FontSizes.title,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -498,7 +498,7 @@ class _ReportsPageState extends State<ReportsPage> {
               label,
               style: TextStyle(
                 fontSize: FontSizes.caption,
-                color: onSurface.withValues(alpha: 0.62),
+                color: SemanticColors.of(context).muted,
               ),
             ),
             const SizedBox(height: 4),
@@ -507,7 +507,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 Icon(
                   Icons.calendar_today_rounded,
                   size: 14,
-                  color: scheme.primary,
+                  color: SemanticColors.of(context).primary,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -623,11 +623,11 @@ class _ReportsPageState extends State<ReportsPage> {
 
     return RefreshIndicator(
       onRefresh: () => repo.refreshAll(),
-      color: Theme.of(context).colorScheme.primary,
+      color: SemanticColors.of(context).primary,
       child: ListView(
         controller: widget.controller,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, Insets.listBottom),
         children: [
           // 1. Three-Tab Report Switcher (Statistics | Categories | Sources & Balances)
           _buildReportTabBar(context),
@@ -670,12 +670,45 @@ class _ReportsPageState extends State<ReportsPage> {
                   ],
                 ),
                 const SizedBox(height: 4),
+                // Two rows of three: six ranges in one row shrank
+                // every label to illegibility on the phone.
                 Row(
                   children: [
                     for (final r in const [
                       _Range.daily,
                       _Range.weekly,
                       _Range.thisMonth,
+                    ]) ...[
+                      Expanded(
+                        child: AppChoiceChip(
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              _rangeLabel(r).tr,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: FontSizes.caption,
+                              ),
+                            ),
+                          ),
+                          showCheckmark: false,
+                          selected: _range == r,
+                          onSelected: (_) => setState(() {
+                            _range = r;
+                            _periodOffset = 0;
+                            _chartModeOverride = null;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    for (final r in const [
                       _Range.lastMonth,
                       _Range.all,
                     ]) ...[
@@ -845,7 +878,15 @@ class _ReportsPageState extends State<ReportsPage> {
                           'rank': i + 1,
                           'customer': top[i].key.name,
                         }),
-                        MoneyText(top[i].value, compact: true),
+                        Tooltip(
+                          message: Money.text(top[i].value),
+                          child: Semantics(
+                            label: Money.text(top[i].value),
+                            child: ExcludeSemantics(
+                              child: MoneyText(top[i].value, compact: true),
+                            ),
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -854,11 +895,10 @@ class _ReportsPageState extends State<ReportsPage> {
             if (scope != TxnScope.personal) ...[
               const SectionTitle('Debtors', icon: Icons.people_outline_rounded),
               if (debtors.isEmpty)
-                CardBox(
-                  child: Text(
-                    'All accounts are settled'.tr,
-                    style: const TextStyle(fontSize: FontSizes.caption),
-                  ),
+                _emptyCard(
+                  context,
+                  Icons.check_circle_outline_rounded,
+                  'All accounts are settled',
                 )
               else
                 Column(
@@ -889,13 +929,23 @@ class _ReportsPageState extends State<ReportsPage> {
                                   ),
                                 ),
                               ),
-                              MoneyText(
-                                e.value,
-                                compact: true,
-                                style: TextStyle(
-                                  fontSize: FontSizes.body,
-                                  fontWeight: FontWeight.w700,
-                                  color: SemanticColors.of(context).receivable,
+                              Tooltip(
+                                message: Money.text(e.value),
+                                child: Semantics(
+                                  label: Money.text(e.value),
+                                  child: ExcludeSemantics(
+                                    child: MoneyText(
+                                      e.value,
+                                      compact: true,
+                                      style: TextStyle(
+                                        fontSize: FontSizes.body,
+                                        fontWeight: FontWeight.w700,
+                                        color: SemanticColors.of(
+                                          context,
+                                        ).debtor,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -936,7 +986,7 @@ class _ReportsPageState extends State<ReportsPage> {
       builder: (ctx) => Container(
         decoration: BoxDecoration(
           color: Theme.of(ctx).cardColor,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
         ),
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
         child: Column(
@@ -983,6 +1033,27 @@ class _ReportsPageState extends State<ReportsPage> {
     );
   }
 
+  /// One empty treatment for every report section: icon + caption
+  /// in a card (the full-page EmptyState is for whole tabs only).
+  Widget _emptyCard(BuildContext context, IconData icon, String title) =>
+      CardBox(
+        child: Row(
+          children: [
+            Icon(icon, size: 19, color: SemanticColors.of(context).muted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title.tr,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: SemanticColors.of(context).muted,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
   Widget _buildReportTabBar(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final items = <(_ReportTab, String, IconData)>[
@@ -1023,6 +1094,10 @@ class _ReportsPageState extends State<ReportsPage> {
                         const Duration(milliseconds: 180),
                       ),
                       curve: Curves.easeOutCubic,
+                      constraints: const BoxConstraints(
+                        minHeight: Taps.minHeight,
+                      ),
+                      alignment: Alignment.center,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
                         vertical: 8,
@@ -1034,7 +1109,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         borderRadius: BorderRadius.circular(10.5),
                         border: Border.all(
                           color: _tab == tab
-                              ? scheme.primary.withValues(alpha: 0.42)
+                              ? SemanticColors.of(context).primary.withValues(alpha: 0.42)
                               : Colors.transparent,
                         ),
                         boxShadow: _tab == tab
@@ -1054,8 +1129,8 @@ class _ReportsPageState extends State<ReportsPage> {
                             icon,
                             size: 15,
                             color: _tab == tab
-                                ? scheme.primary
-                                : scheme.onSurface.withValues(alpha: 0.6),
+                                ? SemanticColors.of(context).primary
+                                : SemanticColors.of(context).muted,
                           ),
                           const SizedBox(width: 5),
                           Flexible(
@@ -1066,11 +1141,11 @@ class _ReportsPageState extends State<ReportsPage> {
                               style: TextStyle(
                                 fontSize: FontSizes.caption,
                                 fontWeight: _tab == tab
-                                    ? FontWeight.w800
+                                    ? FontWeight.w700
                                     : FontWeight.w600,
                                 color: _tab == tab
-                                    ? scheme.primary
-                                    : scheme.onSurface.withValues(alpha: 0.68),
+                                    ? SemanticColors.of(context).primary
+                                    : SemanticColors.of(context).muted,
                               ),
                             ),
                           ),
@@ -1145,7 +1220,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     Icon(
                       Icons.calendar_month_rounded,
                       size: 15,
-                      color: scheme.primary,
+                      color: SemanticColors.of(context).primary,
                     ),
                     const SizedBox(width: 6),
                     Flexible(
@@ -1159,7 +1234,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           softWrap: false,
                           style: TextStyle(
                             fontSize: FontSizes.body,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: onSurface.withValues(alpha: 0.90),
                           ),
                         ),
@@ -1177,20 +1252,31 @@ class _ReportsPageState extends State<ReportsPage> {
                 borderRadius: BorderRadius.circular(8),
                 onTap: () => setState(() => _periodOffset = 0),
                 child: Container(
+                  constraints: const BoxConstraints(
+                    minWidth: Taps.icon,
+                    minHeight: Taps.minHeight,
+                  ),
+                  alignment: Alignment.center,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(Radii.chip),
                   ),
                   child: Text(
-                    'Today'.tr,
+                    // Back-to-current label names the mode it resets.
+                    (_range == _Range.weekly
+                            ? 'This week'
+                            : _range == _Range.thisMonth
+                            ? 'This month'
+                            : 'Today')
+                        .tr,
                     style: TextStyle(
                       fontSize: FontSizes.caption,
-                      fontWeight: FontWeight.w800,
-                      color: scheme.primary,
+                      fontWeight: FontWeight.w700,
+                      color: SemanticColors.of(context).primary,
                     ),
                   ),
                 ),
@@ -1260,7 +1346,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       fontWeight: FontWeight.w700,
-                      color: onSurface.withValues(alpha: 0.68),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -1273,7 +1359,7 @@ class _ReportsPageState extends State<ReportsPage> {
                       softWrap: false,
                       style: TextStyle(
                         fontSize: FontSizes.display,
-                        fontWeight: FontWeight.w900,
+                        fontWeight: FontWeight.w700,
                         color: heroColor,
                       ),
                     ),
@@ -1398,33 +1484,6 @@ class _ReportsPageState extends State<ReportsPage> {
               Money.text(summary.refunds, compact: true),
               SemanticColors.of(context).warning,
               fullValue: Money.text(summary.refunds),
-            ),
-          ],
-          if (scope != TxnScope.personal) ...[
-            const SizedBox(height: 10),
-            Divider(color: Theme.of(context).dividerColor),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _kv(
-                    context,
-                    'Business receivables',
-                    Money.text(repo.totals.receivable, compact: true),
-                    SemanticColors.of(context).receivable,
-                    fullValue: Money.text(repo.totals.receivable),
-                  ),
-                ),
-                Expanded(
-                  child: _kv(
-                    context,
-                    'Business payables',
-                    Money.text(repo.totals.payable, compact: true),
-                    SemanticColors.of(context).info,
-                    fullValue: Money.text(repo.totals.payable),
-                  ),
-                ),
-              ],
             ),
           ],
         ],
@@ -1572,7 +1631,6 @@ class _ReportsPageState extends State<ReportsPage> {
     required double totalExpense,
     required double totalIncome,
   }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final budgetsByCat = {
       for (final b in repo.budgets.where((b) => b.enabled)) b.categoryId: b,
     };
@@ -1604,7 +1662,7 @@ class _ReportsPageState extends State<ReportsPage> {
           'Tap any category to inspect its subcategories and transactions'.tr,
           style: TextStyle(
             fontSize: FontSizes.caption,
-            color: onSurface.withValues(alpha: 0.65),
+            color: SemanticColors.of(context).muted,
           ),
         ),
         const SizedBox(height: 8),
@@ -1613,14 +1671,10 @@ class _ReportsPageState extends State<ReportsPage> {
           if (expenseStats.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: CardBox(
-                child: Text(
-                  'No expense categories in this period'.tr,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
+              child: _emptyCard(
+                context,
+                Icons.trending_down_rounded,
+                'No expense categories in this period',
               ),
             )
           else ...[
@@ -1651,14 +1705,10 @@ class _ReportsPageState extends State<ReportsPage> {
           if (incomeStats.isEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: CardBox(
-                child: Text(
-                  'No income categories in this period'.tr,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.65),
-                  ),
-                ),
+              child: _emptyCard(
+                context,
+                Icons.trending_up_rounded,
+                'No income categories in this period',
               ),
             )
           else ...[
@@ -1701,7 +1751,6 @@ class _ReportsPageState extends State<ReportsPage> {
     required Color color,
     required Budget? budget,
   }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final share = totalOfKind > 0
         ? (stat.amount / totalOfKind).clamp(0.0, 1.0)
         : 0.0;
@@ -1758,7 +1807,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: FontSizes.body,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -1769,7 +1818,7 @@ class _ReportsPageState extends State<ReportsPage> {
                         style: TextStyle(
                           fontSize: FontSizes.caption,
                           fontWeight: FontWeight.w600,
-                          color: onSurface.withValues(alpha: 0.65),
+                          color: SemanticColors.of(context).muted,
                         ),
                       ),
                     ],
@@ -1790,7 +1839,7 @@ class _ReportsPageState extends State<ReportsPage> {
                             softWrap: false,
                             style: TextStyle(
                               fontSize: FontSizes.body,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: color,
                             ),
                           ),
@@ -1813,7 +1862,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           textDirection: TextDirection.ltr,
                           style: TextStyle(
                             fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: color,
                           ),
                         ),
@@ -1825,7 +1874,7 @@ class _ReportsPageState extends State<ReportsPage> {
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
-                  color: onSurface.withValues(alpha: 0.65),
+                  color: SemanticColors.of(context).muted,
                 ),
               ],
             ),
@@ -1851,7 +1900,7 @@ class _ReportsPageState extends State<ReportsPage> {
                   fontWeight: FontWeight.w600,
                   color: stat.amount > budget.limit
                       ? SemanticColors.of(context).expense
-                      : onSurface.withValues(alpha: 0.65),
+                      : SemanticColors.of(context).muted,
                 ),
               ),
             ],
@@ -1872,14 +1921,10 @@ class _ReportsPageState extends State<ReportsPage> {
     final sources = _computeSourceStats(repo, from: from, to: to, scope: scope);
 
     if (sources.isEmpty) {
-      return CardBox(
-        child: Text(
-          'No transactions recorded in this period'.tr,
-          style: TextStyle(
-            fontSize: FontSizes.caption,
-            color: onSurface.withValues(alpha: 0.65),
-          ),
-        ),
+      return _emptyCard(
+        context,
+        Icons.account_balance_rounded,
+        'No transactions recorded in this period',
       );
     }
 
@@ -1920,7 +1965,7 @@ class _ReportsPageState extends State<ReportsPage> {
                               softWrap: false,
                               style: const TextStyle(
                                 fontSize: FontSizes.body,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
@@ -1947,7 +1992,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                           compact: true,
                                         ),
                                         style: TextStyle(
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: SemanticColors.of(
                                             context,
                                           ).revenue,
@@ -1961,7 +2006,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                           compact: true,
                                         ),
                                         style: TextStyle(
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: SemanticColors.of(
                                             context,
                                           ).expense,
@@ -1975,7 +2020,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                           compact: true,
                                         ),
                                         style: TextStyle(
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w700,
                                           color: sources[i].net >= 0
                                               ? SemanticColors.of(
                                                   context,
@@ -1999,7 +2044,7 @@ class _ReportsPageState extends State<ReportsPage> {
                     Icon(
                       Icons.chevron_right_rounded,
                       size: 18,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ],
                 ),
@@ -2040,7 +2085,7 @@ class _ReportsPageState extends State<ReportsPage> {
           'Debtors'.tr,
           repo.totals.receivable,
           Icons.person_add_alt_1_rounded,
-          SemanticColors.of(context).receivable,
+          SemanticColors.of(context).debtor,
         ),
         (
           'Creditors'.tr,
@@ -2089,7 +2134,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           compact: true,
                           style: TextStyle(
                             fontSize: FontSizes.body,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: rows[i].$4,
                           ),
                         ),
@@ -2195,7 +2240,7 @@ class _ReportsPageState extends State<ReportsPage> {
             decoration: BoxDecoration(
               color: Theme.of(ctx).cardColor,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(24),
+                top: Radius.circular(Radii.sheet),
               ),
             ),
             padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
@@ -2219,18 +2264,29 @@ class _ReportsPageState extends State<ReportsPage> {
                     Expanded(
                       child: Text(
                         title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: FontSizes.title,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    Text(
-                      Money.text(total),
-                      style: TextStyle(
-                        fontSize: FontSizes.body,
-                        fontWeight: FontWeight.w800,
-                        color: color,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: Text(
+                          Money.text(total),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: FontSizes.body,
+                            fontWeight: FontWeight.w700,
+                            color: color,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -2283,7 +2339,7 @@ class _ReportsPageState extends State<ReportsPage> {
                           'Subcategories'.tr,
                           style: TextStyle(
                             fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: onSurface.withValues(alpha: 0.72),
                           ),
                         ),
@@ -2293,7 +2349,11 @@ class _ReportsPageState extends State<ReportsPage> {
                           borderRadius: BorderRadius.circular(8),
                           onTap: () =>
                               setSheetState(() => selectedSubKey = null),
-                          child: Padding(
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minHeight: Taps.minHeight,
+                            ),
+                            alignment: Alignment.center,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 6,
                               vertical: 2,
@@ -2326,6 +2386,9 @@ class _ReportsPageState extends State<ReportsPage> {
                               selectedSubKey = isSelected ? null : sub.key;
                             }),
                             child: Container(
+                              constraints: const BoxConstraints(
+                                minHeight: Taps.minHeight,
+                              ),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 11,
                                 vertical: 8,
@@ -2354,7 +2417,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                           style: TextStyle(
                                             fontSize: FontSizes.caption,
                                             fontWeight: isSelected
-                                                ? FontWeight.w800
+                                                ? FontWeight.w700
                                                 : FontWeight.w700,
                                             color: onSurface.withValues(
                                               alpha: 0.9,
@@ -2362,12 +2425,22 @@ class _ReportsPageState extends State<ReportsPage> {
                                           ),
                                         ),
                                       ),
-                                      Text(
-                                        '${Money.text(sub.value)} (${Fmt.percent(subShare)})',
-                                        style: TextStyle(
-                                          fontSize: FontSizes.caption,
-                                          fontWeight: FontWeight.w800,
-                                          color: color,
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment:
+                                              AlignmentDirectional.centerEnd,
+                                          child: Text(
+                                            '${Money.text(sub.value)} (${Fmt.percent(subShare)})',
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              fontSize: FontSizes.caption,
+                                              fontWeight: FontWeight.w700,
+                                              color: color,
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
@@ -2471,20 +2544,27 @@ class _ReportsPageState extends State<ReportsPage> {
                                       J.d(t.date),
                                       style: TextStyle(
                                         fontSize: FontSizes.caption,
-                                        color: onSurface.withValues(
-                                          alpha: 0.56,
-                                        ),
+                                        color: SemanticColors.of(ctx).muted,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              MoneyText(
-                                Ledger.base(t),
-                                style: TextStyle(
-                                  fontSize: FontSizes.body,
-                                  fontWeight: FontWeight.w700,
-                                  color: color,
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerEnd,
+                                  child: MoneyText(
+                                    Ledger.base(t),
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      fontSize: FontSizes.body,
+                                      fontWeight: FontWeight.w700,
+                                      color: color,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -2541,7 +2621,9 @@ class _ReportsPageState extends State<ReportsPage> {
     }
 
     final dailyAvgIncome = summary.income / daysSpan;
-    final dailyAvgExpense = summary.cashOut / daysSpan;
+    // Same cash definition as the summary card's «Expenses paid»
+    // (cashOut would also fold refunds into the expense average).
+    final dailyAvgExpense = summary.expensePaid / daysSpan;
 
     const weekdayNames = [
       'Saturday',
@@ -2630,7 +2712,7 @@ class _ReportsPageState extends State<ReportsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Weekday spending & income pattern'.tr,
+                  'Weekday net pattern'.tr,
                   style: const TextStyle(
                     fontSize: FontSizes.body,
                     fontWeight: FontWeight.w700,
@@ -2679,7 +2761,9 @@ class _ReportsPageState extends State<ReportsPage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            SizedBox(
+                            Tooltip(
+                              message: Money.text(weekdayNet[i]),
+                              child: SizedBox(
                               width: 76,
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
@@ -2700,6 +2784,7 @@ class _ReportsPageState extends State<ReportsPage> {
                                         : SemanticColors.of(context).expense,
                                   ),
                                 ),
+                              ),
                               ),
                             ),
                           ],
@@ -2740,7 +2825,6 @@ class _ReportsPageState extends State<ReportsPage> {
     Color color, {
     String? fullValue,
   }) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2753,7 +2837,7 @@ class _ReportsPageState extends State<ReportsPage> {
             softWrap: false,
             style: TextStyle(
               fontSize: FontSizes.caption,
-              color: onSurface.withValues(alpha: 0.68),
+              color: SemanticColors.of(context).muted,
             ),
           ),
         ),
@@ -2767,7 +2851,7 @@ class _ReportsPageState extends State<ReportsPage> {
             softWrap: false,
             style: TextStyle(
               fontSize: FontSizes.body,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               color: color,
             ),
           ),
@@ -2848,7 +2932,7 @@ class _ReportsPageState extends State<ReportsPage> {
       leading: Icon(
         icon,
         size: 20,
-        color: Theme.of(context).colorScheme.primary,
+        color: SemanticColors.of(context).primary,
       ),
       title: Text(
         title.tr,
@@ -3126,7 +3210,9 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                               ],
                       ),
                     ),
-                    SizedBox(
+                    Tooltip(
+                      message: Money.text(total),
+                      child: SizedBox(
                       width: 58,
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
@@ -3136,12 +3222,13 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                           withSymbol: false,
                           style: TextStyle(
                             fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: entries.isEmpty
-                                ? onSurface.withValues(alpha: 0.65)
+                                ? SemanticColors.of(context).muted
                                 : accentColor,
                           ),
                         ),
+                      ),
                       ),
                     ),
                   ],
@@ -3156,7 +3243,7 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                 '—',
                 style: TextStyle(
                   fontSize: FontSizes.caption,
-                  color: onSurface.withValues(alpha: 0.65),
+                  color: SemanticColors.of(context).muted,
                 ),
               ),
             )
@@ -3209,7 +3296,7 @@ class _MiniCategoryDonutCard extends StatelessWidget {
                             textDirection: TextDirection.ltr,
                             style: TextStyle(
                               fontSize: FontSizes.caption,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               color: onSurface.withValues(alpha: 0.85),
                             ),
                           ),

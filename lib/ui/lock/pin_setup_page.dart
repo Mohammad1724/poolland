@@ -216,7 +216,7 @@ class _PinSetupPageState extends State<PinSetupPage> {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: FontSizes.caption,
-                      color: scheme.onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ],

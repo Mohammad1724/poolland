@@ -683,7 +683,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                             label: '50% deposit'.tr,
                             icon: Icons.pie_chart_outline_rounded,
                             selected: isHalf,
-                            accent: Theme.of(context).colorScheme.primary,
+                            accent: SemanticColors.of(context).primary,
                             onTap: () {
                               Haptics.selection();
                               if (price > 0) {

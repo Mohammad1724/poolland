@@ -175,6 +175,7 @@ class _ContactEditPageState extends State<ContactEditPage> {
                 hint: '0912...'.tr,
                 icon: Icons.phone_outlined,
                 keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
               ),
               const SizedBox(height: 14),
               AppTextField(
@@ -182,9 +183,9 @@ class _ContactEditPageState extends State<ContactEditPage> {
                 label: 'Telegram username (optional)'.tr,
                 hint: '@username'.tr,
                 icon: Icons.send_outlined,
+                textDirection: TextDirection.ltr,
               ),
               const SizedBox(height: 14),
-              const SizedBox(height: 16),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -216,8 +217,7 @@ class _ContactEditPageState extends State<ContactEditPage> {
                       .tr,
                   style: TextStyle(
                     fontSize: FontSizes.caption,
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.65),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
               ),
@@ -243,8 +243,7 @@ class _ContactEditPageState extends State<ContactEditPage> {
                       .tr,
                   style: TextStyle(
                     fontSize: FontSizes.caption,
-                    color: Theme.of(context).colorScheme.onSurface
-                        .withValues(alpha: 0.65),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
               ),

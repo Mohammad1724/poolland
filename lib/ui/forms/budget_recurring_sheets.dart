@@ -57,7 +57,7 @@ class _BudgetSheetState extends State<BudgetEditSheet> {
     // its ink on the nearest Material, which a DecoratedBox would hide.
     return Material(
       color: Theme.of(context).cardColor,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
         child: SingleChildScrollView(
@@ -215,7 +215,7 @@ class _RecurringSheetState extends State<RecurringEditSheet> {
     // its ink on the nearest Material, which a DecoratedBox would hide.
     return Material(
       color: Theme.of(context).cardColor,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 20),
         child: SingleChildScrollView(

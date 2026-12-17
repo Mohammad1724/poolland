@@ -60,7 +60,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
     final theme = Theme.of(context);
-    final onSurface = theme.colorScheme.onSurface;
 
     return Scaffold(
       body: SafeArea(
@@ -93,7 +92,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 child: Icon(
                   Icons.shield_moon_rounded,
                   size: 44,
-                  color: theme.colorScheme.primary,
+                  color: SemanticColors.of(context).primary,
                 ),
               ),
             ),
@@ -103,7 +102,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 'Poolland Ledger'.tr,
                 style: TextStyle(
                   fontSize: FontSizes.headline,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
@@ -116,7 +115,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: FontSizes.caption,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                   const SizedBox(height: 3),
@@ -127,7 +126,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       height: 1.8,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ],
@@ -141,7 +140,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                 child: ExpansionTile(
                   leading: Icon(
                     Icons.storefront_outlined,
-                    color: theme.colorScheme.primary,
+                    color: SemanticColors.of(context).primary,
                   ),
                   title: Text(
                     'Set up VPN business (optional)'.tr,
@@ -214,7 +213,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: FontSizes.caption,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                   Text(
@@ -223,7 +222,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     style: TextStyle(
                       fontSize: FontSizes.caption,
                       height: 1.9,
-                      color: onSurface.withValues(alpha: 0.65),
+                      color: SemanticColors.of(context).muted,
                     ),
                   ),
                 ],
@@ -279,7 +278,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
     String title,
     String sub,
   ) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -294,7 +292,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             child: Icon(
               icon,
               size: 17,
-              color: Theme.of(context).colorScheme.primary,
+              color: SemanticColors.of(context).primary,
             ),
           ),
           const SizedBox(width: 12),
@@ -314,7 +312,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   sub.tr,
                   style: TextStyle(
                     fontSize: FontSizes.caption,
-                    color: onSurface.withValues(alpha: 0.6),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
               ],

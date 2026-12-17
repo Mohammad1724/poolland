@@ -6,6 +6,7 @@ import 'core/localization.dart';
 import 'core/notifications/notify.dart';
 import 'core/platform_info.dart';
 import 'data/repository.dart';
+import 'ui/design.dart';
 import 'ui/home_shell.dart';
 import 'ui/lock/lock_screen.dart';
 import 'ui/onboarding.dart';
@@ -173,7 +174,7 @@ class _StartupError extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 'App startup failed'.tr,
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                style: TextStyle(fontSize: FontSizes.title, fontWeight: FontWeight.w700),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
@@ -191,7 +192,7 @@ class _StartupError extends StatelessWidget {
                   '$error',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: FontSizes.micro,
                     color: Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.5),
                   ),

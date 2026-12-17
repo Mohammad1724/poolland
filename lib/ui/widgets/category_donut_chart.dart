@@ -539,8 +539,9 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
               key: ValueKey('donut_toggle_surface_${kind.name}'),
               duration: Motion.on(context) ? Motion.quick : Duration.zero,
               curve: Curves.easeOutCubic,
-              // Visual 40dp; container padding brings the row to the 48dp target.
-              constraints: const BoxConstraints(minHeight: 40),
+              // Full 48dp hit area; the outer container no longer
+              // pads vertically, so the pill itself is the target.
+              constraints: const BoxConstraints(minHeight: Taps.minHeight),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: active
@@ -567,7 +568,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                 label.tr,
                 style: TextStyle(
                   fontSize: FontSizes.body,
-                  fontWeight: active ? FontWeight.w800 : FontWeight.w500,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                   color: active
                       ? kindColor
                       : scheme.onSurface.withValues(alpha: 0.78),
@@ -580,7 +581,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     }
 
     return Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(99),
@@ -684,7 +685,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                         style: TextStyle(
                           fontSize: FontSizes.caption,
                           height: 1.2,
-                          color: scheme.onSurface.withValues(alpha: 0.6),
+                          color: SemanticColors.of(context).muted,
                         ),
                       ),
                     ),
@@ -710,7 +711,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                               ? FontSizes.headline
                               : FontSizes.display,
                           height: 1.15,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           color: selectedColor ?? scheme.onSurface,
                         ),
                       ),
@@ -727,7 +728,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                         style: TextStyle(
                           fontSize: FontSizes.caption,
                           height: 1.2,
-                          color: scheme.onSurface.withValues(alpha: 0.65),
+                          color: SemanticColors.of(context).muted,
                         ),
                       ),
                     ),
@@ -789,7 +790,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
         'No transactions this month'.tr,
         style: TextStyle(
           fontSize: FontSizes.body,
-          color: scheme.onSurface.withValues(alpha: 0.65),
+          color: SemanticColors.of(context).muted,
         ),
       );
     }
@@ -819,7 +820,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                   // share bar under it, percent chip pinned to the
                   // far edge. Two-line names made the legend look
                   // messy and uneven on the phone.
-                  height: 44,
+                  height: Taps.minHeight,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   decoration: BoxDecoration(
                     color: selected == i
@@ -886,7 +887,9 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                         ),
                         child: Directionality(
                           textDirection: TextDirection.ltr,
-                          child: Text(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
                             Fmt.percent(data.slices[i].share),
                             key: ValueKey('donut_legend_percent_$i'),
                             textDirection: TextDirection.ltr,
@@ -899,11 +902,12 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
                               ],
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: _readableSliceColor(
                                 data.slices[i].color,
                                 scheme.brightness,
                               ),
+                            ),
                             ),
                           ),
                         ),
@@ -976,7 +980,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     required bool selected,
   }) {
     final scheme = Theme.of(context).colorScheme;
-    final weight = selected ? FontWeight.w900 : FontWeight.w500;
+    final weight = selected ? FontWeight.w700 : FontWeight.w500;
     // Same family the Text will render with, or the measurement
     // below would use the wrong font's metrics.
     final family = DefaultTextStyle.of(context).style.fontFamily;
@@ -1082,7 +1086,7 @@ class _OtherBreakdownSheet extends StatelessWidget {
                     key: const ValueKey('donut_other_title'),
                     style: TextStyle(
                       fontSize: FontSizes.headline,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       color: scheme.onSurface,
                     ),
                   ),
@@ -1099,8 +1103,8 @@ class _OtherBreakdownSheet extends StatelessWidget {
                       maxLines: 1,
                       style: TextStyle(
                         fontSize: FontSizes.body,
-                        fontWeight: FontWeight.w900,
-                        color: scheme.onSurface.withValues(alpha: 0.65),
+                        fontWeight: FontWeight.w700,
+                        color: SemanticColors.of(context).muted,
                       ),
                     ),
                   ),
@@ -1113,7 +1117,7 @@ class _OtherBreakdownSheet extends StatelessWidget {
               key: const ValueKey('donut_other_total'),
               style: TextStyle(
                 fontSize: FontSizes.title,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 color: scheme.onSurface,
               ),
             ),
@@ -1155,7 +1159,7 @@ class _OtherBreakdownSheet extends StatelessWidget {
                           key: ValueKey('donut_other_amount_$i'),
                           style: TextStyle(
                             fontSize: FontSizes.body,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: scheme.onSurface,
                           ),
                         ),
@@ -1172,7 +1176,7 @@ class _OtherBreakdownSheet extends StatelessWidget {
                               maxLines: 1,
                               style: TextStyle(
                                 fontSize: FontSizes.body,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w700,
                                 color: scheme.onSurface.withValues(
                                   alpha: 0.65,
                                 ),

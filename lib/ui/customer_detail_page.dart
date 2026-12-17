@@ -68,10 +68,10 @@ class CustomerDetailPage extends StatelessWidget {
     // debtor rose, settled green, creditor blue — tint + pill + hero
     // amount all speak the same semantic colour.
     final balanceColor = settled
-        ? semantic.revenue
+        ? semantic.settled
         : debtor
-        ? semantic.expense
-        : semantic.info;
+        ? semantic.debtor
+        : semantic.creditor;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     // Filled pill foreground, AA on its fill in both themes: the
     // debtor fill is the deep danger red (white text); settled /
@@ -104,12 +104,12 @@ class CustomerDetailPage extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: FontSizes.title,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   Text(
                     _headerStatus(context, repo, current),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: FontSizes.caption,
@@ -144,17 +144,10 @@ class CustomerDetailPage extends StatelessWidget {
             // Soft state tint + border + subtle shadow, status pill,
             // hero amount, plain caption — the state reads from the
             // card colour before any number is read.
-            // Tapping the card corrects the balance (same sheet as
-            // the header overflow item).
-            Semantics(
-              button: true,
-              label: 'Balance adjustment'.tr,
-              child: InkWell(
-                key: const ValueKey('customer_status_card_tap'),
-                borderRadius: BorderRadius.circular(Radii.card),
-                onTap: () =>
-                    showBalanceAdjustmentSheet(context, customer: c),
-                child: Container(
+            // Not tappable: balance correction lives on its pill
+            // button and in the header menu; a whole-card tap
+            // fired by accident while scrolling.
+            Container(
                   key: const ValueKey('customer_status_card'),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -222,7 +215,7 @@ class CustomerDetailPage extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: FontSizes.caption,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: pillInk,
                                 ),
                               ),
@@ -241,7 +234,7 @@ class CustomerDetailPage extends StatelessWidget {
                             key: const ValueKey('customer_hero_amount'),
                             style: TextStyle(
                               fontSize: FontSizes.display,
-                              fontWeight: FontWeight.w900,
+                              fontWeight: FontWeight.w700,
                               color: balanceColor,
                             ),
                           ),
@@ -299,7 +292,7 @@ class CustomerDetailPage extends StatelessWidget {
                               context,
                               customer: c,
                             ),
-                            icon: const Icon(Icons.tune_rounded, size: 16),
+                            icon: const Icon(Icons.balance_rounded, size: 16),
                             label: Text('Balance adjustment'.tr),
                           ),
                           if (debtor)
@@ -354,8 +347,8 @@ class CustomerDetailPage extends StatelessWidget {
                                         : 'Creditor'.tr,
                                   }),
                                   color: e.value >= 0
-                                      ? semantic.expense
-                                      : semantic.info,
+                                      ? semantic.debtor
+                                      : semantic.creditor,
                                   dense: true,
                                 ),
                               )
@@ -364,8 +357,6 @@ class CustomerDetailPage extends StatelessWidget {
                       ],
                     ],
                   ),
-                ),
-              ),
             ),
             const SizedBox(height: Insets.md),
 
@@ -448,7 +439,7 @@ class CustomerDetailPage extends StatelessWidget {
                                 '12-month summary'.tr,
                                 style: TextStyle(
                                   fontSize: FontSizes.caption,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: semantic.muted,
                                 ),
                               ),
@@ -461,7 +452,7 @@ class CustomerDetailPage extends StatelessWidget {
                                 MoneyText(summary.received),
                               ),
                               InfoRow(
-                                'Transactions',
+                                'Transactions count',
                                 Text(Fmt.number(summary.txnCount)),
                               ),
                             ],
@@ -522,7 +513,7 @@ class CustomerDetailPage extends StatelessWidget {
           decoration: BoxDecoration(
             color: Theme.of(ctx).cardColor,
             borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(22),
+              top: Radius.circular(Radii.sheet),
             ),
           ),
           child: Padding(
@@ -537,7 +528,7 @@ class CustomerDetailPage extends StatelessWidget {
                 'Payment promise'.tr,
                 style: const TextStyle(
                   fontSize: FontSizes.title,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: Insets.md),
@@ -757,11 +748,14 @@ class CustomerDetailPage extends StatelessWidget {
       current,
       reminderDays: repo.settings.reminderDays,
     );
-    if (status == SubStatus.expired) {
-      return '${'Expired'.tr} • ${J.d(current.endDate)}';
-    }
-    return '${'Active subscription'.tr} • '
-        '${Fmt.expiryLabel(Ledger.daysLeft(current))}';
+    final relative = Fmt.relativeExpiry(Ledger.daysLeft(current));
+    // Near-expiry reads as its own status, not plain "active":
+    // the header must warn before the chip below it does.
+    return switch (status) {
+      SubStatus.expired => '$relative • ${J.d(current.endDate)}',
+      SubStatus.expiringSoon => '${'Expiring soon'.tr} • $relative',
+      SubStatus.active => '${'Active subscription'.tr} • $relative',
+    };
   }
 
   Widget _countSummary(BuildContext context, int count) => Text(
@@ -898,7 +892,7 @@ class CustomerDetailPage extends StatelessWidget {
         if (c.telegram.isNotEmpty || c.phone.isNotEmpty)
           item('telegram', Icons.send_rounded, 'Message on Telegram'),
         item('edit', Icons.edit_outlined, 'Edit'),
-        item('adjust', Icons.tune_rounded, 'Balance adjustment'),
+        item('adjust', Icons.balance_rounded, 'Balance adjustment'),
         item('manual', Icons.add_rounded, 'Manual transaction'),
         item('copy', Icons.copy_rounded, 'Copy summary'),
         item('statement', Icons.picture_as_pdf_outlined, 'PDF statement'),
@@ -962,7 +956,7 @@ class CustomerDetailPage extends StatelessWidget {
                   softWrap: false,
                   style: const TextStyle(
                     fontSize: FontSizes.body,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -980,9 +974,7 @@ class CustomerDetailPage extends StatelessWidget {
             ],
             Flexible(
               child: TagChip(
-                status == SubStatus.expired
-                    ? Fmt.relativeExpiry(days)
-                    : Fmt.expiryLabel(days),
+                Fmt.relativeExpiry(days),
                 color: statusColor,
                 dense: true,
               ),
@@ -1074,7 +1066,7 @@ class CustomerDetailPage extends StatelessWidget {
         if (isCurrent && status != SubStatus.expired) ...[
           const SizedBox(height: Insets.md),
           Semantics(
-            label: Fmt.expiryLabel(days),
+            label: Fmt.relativeExpiry(days),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(999),
               child: LinearProgressIndicator(

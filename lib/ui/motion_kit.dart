@@ -200,7 +200,7 @@ class _LedgerSheetFrame extends StatelessWidget {
         child: Align(
           alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: visible * 0.92),
+            constraints: BoxConstraints(maxHeight: visible * 0.92, maxWidth: 760),
             child: sheet,
           ),
         ),
@@ -391,7 +391,7 @@ class MoneyCelebration {
     final size = MediaQuery.sizeOf(context);
     final start = from ?? Offset(size.width / 2, size.height - 130);
     final end = Offset(size.width / 2, size.height * 0.40);
-    final ink = Theme.of(context).colorScheme.primary;
+    final ink = SemanticColors.of(context).primary;
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (_) => IgnorePointer(

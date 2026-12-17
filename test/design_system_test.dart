@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/ledger_nav_bar.dart';
+import 'package:poolland/ui/widgets/widgets.dart';
 
 double _contrast(Color fg, Color bg) {
   final a = fg.computeLuminance();
@@ -17,6 +18,55 @@ Color _tint(Color fg, Color bg, double alpha) =>
     Color.alphaBlend(fg.withValues(alpha: alpha), bg);
 
 void main() {
+  group('MoneyText signed colour precedence', () {
+    Future<Color?> pumpColor(WidgetTester tester, Widget child) async {
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.light(), home: Scaffold(body: child)),
+      );
+      return tester.widget<Text>(find.byType(Text)).style?.color;
+    }
+
+    testWidgets('explicit style colour wins over signed default', (
+      tester,
+    ) async {
+      // A debtor's positive balance styled rose must not turn green.
+      final color = await pumpColor(
+        tester,
+        const MoneyText(
+          500000,
+          signed: true,
+          style: TextStyle(color: Colors.pink),
+        ),
+      );
+      expect(color, Colors.pink);
+    });
+
+    testWidgets('signed default applies without a style colour', (
+      tester,
+    ) async {
+      final color = await pumpColor(
+        tester,
+        const MoneyText(500000, signed: true),
+      );
+      expect(color, SemanticColors.light.revenue);
+    });
+
+    testWidgets('explicit positive colour overrides the style', (
+      tester,
+    ) async {
+      final color = await pumpColor(
+        tester,
+        const MoneyText(
+          500000,
+          signed: true,
+          style: TextStyle(color: Colors.pink),
+          positiveColor: Colors.teal,
+        ),
+      );
+      expect(color, Colors.teal);
+    });
+  });
+
   group('semantic color pairs are AA in both themes', () {
     for (final (name, theme, semantic) in [
       ('light', AppTheme.light(), SemanticColors.light),

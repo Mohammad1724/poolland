@@ -75,7 +75,7 @@ class _CustomersPageState extends State<CustomersPage> {
         child: Container(
           decoration: BoxDecoration(
             color: Theme.of(ctx).cardColor,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
           ),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
           child: Column(
@@ -86,7 +86,7 @@ class _CustomersPageState extends State<CustomersPage> {
               ListTile(
                 leading: Icon(
                   Icons.call_received_rounded,
-                  color: SemanticColors.of(context).receivable,
+                  color: SemanticColors.of(context).revenue,
                 ),
                 title: Text('Receive from customer'.tr),
                 onTap: () => Navigator.pop(ctx, 'r'),
@@ -100,7 +100,7 @@ class _CustomersPageState extends State<CustomersPage> {
                 onTap: () => Navigator.pop(ctx, 'p'),
               ),
               ListTile(
-                leading: const Icon(Icons.edit_rounded),
+                leading: const Icon(Icons.edit_outlined),
                 title: Text('Edit'.tr),
                 onTap: () => Navigator.pop(ctx, 'e'),
               ),
@@ -135,7 +135,6 @@ class _CustomersPageState extends State<CustomersPage> {
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final balances = repo.balancesMap();
 
     final query = Fmt.normalizeDigits(_q.trim().toLowerCase());
@@ -233,8 +232,10 @@ class _CustomersPageState extends State<CustomersPage> {
     }
 
     // «امروز» line: only when something actually needs attention today.
-    final duePromises = repo.activeCustomers.where(promiseDue).length;
-    final expiringToday = repo.activeCustomers.where((c) {
+    // Same scope as the search results below, not all customers:
+    // the line must not promise attention the list cannot show.
+    final duePromises = matchingCustomers.where(promiseDue).length;
+    final expiringToday = matchingCustomers.where((c) {
       final days = daysLeftOf(c);
       return days != null && days >= 0 && days <= repo.settings.reminderDays;
     }).length;
@@ -291,7 +292,7 @@ class _CustomersPageState extends State<CustomersPage> {
                         label: 'Debtors'.tr,
                         count: debtorCustomers.length,
                         amount: totalDebt,
-                        color: SemanticColors.of(context).expense,
+                        color: SemanticColors.of(context).debtor,
                         selected: _filter == _Filter.debtors,
                         onTap: () => setState(() {
                           _filter = _filter == _Filter.debtors
@@ -306,7 +307,7 @@ class _CustomersPageState extends State<CustomersPage> {
                         label: 'Creditors'.tr,
                         count: creditorCustomers.length,
                         amount: totalCredit,
-                        color: SemanticColors.of(context).info,
+                        color: SemanticColors.of(context).creditor,
                         selected: _filter == _Filter.creditors,
                         onTap: () => setState(() {
                           _filter = _filter == _Filter.creditors
@@ -368,29 +369,9 @@ class _CustomersPageState extends State<CustomersPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _panelLabel(context, 'Filter'),
-                            Wrap(
-                              spacing: Insets.sm,
-                              runSpacing: Insets.xs,
-                              children: [
-                                _chip(
-                                  'All',
-                                  _Filter.all,
-                                  matchingCustomers.length,
-                                ),
-                                _chip(
-                                  'Debtors',
-                                  _Filter.debtors,
-                                  debtorCustomers.length,
-                                ),
-                                _chip(
-                                  'Creditors',
-                                  _Filter.creditors,
-                                  creditorCustomers.length,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: Insets.xs),
+                            // Status filtering lives on the summary
+                            // pills above; the panel only holds sort,
+                            // like subscriptions.
                             _panelLabel(context, 'Sort by'),
                             Wrap(
                               spacing: Insets.sm,
@@ -437,10 +418,10 @@ class _CustomersPageState extends State<CustomersPage> {
                 )
               : RefreshIndicator(
                   onRefresh: () => repo.refreshAll(),
-                  color: Theme.of(context).colorScheme.primary,
+                  color: SemanticColors.of(context).primary,
                   child: ListView.separated(
                     controller: widget.controller,
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 152),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, Insets.listBottom),
                     // ignore: deprecated_member_use
                     cacheExtent: 600,
                     itemCount: list.length,
@@ -569,7 +550,7 @@ class _CustomersPageState extends State<CustomersPage> {
                                 onLongPress: () => _customerActions(context, c),
                                 child: ConstrainedBox(
                                   constraints: const BoxConstraints(
-                                    minHeight: 44,
+                                    minHeight: Taps.minHeight,
                                   ),
                                   child: Row(
                                   children: [
@@ -614,9 +595,9 @@ class _CustomersPageState extends State<CustomersPage> {
                                                 softWrap: false,
                                                 style: TextStyle(
                                                   fontSize: FontSizes.caption,
-                                                  color: onSurface.withValues(
-                                                    alpha: 0.68,
-                                                  ),
+                                                  color: SemanticColors.of(
+                                                    context,
+                                                  ).muted,
                                                 ),
                                               ),
                                             ),
@@ -659,9 +640,9 @@ class _CustomersPageState extends State<CustomersPage> {
                                                 style: TextStyle(
                                                   fontSize: FontSizes.body,
                                                   fontWeight: FontWeight.w700,
-                                                  color: onSurface.withValues(
-                                                    alpha: 0.45,
-                                                  ),
+                                                  color: SemanticColors.of(
+                                                    context,
+                                                  ).settled,
                                                 ),
                                               )
                                             : CopyMoney(
@@ -722,29 +703,8 @@ class _CustomersPageState extends State<CustomersPage> {
     );
   }
 
-  Widget _chip(String label, _Filter value, int? count) {
-    final selected = _filter == value;
-    return AppChoiceChip(
-      selected: selected,
-      onSelected: (_) => setState(() => _filter = value),
-      label: Text(
-        count == null ? label.tr : '${label.tr} (${Fmt.number(count)})',
-      ),
-      showCheckmark: false,
-    );
-  }
-
-  Widget _panelLabel(BuildContext context, String label) => Padding(
-    padding: const EdgeInsets.only(bottom: Insets.xs),
-    child: Text(
-      label.tr,
-      style: TextStyle(
-        fontSize: FontSizes.caption,
-        fontWeight: FontWeight.w700,
-        color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6),
-      ),
-    ),
-  );
+  Widget _panelLabel(BuildContext context, String label) =>
+      FilterPanelLabel(label);
 
   Widget _sortPill(String label, _CustomerSort value) {
     return AppChoiceChip(
@@ -789,7 +749,7 @@ class _SummaryBalancePill extends StatelessWidget {
     final style = TextStyle(
       fontSize: FontSizes.title,
       height: 1.3,
-      fontWeight: FontWeight.w800,
+      fontWeight: FontWeight.w700,
       color: color,
     );
     // FittedBox: at narrow width / large text the number+unit row

@@ -282,7 +282,12 @@ class Fmt {
 
   static String percent(double ratio, {bool? persian}) {
     final fa = _fa(persian);
-    var body = _localize(_percent.format(ratio * 100), fa);
+    // Proper minus glyph (U+2212), same as money — a hyphen-minus
+    // sat at a different height and bidi-detached from the digits.
+    var body = _localize(
+      _percent.format(ratio * 100),
+      fa,
+    ).replaceAll('-', '−');
     if (fa) {
       // Vazirmatn draws ٫ (U+066B) as a tall slash and ٪ close to the
       // Latin %, so «۳۹٫۸٪» reads as «39/8%» on the phone. A centred

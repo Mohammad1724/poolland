@@ -381,7 +381,7 @@ void main() {
       );
       expect(amount.data, '355');
       expect(amount.style!.fontSize, FontSizes.display);
-      expect(amount.style!.fontWeight, FontWeight.w900);
+      expect(amount.style!.fontWeight, FontWeight.w700);
       expect(
         HSLColor.fromColor(amount.style!.color!).lightness,
         lessThanOrEqualTo(0.37),
@@ -399,7 +399,7 @@ void main() {
             .widget<Text>(find.byKey(const ValueKey('donut_legend_name_1')))
             .style!
             .fontWeight,
-        FontWeight.w900,
+        FontWeight.w700,
       );
       final dimmed = tester.widget<AnimatedOpacity>(
         find.ancestor(

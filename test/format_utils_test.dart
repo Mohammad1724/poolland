@@ -150,6 +150,11 @@ void main() {
       expect(Fmt.percent(0.5), '50%');
       expect(Fmt.percent(0.1234, persian: true), '\u2066۱۲·۳٪\u2069');
     });
+
+    test('negative percent uses the proper minus glyph', () {
+      expect(Fmt.percent(-0.1234), '−12.3%');
+      expect(Fmt.percent(-0.1234), isNot(contains('-')));
+    });
   });
 
   group('parseAmount', () {

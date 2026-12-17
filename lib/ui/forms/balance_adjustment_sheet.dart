@@ -170,7 +170,7 @@ class _BalanceAdjustmentSheetState extends State<_BalanceAdjustmentSheet> {
             Row(
               children: [
                 Icon(
-                  Icons.tune_rounded,
+                  Icons.balance_rounded,
                   size: 20,
                   color: semantic.muted,
                 ),
@@ -272,7 +272,7 @@ class _BalanceAdjustmentSheetState extends State<_BalanceAdjustmentSheet> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.tune_rounded, size: 18),
+                  : const Icon(Icons.balance_rounded, size: 18),
               label: Text((_busy ? 'Saving…' : 'Confirm adjustment').tr),
             ),
           ],

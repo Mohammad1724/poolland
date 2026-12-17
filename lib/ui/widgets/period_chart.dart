@@ -134,7 +134,7 @@ class _PeriodBarChartState extends State<PeriodBarChart>
                         style: TextStyle(
                           fontSize:
                               FontSizes.caption,
-                          color: onSurface.withValues(alpha: 0.65),
+                          color: SemanticColors.of(context).muted,
                         ),
                         textAlign: TextAlign.left,
                       );

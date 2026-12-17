@@ -27,7 +27,7 @@ import 'sms_review_sheet.dart';
 ///   Category -> Subcategory picker window (`AccountCategorySheet`), plus
 ///   an inline search bar and color-coded 1-tap pinned subcategory shortcuts
 ///   (`میان‌بر`).
-/// - Contact («مخاطب») selector button in Business scope that opens
+/// - Contact («مشتری») selector button in Business scope that opens
 ///   `ContactPickerSheet`.
 class TransactionEditPage extends StatefulWidget {
   const TransactionEditPage({
@@ -841,7 +841,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
                         }),
                         style: TextStyle(
                           fontSize: FontSizes.caption,
-                          color: onSurface.withValues(alpha: 0.6),
+                          color: SemanticColors.of(context).muted,
                         ),
                       ),
                     );
@@ -856,7 +856,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
                     Expanded(child: _datePill(context)),
                     const SizedBox(width: 8),
                     SizedBox(
-                      width: 96,
+                      width: 112,
                       child: SelectField<String>(
                         label: 'Currency'.tr,
                         value: _currency,
@@ -1202,7 +1202,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
               _payModeHint,
               style: TextStyle(
                 fontSize: FontSizes.caption,
-                color: onSurface.withValues(alpha: 0.65),
+                color: SemanticColors.of(context).muted,
               ),
             ),
           ),
@@ -1224,7 +1224,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
                 ),
                 const SizedBox(width: 8),
                 SizedBox(
-                  width: 96,
+                  width: 112,
                   child: SelectField<String>(
                     label: 'Currency'.tr,
                     value: _settleCurrency,

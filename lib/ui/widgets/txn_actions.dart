@@ -21,9 +21,9 @@ List<SwipeAction> txnSwipeActions(
 ) {
   return [
     SwipeAction(
-      icon: Icons.edit_rounded,
+      icon: Icons.edit_outlined,
       label: 'Edit',
-      color: Theme.of(context).colorScheme.primary,
+      color: SemanticColors.of(context).primary,
       onTap: () {
         Navigator.push(
           context,

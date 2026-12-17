@@ -58,12 +58,12 @@ class PlansPage extends StatelessWidget {
                             decoration: BoxDecoration(
                               color: Theme.of(context).colorScheme.primary
                                   .withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(Radii.chip),
                             ),
                             child: Icon(
                               Icons.local_offer_outlined,
                               size: 18,
-                              color: Theme.of(context).colorScheme.primary,
+                              color: SemanticColors.of(context).primary,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -99,8 +99,7 @@ class PlansPage extends StatelessWidget {
                                     fontSize: FontSizes.caption,
                                     color: Theme.of(context)
                                         .colorScheme
-                                        .onSurface
-                                        .withValues(alpha: 0.6),
+                                        .SemanticColors.of(context).muted,
                                   ),
                                 ),
                               ],

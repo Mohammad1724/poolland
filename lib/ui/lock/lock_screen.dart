@@ -245,7 +245,7 @@ class _LockScreenState extends State<LockScreen> {
                 Icon(
                   Icons.lock_outline_rounded,
                   size: 44,
-                  color: scheme.primary,
+                  color: SemanticColors.of(context).primary,
                 ),
                 const SizedBox(height: 14),
                 Text(
@@ -261,7 +261,7 @@ class _LockScreenState extends State<LockScreen> {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: FontSizes.caption,
-                    color: scheme.onSurface.withValues(alpha: 0.65),
+                    color: SemanticColors.of(context).muted,
                   ),
                 ),
                 const SizedBox(height: 26),

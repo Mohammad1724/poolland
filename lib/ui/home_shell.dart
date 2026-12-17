@@ -371,7 +371,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         child: Container(
           decoration: BoxDecoration(
             color: Theme.of(ctx).cardColor,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
           ),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
           child: ConstrainedBox(
@@ -402,7 +402,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       style: TextStyle(
                         fontSize: FontSizes.caption,
                         fontWeight: FontWeight.w700,
-                        color: Theme.of(ctx).colorScheme.primary,
+                        color: SemanticColors.of(ctx).primary,
                       ),
                     ),
                   ),
@@ -445,7 +445,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       style: TextStyle(
                         fontSize: FontSizes.caption,
                         fontWeight: FontWeight.w700,
-                        color: Theme.of(ctx).colorScheme.primary,
+                        color: SemanticColors.of(ctx).primary,
                       ),
                     ),
                   ),
@@ -725,7 +725,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           color: Theme.of(ctx).colorScheme.primary.withValues(alpha: 0.12),
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Icon(icon, size: 18, color: Theme.of(ctx).colorScheme.primary),
+        child: Icon(icon, size: 18, color: SemanticColors.of(ctx).primary),
       ),
       title: Text(title.tr),
       trailing: const Icon(Icons.chevron_right_rounded, size: 18),
@@ -1285,10 +1285,12 @@ class _SpeedDialLayerState extends State<_SpeedDialLayer>
                           ),
                           child: Text(
                             item.label.tr,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: FontSizes.caption,
                               fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onInverseSurface,
                             ),
                           ),
                         ),
