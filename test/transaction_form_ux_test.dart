@@ -296,8 +296,11 @@ void main() {
 
     // Selecting a contact inserts the cash/credit section mid-list; the
     // form scrolls it into view, so it is reachable here.
+    // Scroll to the hint itself: it sits below the segmented control
+    // and can fall outside the list's cache extent when only the
+    // 'Credit' segment has been scrolled into view.
     await tester.scrollUntilVisible(
-      find.text('Credit'),
+      find.text('Cash goes into the box.'),
       200,
       scrollable: formScrollable(),
     );

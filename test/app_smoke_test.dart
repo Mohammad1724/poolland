@@ -705,21 +705,27 @@ void main() {
       expect(find.text('Customer (optional)'), findsNothing);
       final personalHeight = tester.getSize(find.byType(SmsReviewSheet)).height;
 
+      // Drag from the sheet header: the sheet centre now lands on the
+      // inline category search field, whose own horizontal-drag
+      // recogniser (text selection) would swallow the scope swipe.
+      final sheetRect = tester.getRect(find.byType(SmsReviewSheet));
+      final dragStart = Offset(sheetRect.center.dx, sheetRect.top + 30);
+
       // A short drag (~1/5 of the sheet) springs back without switching scopes.
-      await tester.drag(find.byType(SmsReviewSheet), const Offset(-80, 0));
+      await tester.dragFrom(dragStart, const Offset(-80, 0));
       await tester.pumpAndSettle();
       expect(find.text('Customer (optional)'), findsNothing);
 
       // Horizontal swipe past the magnetic threshold switches from Personal to
       // Business scope while keeping the sheet height locked.
-      await tester.drag(find.byType(SmsReviewSheet), const Offset(-260, 0));
+      await tester.dragFrom(dragStart, const Offset(-260, 0));
       await tester.pumpAndSettle();
       expect(find.text('Customer (optional)'), findsOneWidget);
       final businessHeight = tester.getSize(find.byType(SmsReviewSheet)).height;
       expect(businessHeight, closeTo(personalHeight, 1.0));
 
       // Swipe back to Personal scope.
-      await tester.drag(find.byType(SmsReviewSheet), const Offset(260, 0));
+      await tester.dragFrom(dragStart, const Offset(260, 0));
       await tester.pumpAndSettle();
       expect(find.text('Customer (optional)'), findsNothing);
 
