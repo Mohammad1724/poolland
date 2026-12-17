@@ -128,16 +128,13 @@ void main() {
 
       await tester.tap(find.byType(FilterToggleButton));
       await tester.pumpAndSettle();
-      // One chip system: 3 filter chips + 4 sort chips (urgency first),
-      // no duplicate active-filter pill.
-      expect(find.byType(AppChoiceChip), findsNWidgets(7));
+      // Summary cards are the filter; panel holds only 4 sort chips.
+      expect(find.byType(AppChoiceChip), findsNWidgets(4));
       expect(find.byType(FilterPill), findsNothing);
 
-      final debtorsChip = find.ancestor(
-        of: find.textContaining('Debtors'),
-        matching: find.byType(AppChoiceChip),
+      await tester.tap(
+        find.byKey(const ValueKey('customer_summary_Debtors')),
       );
-      await tester.tap(debtorsChip.first);
       await tester.pumpAndSettle();
       expect(find.byType(FilterPill), findsNothing);
       expect(tester.takeException(), isNull);

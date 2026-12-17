@@ -258,7 +258,7 @@ void main() {
       final chipHeights = tester
           .widgetList<AppChoiceChip>(find.byType(AppChoiceChip))
           .length;
-      expect(chipHeights, greaterThanOrEqualTo(6));
+      expect(chipHeights, 4);
       final firstChip = tester.getSize(find.byType(AppChoiceChip).first);
       final lastChip = tester.getSize(find.byType(AppChoiceChip).last);
       expect(firstChip.height, closeTo(lastChip.height, 0.01));

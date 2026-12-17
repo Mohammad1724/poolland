@@ -405,7 +405,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Contact (optional)'), findsNothing);
+    expect(find.text('Customer (optional)'), findsNothing);
     // Personal categories are offered instead via the «از حساب» ("From account")
     // selector (Salary is the seeded default).
     expect(find.text('Category'), findsOneWidget);

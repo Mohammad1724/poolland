@@ -186,7 +186,7 @@ class AppLocalization {
     'Category': 'دسته‌بندی',
     'Income category': 'دسته‌بندی درآمد',
     'Expense category': 'دسته‌بندی هزینه',
-    'Contact (optional)': 'مشتری (اختیاری)',
+    'Customer (optional)': 'مشتری (اختیاری)',
     'Customer': 'مشتری',
     'Customer name...': 'نام مشتری…',
     'Select contact': 'انتخاب مشتری',

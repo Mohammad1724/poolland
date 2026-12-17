@@ -1491,7 +1491,7 @@ class ContactSelectorSection extends StatelessWidget {
     required this.onSelectCustomer,
     this.referenceAmount = 0,
     this.isDeposit = true,
-    this.placeholder = 'Contact (optional)',
+    this.placeholder = 'Customer (optional)',
   });
 
   final AppRepository repo;

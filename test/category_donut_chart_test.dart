@@ -306,7 +306,7 @@ void main() {
           tester.getRect(find.byKey(ValueKey('donut_legend_surface_$i'))),
       ];
       for (final row in rowRects) {
-        expect(row.height, closeTo(44, 0.01));
+        expect(row.height, closeTo(48, 0.01));
       }
       final chipRects = [
         for (var i = 0; i < 4; i++)
@@ -1036,7 +1036,7 @@ void main() {
         final nameRect = tester.getRect(
           find.byKey(ValueKey('donut_legend_name_$i')),
         );
-        expect(row.height, closeTo(44, 0.01));
+        expect(row.height, closeTo(48, 0.01));
         expect(nameRect.left, greaterThanOrEqualTo(row.left - 0.5));
         expect(nameRect.right, lessThanOrEqualTo(row.right + 0.5));
       }

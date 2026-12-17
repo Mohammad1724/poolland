@@ -438,7 +438,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('status card opens balance adjustment sheet', (tester) async {
+  testWidgets('adjustment button opens balance adjustment sheet', (tester) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -450,7 +450,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.byKey(const ValueKey('customer_status_card')));
+    await tester.tap(find.byKey(const ValueKey('customer_adjust_pill')));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
 

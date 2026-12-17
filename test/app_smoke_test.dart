@@ -702,26 +702,26 @@ void main() {
 
       // Opens on Personal scope (first tab) with "To account" («به حساب») button for expense.
       expect(find.text('Category'), findsOneWidget);
-      expect(find.text('Contact (optional)'), findsNothing);
+      expect(find.text('Customer (optional)'), findsNothing);
       final personalHeight = tester.getSize(find.byType(SmsReviewSheet)).height;
 
       // A short drag (~1/5 of the sheet) springs back without switching scopes.
       await tester.drag(find.byType(SmsReviewSheet), const Offset(-80, 0));
       await tester.pumpAndSettle();
-      expect(find.text('Contact (optional)'), findsNothing);
+      expect(find.text('Customer (optional)'), findsNothing);
 
       // Horizontal swipe past the magnetic threshold switches from Personal to
       // Business scope while keeping the sheet height locked.
       await tester.drag(find.byType(SmsReviewSheet), const Offset(-260, 0));
       await tester.pumpAndSettle();
-      expect(find.text('Contact (optional)'), findsOneWidget);
+      expect(find.text('Customer (optional)'), findsOneWidget);
       final businessHeight = tester.getSize(find.byType(SmsReviewSheet)).height;
       expect(businessHeight, closeTo(personalHeight, 1.0));
 
       // Swipe back to Personal scope.
       await tester.drag(find.byType(SmsReviewSheet), const Offset(260, 0));
       await tester.pumpAndSettle();
-      expect(find.text('Contact (optional)'), findsNothing);
+      expect(find.text('Customer (optional)'), findsNothing);
 
       // In Personal expense scope, the seeded "Fuel" («بنزین») shortcut chip
       // is shown directly on the main sheet.
