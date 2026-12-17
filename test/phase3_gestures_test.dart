@@ -72,6 +72,15 @@ void main() {
         createdAt: now.add(const Duration(days: 1)),
       ),
     );
+
+    // Known-balance fixtures for the customer-row swipe test. The demo
+    // data's balances depend on the run date (every sample customer can
+    // end up a debtor), so the debtor / non-debtor pair the swipe test
+    // looks up by balance sign must not come from the sample data.
+    // Positive opening balance = debtor, zero = settled, exactly as
+    // Ledger.customerBalance computes it.
+    await repo.addCustomer(name: 'Swipe Debtor', openingBalance: 100000);
+    await repo.addCustomer(name: 'Swipe Settled', openingBalance: 0);
   });
 
   tearDown(() async {
