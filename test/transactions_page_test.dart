@@ -93,10 +93,10 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 100));
-    final panel = tester.widget<ColoredBox>(
+    final panel = tester.widget<Material>(
       find.byKey(const ValueKey('swipe_actions_panel')),
     );
-    expect(panel.color.a, 1);
+    expect(panel.color!.a, 1);
   });
 
   testWidgets('amount preview hides once digits are grouped', (tester) async {

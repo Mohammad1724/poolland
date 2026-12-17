@@ -1601,14 +1601,22 @@ class TxnTile extends StatelessWidget {
       ),
       title: Row(
         children: [
+          // Auto-shrink instead of ellipsize: at narrow width + large
+          // text the ellipsized title's minimum width plus the fixed
+          // «اعتباری» chip overflowed the row by 38px. The chip keeps
+          // its size; the title scales down to whatever room remains.
           Flexible(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: FontSizes.body,
-                fontWeight: FontWeight.w700,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                title,
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(
+                  fontSize: FontSizes.body,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
