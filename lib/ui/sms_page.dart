@@ -614,7 +614,6 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
   );
 
   Widget _summaryCard(BuildContext context, int count) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final subtitle = 'SMS stays on this device. Review each matched message before recording it.'
         .tr;
     return CardBox(

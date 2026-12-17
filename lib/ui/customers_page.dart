@@ -135,6 +135,7 @@ class _CustomersPageState extends State<CustomersPage> {
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
+    final onSurface = Theme.of(context).colorScheme.onSurface;
     final balances = repo.balancesMap();
 
     final query = Fmt.normalizeDigits(_q.trim().toLowerCase());
