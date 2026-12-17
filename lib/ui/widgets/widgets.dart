@@ -633,17 +633,25 @@ class SearchField extends StatelessWidget {
     required this.controller,
     required this.hint,
     required this.onChanged,
+    this.semanticLabel,
   });
 
   final TextEditingController controller;
   final String hint;
+
+  /// Full description for screen readers when the visible hint is
+  /// kept short («جست‌وجو…») so it never truncates.
+  final String? semanticLabel;
   final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: controller,
-      builder: (context, value, _) => TextField(
+      builder: (context, value, _) => Semantics(
+        label: semanticLabel?.tr,
+        textField: true,
+        child: TextField(
         controller: controller,
         textInputAction: TextInputAction.search,
         autocorrect: false,
@@ -664,6 +672,7 @@ class SearchField extends StatelessWidget {
         ),
         onChanged: onChanged,
         onTapOutside: (_) => FocusScope.of(context).unfocus(),
+        ),
       ),
     );
   }
@@ -729,7 +738,7 @@ class AmountField extends StatelessWidget {
       decoration: InputDecoration(
         labelText: label.tr,
         hintText: '0',
-        suffixText: Money.symbol(currency ?? Money.baseCurrency),
+        suffixText: ' ${Money.symbol(currency ?? Money.baseCurrency)} ',
       ),
       onChanged: (_) => onChanged?.call(),
       validator: (v) {
@@ -759,7 +768,16 @@ class AmountField extends StatelessWidget {
       valueListenable: controller,
       builder: (context, value, _) {
         final parsed = parseAmount(value.text);
-        final preview = value.text.trim().isNotEmpty && parsed > 0
+        // The «= ۹۰٬۰۰۰ تومان» line only repeats the field once the
+        // digits are grouped; show it while typing ungrouped digits,
+        // when it actually confirms the value.
+        final grouped = groupedNumber(parsed, decimals: decimals);
+        final preview =
+            value.text.trim().isNotEmpty &&
+                parsed > 0 &&
+                Fmt.normalizeDigits(value.text.trim())
+                        .replaceAll('\u066C', ',') !=
+                    Fmt.normalizeDigits(grouped).replaceAll('\u066C', ',')
             ? Money.text(parsed, currency: currency ?? Money.baseCurrency)
             : null;
         return Column(
@@ -1433,6 +1451,8 @@ class TxnTile extends StatelessWidget {
     this.symbol = 'Toman',
     this.onTap,
     this.showCustomer = true,
+    this.showDate = true,
+    this.compactSubtitle = false,
   });
 
   final Txn txn;
@@ -1441,6 +1461,13 @@ class TxnTile extends StatelessWidget {
   final String symbol;
   final VoidCallback? onTap;
   final bool showCustomer;
+
+  /// False on the transactions page, where the day group header
+  /// already carries the date — repeating it in every row is noise.
+  final bool showDate;
+
+  /// One auto-shrinking subtitle line instead of wrapping.
+  final bool compactSubtitle;
 
   Color _colorOf(BuildContext context) =>
       txn.kind.colorIn(SemanticColors.of(context));
@@ -1463,10 +1490,18 @@ class TxnTile extends StatelessWidget {
         return '${adjustmentPrefix.tr}: '
             '${raw.substring(adjustmentPrefix.length + 2)}';
       }
-      for (final prefix in ['Sale: ', 'Renewal: ', 'Payment for ']) {
+      // Generated prefixes repeat the row title («تمدید اشتراک» +
+      // «تمدید: ۲ ماهه…»); keep only the plan part.
+      for (final prefix in [
+        'Sale: ',
+        'Renewal: ',
+        'Payment for ',
+        'فروش: ',
+        'تمدید: ',
+        'پرداخت برای ',
+      ]) {
         if (raw.startsWith(prefix)) {
-          final key = '${prefix.trim()} {plan}';
-          return key.trArgs({'plan': raw.substring(prefix.length).tr});
+          return raw.substring(prefix.length).tr;
         }
       }
       return raw.tr;
@@ -1512,7 +1547,7 @@ class TxnTile extends StatelessWidget {
     // Date/customer first, note last: the note is the part that may
     // ellipsize, never the date or who it was for.
     final sub = <String>[
-      J.d(txn.date),
+      if (showDate) J.d(txn.date),
       if (hasTime) Fmt.clock(txn.date),
       if (showCust) customerName!,
       // Direction in words, so the signed amount is never the only
@@ -1520,7 +1555,9 @@ class TxnTile extends StatelessWidget {
       if (isAdjustment)
         (txn.credit ? 'Debt increased' : 'Debt decreased').tr,
       if (hasNote && noteText != title) noteText,
-      if (txn.kind.isProfitKind) (txn.credit ? 'Credit'.tr : 'Cash'.tr),
+      // Credit sales carry the «اعتباری» chip by the title instead.
+      if (txn.kind.isProfitKind && !(txn.kind == TxnKind.income && txn.credit))
+        (txn.credit ? 'Credit'.tr : 'Cash'.tr),
       if (txn.kind == TxnKind.refund)
         (txn.credit ? 'Debt cancellation' : 'Cash refund').tr,
     ].join(' • ');
@@ -1538,35 +1575,78 @@ class TxnTile extends StatelessWidget {
           TxnKind.adjustment => txn.credit ? 1 : -1,
         };
 
+    // A credit sale is not cash in the box: muted colour, outline
+    // icon and an «اعتباری» chip, so it never reads like a payment.
+    final isCreditSale = txn.kind == TxnKind.income && txn.credit;
+    final rowColor = isCreditSale
+        ? SemanticColors.of(context).muted
+        : _colorOf(context);
     return ListTile(
       onTap: onTap,
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
       leading: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: _colorOf(context).withValues(alpha: 0.12),
+          color: rowColor.withValues(alpha: isCreditSale ? 0.08 : 0.12),
           borderRadius: BorderRadius.circular(11),
+          border: isCreditSale
+              ? Border.all(color: rowColor.withValues(alpha: 0.45))
+              : null,
         ),
-        child: Icon(txn.kind.icon, size: 17, color: _colorOf(context)),
+        child: Icon(
+          isCreditSale ? Icons.receipt_long_outlined : txn.kind.icon,
+          size: 17,
+          color: rowColor,
+        ),
       ),
-      title: Text(
-        title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          fontSize: FontSizes.body,
-          fontWeight: FontWeight.w700,
-        ),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: FontSizes.body,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (isCreditSale) ...[
+            const SizedBox(width: Insets.sm),
+            TagChip(
+              'Credit',
+              key: const ValueKey('txn_credit_chip'),
+              color: rowColor,
+              dense: true,
+            ),
+          ],
+        ],
       ),
       // Full subtitle, wrapping instead of ellipsizing: the date and
-      // note were cut («تا ۱۴۰...») on the customer page.
-      subtitle: Text(
-        sub,
-        style: TextStyle(
-          fontSize: FontSizes.caption,
-          color: onSurfaceVariant,
-        ),
-      ),
+      // note were cut («تا ۱۴۰...») on the customer page. The
+      // transactions page asks for one auto-shrinking line instead.
+      subtitle: compactSubtitle
+          ? FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                sub,
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  color: onSurfaceVariant,
+                ),
+              ),
+            )
+          : Text(
+              sub,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                color: onSurfaceVariant,
+              ),
+            ),
       trailing: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: compactAmounts ? 104 : 136),
         child: Column(
@@ -1593,7 +1673,7 @@ class TxnTile extends StatelessWidget {
                 style: TextStyle(
                   fontSize: FontSizes.body,
                   fontWeight: FontWeight.w700,
-                  color: _colorOf(context),
+                  color: rowColor,
                 ),
               ),
             ),
@@ -2433,6 +2513,12 @@ class _SwipeActionsState extends State<SwipeActions>
             child: Stack(
             children: [
               Positioned.fill(
+                child: ColoredBox(
+                  key: const ValueKey('swipe_actions_panel'),
+                  color: Theme.of(context).cardColor,
+                ),
+              ),
+              Positioned.fill(
                 // Closed (or closing) panel buttons are invisible: keep
                 // them out of the semantics tree so TalkBack does not land
                 // on actions it cannot see. The custom actions above are
@@ -2470,13 +2556,19 @@ class _SwipeActionsState extends State<SwipeActions>
               ),
               Transform.translate(
                 offset: Offset(dx, 0),
-                child: raw > 0.02
-                    ? GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => _animateTo(0),
-                        child: child,
-                      )
-                    : child,
+                // Opaque row surface: the sliding content must fully
+                // cover the actions panel, never show clipped text
+                // and the amount through each other.
+                child: ColoredBox(
+                  color: Theme.of(context).cardColor,
+                  child: raw > 0.02
+                      ? GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _animateTo(0),
+                          child: child,
+                        )
+                      : child,
+                ),
               ),
             ],
             ),

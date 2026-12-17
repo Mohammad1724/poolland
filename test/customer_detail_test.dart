@@ -269,7 +269,8 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.textContaining('Sale:'), findsNothing);
-    expect(find.textContaining('فروش:'), findsOneWidget);
+    expect(find.textContaining('فروش:'), findsNothing); // prefix repeats title
+    expect(find.byKey(const ValueKey('txn_credit_chip')), findsOneWidget);
     expect(find.textContaining('نامحدود تک کاربره'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

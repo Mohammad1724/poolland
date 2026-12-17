@@ -1138,7 +1138,8 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isExpense = widget.categoryKind == TxnKind.expense;
-    final buttonLabel = (isExpense ? 'To account' : 'From account').tr;
+    // «به حساب»/«از حساب» confused; the chip simply says what it picks.
+    final buttonLabel = 'Category'.tr;
     final accent = isExpense
         ? SemanticColors.of(context).expense
         : SemanticColors.of(context).revenue;
@@ -1149,7 +1150,9 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
         : widget.repo.categoryById(selectedCat!.parentId);
     final selectedText = selectedCat == null
         ? 'Select category'.tr
-        : (parentCat == null
+        : (parentCat == null ||
+                  parentCat.name.trim() == selectedCat.name.trim() ||
+                  parentCat.name.tr == selectedCat.name.tr
               ? selectedCat.name.tr
               : '${parentCat.name.tr} › ${selectedCat.name.tr}');
 
@@ -1191,9 +1194,7 @@ class _AccountSelectorSectionState extends State<AccountSelectorSection> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        isExpense
-                            ? Icons.account_balance_wallet_outlined
-                            : Icons.savings_outlined,
+                        Icons.label_outline_rounded,
                         size: 15,
                         color: accent,
                       ),

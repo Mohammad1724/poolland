@@ -683,7 +683,11 @@ class _TransactionEditPageState extends State<TransactionEditPage>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_pageTitle.tr),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(_pageTitle.tr, maxLines: 1, softWrap: false),
+        ),
         actions: [
           if (_scope == TxnScope.personal)
             Padding(
@@ -933,44 +937,50 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         ? (smsEntry.message.address as String)
         : 'Linked bank SMS'.tr;
     final String body = smsEntry.message.body as String;
-    return CardBox(
+    final double smsAmount = (smsEntry.amount as num?)?.toDouble() ?? 0;
+    // Closed by default: bank + amount in the header, full text only
+    // on tap — the raw SMS no longer fills half the edit page.
+    return CollapsibleCard(
+      key: const ValueKey('linked_sms_card'),
+      icon: Icons.sms_outlined,
+      title: '${'Linked bank SMS'.tr} · $bankName',
+      summary: smsAmount > 0
+          ? Text(
+              Money.text(
+                smsAmount,
+                currency: smsEntry.currency as String?,
+                compact: true,
+              ),
+              maxLines: 1,
+              softWrap: false,
+              textDirection: TextDirection.ltr,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                fontWeight: FontWeight.w700,
+                color: onSurface.withValues(alpha: 0.7),
+              ),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.sms_outlined,
-                size: 17,
-                color: SemanticColors.of(context).receivable,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '${'Linked bank SMS'.tr} · $bankName',
-                  style: const TextStyle(
-                    fontSize: FontSizes.caption,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Copy'.tr,
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                onPressed: () {
-                  Clipboard.setData(ClipboardData(text: body));
-                  showSnack(context, 'Copied');
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
           Text(
             body,
             style: TextStyle(
               fontSize: FontSizes.caption,
               height: 1.55,
               color: onSurface.withValues(alpha: 0.72),
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: body));
+                showSnack(context, 'Copied');
+              },
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              label: Text('Copy'.tr),
             ),
           ),
         ],

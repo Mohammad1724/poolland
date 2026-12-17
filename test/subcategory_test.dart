@@ -202,7 +202,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('To account'));
+      await tester.tap(find.text('Category'));
       await tester.pumpAndSettle();
 
       // The subcategory is in the list under its expanded parent.

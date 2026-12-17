@@ -469,7 +469,7 @@ void main() {
       wrap(const TransactionEditPage(initialKind: TxnKind.expense)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('To account'), findsOneWidget);
+    expect(find.text('Category'), findsOneWidget);
     expect(find.byType(FormActionBar), findsOneWidget);
     expect(tester.takeException(), isNull);
 
@@ -531,7 +531,7 @@ void main() {
       repo.defaultCategoryId(TxnKind.expense, scope: TxnScope.business),
     );
     expect(expected, isNotNull);
-    expect(find.text('To account'), findsOneWidget);
+    expect(find.text('Category'), findsOneWidget);
     // The category row now carries the re-derived default for the new kind.
     expect(find.text(expected!.name), findsOneWidget);
     expect(expected.kind, TxnKind.expense);
@@ -701,7 +701,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Opens on Personal scope (first tab) with "To account" («به حساب») button for expense.
-      expect(find.text('To account'), findsOneWidget);
+      expect(find.text('Category'), findsOneWidget);
       expect(find.text('Contact (optional)'), findsNothing);
       final personalHeight = tester.getSize(find.byType(SmsReviewSheet)).height;
 
@@ -747,7 +747,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Tapping "To account" opens the hierarchical category -> subcategory sheet.
-      await tester.tap(find.text('To account'));
+      await tester.tap(find.text('Category'));
       await tester.pumpAndSettle();
       expect(
         find.text(
@@ -769,8 +769,8 @@ void main() {
       // Expense ("To account") to Income ("From account").
       await tester.tap(find.text('Income'));
       await tester.pumpAndSettle();
-      expect(find.text('From account'), findsOneWidget);
-      expect(find.text('To account'), findsNothing);
+      // The chip says «Category» for both directions now.
+      expect(find.text('Category'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

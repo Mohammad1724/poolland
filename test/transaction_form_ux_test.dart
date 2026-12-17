@@ -339,10 +339,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // The «به حساب» ("To account") button shows the current selection.
-    expect(find.text('To account'), findsOneWidget);
+    expect(find.text('Category'), findsOneWidget);
 
     // Open the hierarchical category -> subcategory picker.
-    await tester.tap(find.text('To account'));
+    await tester.tap(find.text('Category'));
     await tester.pumpAndSettle();
 
     expect(find.text('Category name...'), findsOneWidget);
@@ -408,7 +408,7 @@ void main() {
     expect(find.text('Contact (optional)'), findsNothing);
     // Personal categories are offered instead via the «از حساب» ("From account")
     // selector (Salary is the seeded default).
-    expect(find.text('From account'), findsOneWidget);
+    expect(find.text('Category'), findsOneWidget);
     expect(find.text('Salary'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

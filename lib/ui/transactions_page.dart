@@ -272,24 +272,38 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        'Income received {income} • Expenses paid {expense}'
-                            .trArgs({
-                              'income': Money.text(
-                                summary.income,
-                                compact: true,
+                      // Two clean stat lines, each auto-shrinking —
+                      // the old joined sentence wrapped awkwardly and
+                      // read reversed around the compact amounts.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          children: [
+                            Text(
+                              key: const ValueKey('txn_month_income'),
+                              '${'Income'.tr}  '
+                              '${Money.text(summary.income, compact: true)}',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w700,
+                                color: SemanticColors.of(context).revenue,
                               ),
-                              'expense': Money.text(
-                                summary.expensePaid,
-                                compact: true,
+                            ),
+                            Text(
+                              key: const ValueKey('txn_month_expense'),
+                              '${'Expense'.tr}  '
+                              '${Money.text(summary.expensePaid, compact: true)}',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w700,
+                                color: SemanticColors.of(context).expense,
                               ),
-                            }),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: FontSizes.caption,
-                          color: onSurface.withValues(alpha: 0.6),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -324,7 +338,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   Expanded(
                     child: SearchField(
                       controller: _searchController,
-                      hint: 'Search descriptions, customers, and categories...',
+                      hint: 'Search...',
+                      semanticLabel:
+                          'Search descriptions, customers, and categories...',
                       onChanged: _onSearchChanged,
                     ),
                   ),
@@ -354,9 +370,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
               ],
               if (_activeFilterCount > 0) ...[
                 const SizedBox(height: Insets.sm),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
                     children: [
                       if (repo.scopeFilter != null) ...[
                         FilterPill(
@@ -374,7 +392,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         ),
                         const SizedBox(width: Insets.sm),
                       ],
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -481,7 +500,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     color: Theme.of(context).colorScheme.primary,
                     child: ListView.builder(
                       controller: widget.controller,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 152),
                       // Build a bit beyond the viewport so fast flings over long
                       // histories never show blank space.
                       // ignore: deprecated_member_use
@@ -598,6 +617,8 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                             repo,
                                           ),
                                           child: TxnTile(
+                                            showDate: false,
+                                            compactSubtitle: true,
                                             txn: entry.value[i],
                                             categoryName: repo.categoryName(
                                               entry.value[i].categoryId,
