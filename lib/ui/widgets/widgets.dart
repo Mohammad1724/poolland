@@ -1599,37 +1599,37 @@ class TxnTile extends StatelessWidget {
           color: rowColor,
         ),
       ),
-      title: Row(
-        children: [
-          // Auto-shrink instead of ellipsize: at narrow width + large
-          // text the ellipsized title's minimum width plus the fixed
-          // «اعتباری» chip overflowed the row by 38px. The chip keeps
-          // its size; the title scales down to whatever room remains.
-          Flexible(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(
-                title,
-                maxLines: 1,
-                softWrap: false,
-                style: const TextStyle(
-                  fontSize: FontSizes.body,
-                  fontWeight: FontWeight.w700,
-                ),
+      // The whole title+chip unit scales down together: shrinking only
+      // the title still overflowed at narrow width + large text,
+      // because the fixed «اعتباری» chip plus its spacing alone are
+      // wider than the 93px the title slot can shrink to. One
+      // FittedBox around both guarantees no overflow at any width.
+      title: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                fontSize: FontSizes.body,
+                fontWeight: FontWeight.w700,
               ),
             ),
-          ),
-          if (isCreditSale) ...[
-            const SizedBox(width: Insets.sm),
-            TagChip(
-              'Credit',
-              key: const ValueKey('txn_credit_chip'),
-              color: rowColor,
-              dense: true,
-            ),
+            if (isCreditSale) ...[
+              const SizedBox(width: Insets.sm),
+              TagChip(
+                'Credit',
+                key: const ValueKey('txn_credit_chip'),
+                color: rowColor,
+                dense: true,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       // Full subtitle, wrapping instead of ellipsizing: the date and
       // note were cut («تا ۱۴۰...») on the customer page. The

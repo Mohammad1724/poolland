@@ -58,6 +58,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('credit sale row never overflows at narrow width, large text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      wrap(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: SizedBox(
+            width: 260,
+            child: TxnTile(
+              txn: txn(
+                TxnKind.income,
+                credit: true,
+                note: 'تمدید: ۲ ماهه ۵۰ گیگ',
+              ),
+              categoryName: 'تمدید اشتراک',
+              customerName: 'محمد رمضانی',
+              showDate: false,
+              compactSubtitle: true,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('txn_credit_chip')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('cash payment row has no credit chip', (tester) async {
     await tester.pumpWidget(
       wrap(
