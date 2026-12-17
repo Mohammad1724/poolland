@@ -2513,7 +2513,7 @@ class _SwipeActionsState extends State<SwipeActions>
             child: Stack(
             children: [
               Positioned.fill(
-                child: ColoredBox(
+                child: Material(
                   key: const ValueKey('swipe_actions_panel'),
                   color: Theme.of(context).cardColor,
                 ),
@@ -2529,26 +2529,32 @@ class _SwipeActionsState extends State<SwipeActions>
                     alignment: AlignmentDirectional.centerEnd,
                     child: SizedBox(
                       width: widget.panelWidth,
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < widget.actions.length; i++)
-                            Expanded(
-                              child: _SwipeButton(
-                                action: widget.actions[i],
-                                appear: ((t * widget.actions.length) - i).clamp(
-                                  0.0,
-                                  1.0,
+                      // Transparent Material above the panel surface so
+                      // the buttons' ink splashes paint visibly instead
+                      // of on an ancestor hidden behind the panel.
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < widget.actions.length; i++)
+                              Expanded(
+                                child: _SwipeButton(
+                                  action: widget.actions[i],
+                                  appear: ((t * widget.actions.length) - i).clamp(
+                                    0.0,
+                                    1.0,
+                                  ),
+                                  // Gated on the target rather than on the
+                                  // animated value: waiting for the 200 ms settle
+                                  // to reach 0.99 left the buttons dead for ~160 ms
+                                  // after the row had visibly opened, so a quick
+                                  // swipe-then-tap did nothing at all.
+                                  enabled: _open >= 0.99,
+                                  onUsed: () => _animateTo(0),
                                 ),
-                                // Gated on the target rather than on the
-                                // animated value: waiting for the 200 ms settle
-                                // to reach 0.99 left the buttons dead for ~160 ms
-                                // after the row had visibly opened, so a quick
-                                // swipe-then-tap did nothing at all.
-                                enabled: _open >= 0.99,
-                                onUsed: () => _animateTo(0),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -2558,8 +2564,11 @@ class _SwipeActionsState extends State<SwipeActions>
                 offset: Offset(dx, 0),
                 // Opaque row surface: the sliding content must fully
                 // cover the actions panel, never show clipped text
-                // and the amount through each other.
-                child: ColoredBox(
+                // and the amount through each other. Material, not
+                // ColoredBox: the row is a ListTile (TxnTile), which
+                // asserts against a colored box between it and its
+                // Material ancestor — its ink would be invisible.
+                child: Material(
                   color: Theme.of(context).cardColor,
                   child: raw > 0.02
                       ? GestureDetector(
