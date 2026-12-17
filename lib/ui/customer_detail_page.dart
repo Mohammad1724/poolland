@@ -39,7 +39,6 @@ class CustomerDetailPage extends StatelessWidget {
     final subs = repo.subsOfCustomer(c.id);
     final txns = repo.txnsOfCustomer(c.id);
     final semantic = SemanticColors.of(context);
-    final onSurface = Theme.of(context).colorScheme.onSurface;
 
     final supersededIds = Ledger.supersededIds(subs);
     final current = subs
@@ -60,11 +59,28 @@ class CustomerDetailPage extends StatelessWidget {
     );
 
     final settled = balance.abs() < 1;
+    final debtor = !settled && balance > 0;
+    // Status colour carries the state (approved debtor mockup):
+    // debtor rose, settled green, creditor blue — tint + pill + hero
+    // amount all speak the same semantic colour.
     final balanceColor = settled
-        ? onSurface
-        : balance > 0
+        ? semantic.revenue
+        : debtor
         ? semantic.expense
         : semantic.info;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Filled pill foreground, AA on its fill in both themes: the
+    // debtor fill is the deep danger red (white text); settled /
+    // creditor fills are the accent itself, deep in light (white
+    // text) and light in dark (dark text).
+    final pillFill = debtor ? semantic.dangerFill : balanceColor;
+    final pillInk = debtor
+        ? semantic.onDangerFill
+        : isDark
+        ? semantic.background
+        : semantic.onDangerFill;
+    Color tint(double alpha) =>
+        Color.alphaBlend(balanceColor.withValues(alpha: alpha), semantic.card);
 
     return Scaffold(
       appBar: AppBar(
@@ -108,69 +124,121 @@ class CustomerDetailPage extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
           children: [
             // ---------- Account status ----------
-            CardBox(
+            // Soft state tint + border + subtle shadow, status pill,
+            // hero amount, plain caption — the state reads from the
+            // card colour before any number is read.
+            Container(
+              key: const ValueKey('customer_status_card'),
               padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
+                  colors: [
+                    tint(isDark ? 0.16 : 0.10),
+                    tint(isDark ? 0.08 : 0.04),
+                  ],
+                ),
+                border: Border.all(
+                  color: balanceColor.withValues(alpha: 0.45),
+                  width: 1.2,
+                ),
+                borderRadius: BorderRadius.circular(Radii.card),
+                boxShadow: [
+                  BoxShadow(
+                    color: balanceColor.withValues(alpha: 0.14),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Account status'.tr,
-                              style: TextStyle(
-                                fontSize: FontSizes.caption,
-                                color: semantic.muted,
-                              ),
-                            ),
-                            const SizedBox(height: Insets.xs),
-                            Text(
-                              settled
-                                  ? 'Settled'.tr
-                                  : balance > 0
-                                  ? 'Debtor'.tr
-                                  : 'Creditor'.tr,
-                              style: TextStyle(
-                                fontSize: FontSizes.title,
-                                fontWeight: FontWeight.w800,
-                                color: balanceColor,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Account status'.tr,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            fontWeight: FontWeight.w700,
+                            color: semantic.muted,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: Insets.md),
-                      // Tight slot + end alignment: the amount sits at
-                      // the card's far edge, like the summary rows'
-                      // values, instead of floating mid-card.
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerEnd,
-                            child: CopyMoney(
-                              value: balance,
-                              child: MoneyText(
-                                balance.abs(),
-                                style: TextStyle(
-                                  fontSize: FontSizes.headline,
-                                  fontWeight: FontWeight.w800,
-                                  color: balanceColor,
-                                ),
-                              ),
+                      const SizedBox(width: Insets.sm),
+                      Semantics(
+                        label: settled
+                            ? 'Settled'.tr
+                            : debtor
+                            ? 'Debtor'.tr
+                            : 'Creditor'.tr,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pillFill,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            settled
+                                ? 'Settled'.tr
+                                : debtor
+                                ? 'Debtor'.tr
+                                : 'Creditor'.tr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: FontSizes.caption,
+                              fontWeight: FontWeight.w800,
+                              color: pillInk,
                             ),
                           ),
                         ),
                       ),
                     ],
                   ),
-                  if (currencyTotals.isNotEmpty) ...[
+                  const SizedBox(height: Insets.sm),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: CopyMoney(
+                      value: balance,
+                      child: MoneyText(
+                        balance.abs(),
+                        style: TextStyle(
+                          fontSize: FontSizes.display,
+                          fontWeight: FontWeight.w900,
+                          color: balanceColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: Insets.xs),
+                  Text(
+                    settled
+                        ? 'No outstanding balance'.tr
+                        : debtor
+                        ? 'Customer debt balance'.tr
+                        : 'Amount owed to you'.tr,
+                    style: TextStyle(
+                      fontSize: FontSizes.caption,
+                      color: semantic.muted,
+                    ),
+                  ),
+                  // Breakdown only when it says something new: with a
+                  // single currency it just repeats the hero amount.
+                  if (currencyTotals.length > 1) ...[
                     const SizedBox(height: Insets.md),
-                    Divider(color: Theme.of(context).dividerColor),
+                    Divider(
+                      color: balanceColor.withValues(alpha: 0.25),
+                      height: 1,
+                    ),
                     const SizedBox(height: Insets.sm),
                     Text(
                       'By currency'.tr,
@@ -206,67 +274,11 @@ class CustomerDetailPage extends StatelessWidget {
             ),
             const SizedBox(height: Insets.md),
 
-            // ---------- Three main actions ----------
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(Taps.minHeight),
-                    ),
-                    onPressed: () => showPaymentSheet(context, customer: c),
-                    icon: const Icon(Icons.call_received_rounded, size: 18),
-                    label: Text(
-                      'Receive'.tr,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Insets.sm),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(Taps.minHeight),
-                    ),
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => SellSubscriptionPage(contact: c),
-                      ),
-                    ),
-                    icon: const Icon(Icons.local_offer_outlined, size: 18),
-                    label: Text(
-                      'Sale'.tr,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: Insets.sm),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(Taps.minHeight),
-                    ),
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => current == null
-                            ? SellSubscriptionPage(contact: c)
-                            : SellSubscriptionPage(renewFrom: current),
-                      ),
-                    ),
-                    icon: const Icon(Icons.autorenew_rounded, size: 18),
-                    label: Text(
-                      'Renew'.tr,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            // ---------- Main actions ----------
+            // Renew only exists when there is a subscription to renew.
+            // Without one: debtor gets a wider «دریافت بدهی» primary
+            // + sell; settled/creditor gets sell primary + receive.
+            _actionsRow(context, c, current, debtor: debtor),
 
             if (c.note.isNotEmpty) ...[
               const SizedBox(height: Insets.md),
@@ -292,18 +304,10 @@ class CustomerDetailPage extends StatelessWidget {
             ],
 
             // ---------- Current subscription ----------
-            const SectionTitle('Current subscription'),
-            if (current == null)
-              CardBox(
-                child: Text(
-                  'No subscriptions recorded yet.'.tr,
-                  style: TextStyle(
-                    fontSize: FontSizes.caption,
-                    color: semantic.muted,
-                  ),
-                ),
-              )
-            else
+            // Hidden entirely without one: the header already says
+            // «بدون اشتراک»; an empty card only lengthens the page.
+            if (current != null) ...[
+              const SectionTitle('Current subscription'),
               _subscriptionCard(
                 context,
                 repo,
@@ -311,8 +315,8 @@ class CustomerDetailPage extends StatelessWidget {
                 isCurrent: true,
                 isSuperseded: false,
               ),
-
-            const SizedBox(height: Insets.md),
+              const SizedBox(height: Insets.md),
+            ],
 
             // ---------- Collapsed history ----------
             // Empty history sections are hidden entirely (a «۰ مورد»
@@ -428,6 +432,119 @@ class CustomerDetailPage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+
+  Widget _actionsRow(
+    BuildContext context,
+    Customer c,
+    Subscription? current, {
+    required bool debtor,
+  }) {
+    Widget receive({required bool primary, required bool debt}) {
+      final label = Text(
+        (debt ? 'Receive debt' : 'Receive').tr,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+      final style = FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(Taps.minHeight),
+      );
+      return primary
+          ? FilledButton.icon(
+              key: const ValueKey('customer_receive_action'),
+              style: style,
+              onPressed: () => showPaymentSheet(context, customer: c),
+              icon: const Icon(Icons.call_received_rounded, size: 18),
+              label: label,
+            )
+          : FilledButton.tonalIcon(
+              key: const ValueKey('customer_receive_action'),
+              style: style,
+              onPressed: () => showPaymentSheet(context, customer: c),
+              icon: const Icon(Icons.call_received_rounded, size: 18),
+              label: label,
+            );
+    }
+
+    Widget sell({required bool primary, required bool longLabel}) {
+      final label = Text(
+        (longLabel ? 'Sell subscription' : 'Sale').tr,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+      final style = FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(Taps.minHeight),
+      );
+      void open() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => SellSubscriptionPage(contact: c)),
+      );
+      return primary
+          ? FilledButton.icon(
+              key: const ValueKey('customer_sell_action'),
+              style: style,
+              onPressed: open,
+              icon: const Icon(Icons.local_offer_outlined, size: 18),
+              label: label,
+            )
+          : FilledButton.tonalIcon(
+              key: const ValueKey('customer_sell_action'),
+              style: style,
+              onPressed: open,
+              icon: const Icon(Icons.local_offer_outlined, size: 18),
+              label: label,
+            );
+    }
+
+    if (current != null) {
+      return Row(
+        children: [
+          Expanded(child: receive(primary: true, debt: false)),
+          const SizedBox(width: Insets.sm),
+          Expanded(child: sell(primary: false, longLabel: false)),
+          const SizedBox(width: Insets.sm),
+          Expanded(
+            child: OutlinedButton.icon(
+              key: const ValueKey('customer_renew_action'),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(Taps.minHeight),
+              ),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SellSubscriptionPage(renewFrom: current),
+                ),
+              ),
+              icon: const Icon(Icons.autorenew_rounded, size: 18),
+              label: Text(
+                'Renew'.tr,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    // No subscription: the meaningful action leads, wider (13:10).
+    return Row(
+      children: [
+        Expanded(
+          flex: 13,
+          child: debtor
+              ? receive(primary: true, debt: true)
+              : sell(primary: true, longLabel: true),
+        ),
+        const SizedBox(width: Insets.sm),
+        Expanded(
+          flex: 10,
+          child: debtor
+              ? sell(primary: false, longLabel: true)
+              : receive(primary: false, debt: false),
+        ),
+      ],
     );
   }
 

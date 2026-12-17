@@ -25,6 +25,25 @@ void main() {
     repo = AppRepository(store: store);
     await repo.loadDemoData();
     await repo.updateSettings(repo.settings.copyWith(persianDigits: false));
+    // Multi-currency debtor for the breakdown test (real async here in
+    // setUp; widget tests themselves never write Hive).
+    final multi = await repo.addCustomer(
+      name: 'Multi Currency',
+      openingBalance: 100000,
+    );
+    await repo.addTxn(
+      Txn(
+        id: 'multi-usd-1',
+        kind: TxnKind.income,
+        amount: 10,
+        currency: 'USD',
+        rateToBase: 50000,
+        date: DateTime(2026, 12, 1),
+        customerId: multi.id,
+        credit: true,
+        createdAt: DateTime(2026, 12, 1),
+      ),
+    );
   });
 
   tearDown(() async {
@@ -32,7 +51,7 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  Widget wrap(Widget child, {bool fa = false, double textScale = 1}) {
+  Widget wrap(Widget child, {bool fa = false, double textScale = 1, bool light = false}) {
     AppLocalization.languageCode = fa ? 'fa' : 'en';
     return ChangeNotifierProvider<AppRepository>.value(
       value: repo,
@@ -44,7 +63,7 @@ void main() {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        theme: AppTheme.dark(),
+        theme: light ? AppTheme.light() : AppTheme.dark(),
         builder: (context, c) => Directionality(
           textDirection: fa ? TextDirection.rtl : TextDirection.ltr,
           child: MediaQuery(
@@ -272,7 +291,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('balance hugs far edge, plan name one shrinking line', (
+  testWidgets('hero amount start-aligned, plan name one shrinking line', (
     tester,
   ) async {
     final customer = richCustomer();
@@ -283,13 +302,122 @@ void main() {
       wrap(CustomerDetailPage(customer: customer), fa: true),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    // RTL: far edge is the left; page 16 + card 16 padding.
+    // RTL start edge is the right: 360 - page 16 - card 16 padding.
     final amount = tester.getRect(find.byType(MoneyText).first);
-    expect(amount.left, closeTo(32, 2));
+    expect(amount.right, closeTo(328, 2));
     final plan = repo.subsOfCustomer(customer.id).first.planName;
     final planText = tester.widget<Text>(find.text(plan).first);
     expect(planText.maxLines, 1);
     expect(tester.getRect(find.text(plan).first).height, lessThan(30));
+    expect(tester.takeException(), isNull);
+  });
+
+  Customer bare(String id, double opening) => Customer(
+    id: id,
+    name: 'مشتری $id',
+    openingBalance: opening,
+    createdAt: DateTime(2026, 12, 1),
+  );
+
+  testWidgets('debtor no-sub: rose card, debt actions, no empty sections', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      wrap(
+        CustomerDetailPage(customer: bare('debtor-1', 260000)),
+        fa: true,
+        light: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('customer_status_card')), findsOneWidget);
+    expect(find.text('بدهکار'), findsOneWidget);
+    expect(find.text('ماندهٔ بدهی مشتری'), findsOneWidget);
+    // Single currency: no redundant breakdown.
+    expect(find.text('به تفکیک ارز'), findsNothing);
+    // No subscription: no section, no renew; debt receive leads wider.
+    expect(find.text('اشتراک فعلی'), findsNothing);
+    expect(find.byKey(const ValueKey('customer_renew_action')), findsNothing);
+    expect(find.text('دریافت بدهی'), findsOneWidget);
+    expect(find.text('فروش اشتراک'), findsOneWidget);
+    final receive = tester.getSize(
+      find.byKey(const ValueKey('customer_receive_action')),
+    );
+    final sell = tester.getSize(
+      find.byKey(const ValueKey('customer_sell_action')),
+    );
+    expect(receive.width, greaterThan(sell.width));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settled and creditor no-sub: sell leads, captions honest', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      wrap(CustomerDetailPage(customer: bare('settled-1', 0)), fa: true),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('تسویه‌شده'), findsOneWidget);
+    expect(find.text('مانده‌ای ندارد'), findsOneWidget);
+    expect(find.text('اشتراک فعلی'), findsNothing);
+    expect(find.byKey(const ValueKey('customer_renew_action')), findsNothing);
+    final sell = tester.getSize(
+      find.byKey(const ValueKey('customer_sell_action')),
+    );
+    final receive = tester.getSize(
+      find.byKey(const ValueKey('customer_receive_action')),
+    );
+    expect(sell.width, greaterThan(receive.width));
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+      wrap(CustomerDetailPage(customer: bare('creditor-1', -50000)), fa: true),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('بستانکار'), findsOneWidget);
+    expect(find.text('ماندهٔ طلب شما'), findsOneWidget);
+    expect(find.text('به تفکیک ارز'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('multi-currency debtor keeps the breakdown', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final multi = repo.customers.firstWhere(
+      (c) => c.name == 'Multi Currency',
+    );
+    await tester.pumpWidget(
+      wrap(CustomerDetailPage(customer: multi), fa: true),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('بدهکار'), findsWidgets);
+    expect(find.text('به تفکیک ارز'), findsOneWidget);
+    expect(find.byType(TagChip), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('status card survives narrow width and large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      wrap(
+        CustomerDetailPage(customer: bare('debtor-2', 260000)),
+        fa: true,
+        textScale: 1.6,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('دریافت بدهی'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
