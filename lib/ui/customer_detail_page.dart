@@ -247,7 +247,6 @@ class CustomerDetailPage extends StatelessWidget {
                       // The whole card opens the balance-correction sheet;
                       // this row is the visible affordance for that tap.
                       Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             Icons.tune_rounded,
@@ -255,12 +254,16 @@ class CustomerDetailPage extends StatelessWidget {
                             color: semantic.muted,
                           ),
                           const SizedBox(width: Insets.xs),
-                          Text(
-                            'Balance adjustment'.tr,
-                            style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              fontWeight: FontWeight.w700,
-                              color: semantic.muted,
+                          Flexible(
+                            child: Text(
+                              'Balance adjustment'.tr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w700,
+                                color: semantic.muted,
+                              ),
                             ),
                           ),
                         ],

@@ -95,7 +95,9 @@ class _TransactionEditPageState extends State<TransactionEditPage>
 
   bool get isEdit => widget.existing != null;
 
-  String get _pageTitle => isEdit
+  String get _pageTitle => _kind == TxnKind.adjustment
+      ? 'Balance adjustment'
+      : isEdit
       ? 'Edit transaction'
       : widget.duplicateOf != null
       ? 'Duplicate transaction'

@@ -392,9 +392,11 @@ double parseAmount(String input) => tryParseAmount(input) ?? 0;
 String faNumber(num value, {int decimals = 0}) =>
     Fmt.number(value, decimals: decimals, persian: true);
 
-/// Group a number using Latin digits.
+/// Group a number for an amount field, in the UI's digits: Persian UI
+/// shows «۷۲۰٬۰۰۰», never Latin «720,000». [tryParseAmount] reads both
+/// back, so every AmountField initial value and regroup follows this.
 String groupedNumber(num value, {int decimals = 0}) =>
-    Fmt.number(value, decimals: decimals, persian: false);
+    Fmt.number(value, decimals: decimals);
 
 /// Format a phone number, e.g. 0912 123 4567.
 String formatPhone(String value, {bool persian = false}) {
