@@ -166,13 +166,18 @@ void main() {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await addSub('Settled Sara', 0, 40);
-    await addSub('Debtor Dana', 200000, 40);
-    await addSub('Expired Ebi', 100000, -5, promise: J.today);
-    await addSub('Near Neda', 0, 2);
+    // Hive writes must never be awaited in testWidgets (FakeAsync
+    // deadlock); seed through runAsync like app_lock_widget_test.
+    await tester.runAsync(() async {
+      await addSub('Settled Sara', 0, 40);
+      await addSub('Debtor Dana', 200000, 40);
+      await addSub('Expired Ebi', 100000, -5, promise: J.today);
+      await addSub('Near Neda', 0, 2);
+    });
 
     await tester.pumpWidget(wrap(const CustomersPage()));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
 
     double dy(String name) => tester.getTopLeft(find.text(name)).dy;
     expect(dy('Expired Ebi'), lessThan(dy('Debtor Dana')));
@@ -187,13 +192,15 @@ void main() {
     await tester.tap(
       find.byKey(const ValueKey('customer_summary_Debtors')),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Settled Sara'), findsNothing);
     expect(find.text('Debtor Dana'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('customer_summary_Debtors')),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
     expect(find.text('Settled Sara'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -204,16 +211,19 @@ void main() {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final c = await repo.addCustomer(
-      name: 'Menu Mina',
-      phone: '09120000000',
-      telegram: 'mina',
-      openingBalance: 50000,
+    final c = await tester.runAsync(
+      () => repo.addCustomer(
+        name: 'Menu Mina',
+        phone: '09120000000',
+        telegram: 'mina',
+        openingBalance: 50000,
+      ),
     );
-    await tester.pumpWidget(wrap(CustomerDetailPage(customer: c)));
+    await tester.pumpWidget(wrap(CustomerDetailPage(customer: c!)));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.byKey(const ValueKey('customer_header_menu')));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
 
     double dy(String label) => tester.getTopLeft(find.text(label)).dy;
     expect(dy('Call'), lessThan(dy('Message on Telegram')));

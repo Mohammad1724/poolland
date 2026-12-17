@@ -722,7 +722,7 @@ class AppLocalization {
     '{days} days before expiry': '{days} روز مانده تا انقضا',
     'Poolland Ledger': 'دفتر حساب پول‌لند',
     'Tomorrow': 'فردا',
-    '{days} days left': '{days} روز تا انقضا',
+    '{days} days left': '{days} روز مانده',
     '{days} day ago': '{days} روز پیش',
     '{days} days ago': '{days} روز پیش',
     'billion': 'میلیارد',
