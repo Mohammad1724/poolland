@@ -740,6 +740,9 @@ class CustomerDetailPage extends StatelessWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
                   s.planName.tr,
+                  key: isCurrent
+                      ? const ValueKey('customer_current_plan_name')
+                      : null,
                   maxLines: 1,
                   softWrap: false,
                   style: const TextStyle(

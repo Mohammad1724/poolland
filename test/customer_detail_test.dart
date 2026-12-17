@@ -307,10 +307,18 @@ void main() {
     expect(hero, findsOneWidget);
     final amount = tester.getRect(hero);
     expect(amount.right, closeTo(328, 2));
-    final plan = repo.subsOfCustomer(customer.id).first.planName;
-    final planText = tester.widget<Text>(find.text(plan).first);
+    // Keyed lookup: planName.tr rewrites digits in Persian, so
+    // find.text(raw planName) misses; the taller status card can
+    // also push the current-subscription card below the fold.
+    final planFinder = find.byKey(
+      const ValueKey('customer_current_plan_name'),
+    );
+    await tester.scrollUntilVisible(planFinder, 200);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(planFinder, findsOneWidget);
+    final planText = tester.widget<Text>(planFinder);
     expect(planText.maxLines, 1);
-    expect(tester.getRect(find.text(plan).first).height, lessThan(30));
+    expect(tester.getRect(planFinder).height, lessThan(30));
     expect(tester.takeException(), isNull);
   });
 
