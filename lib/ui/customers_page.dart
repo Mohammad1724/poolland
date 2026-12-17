@@ -781,7 +781,11 @@ class _SummaryBalancePill extends StatelessWidget {
     final text = Fmt.compactMoney(amount, symbol: '').trim();
     final split = text.indexOf(' ');
     final number = split < 0 ? text : text.substring(0, split);
-    final unit = split < 0 ? '' : text.substring(split + 1);
+    // Drop the closing isolate that wrapped the whole amount; the
+    // unit is its own text here.
+    final unit = split < 0
+        ? ''
+        : text.substring(split + 1).replaceAll('\u2069', '');
     final style = TextStyle(
       fontSize: FontSizes.title,
       height: 1.3,
@@ -798,29 +802,18 @@ class _SummaryBalancePill extends StatelessWidget {
       children: [
         Directionality(
           textDirection: TextDirection.ltr,
-          // The middle-dot decimal vanished at this size on the phone
-          // («۱۳·۰۷» read as «۱۳۰۷»); render the separator larger.
-          child: RichText(
+          // One single text, never split into spans around the middle
+          // dot: splitting let the bidi algorithm move the dot inside
+          // the fraction («۱۳·۰۷» rendered «۱۳۰·۷» on the phone). The
+          // number already carries its own LTR isolate from
+          // Fmt.compactMoney.
+          child: Text(
+            number,
             key: ValueKey('customer_summary_amount_$label'),
             textDirection: TextDirection.ltr,
             maxLines: 1,
             softWrap: false,
-            text: TextSpan(
-              style: style,
-              children: [
-                for (var i = 0; i < number.split('·').length; i++) ...[
-                  if (i > 0)
-                    TextSpan(
-                      text: '·',
-                      style: style.copyWith(
-                        fontSize: FontSizes.display,
-                        height: 1,
-                      ),
-                    ),
-                  TextSpan(text: number.split('·')[i]),
-                ],
-              ],
-            ),
+            style: style,
           ),
         ),
         if (unit.isNotEmpty) ...[

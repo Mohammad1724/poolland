@@ -87,13 +87,13 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       TxnKind.income,
       scope: TxnScope.business,
     );
-    // The default value is English; setting the cursor at the end avoids a
-    // visible jump when the user starts typing in an RTL context — the
-    // selection would otherwise default to position 0 (the left edge) and
-    // the first keystroke would insert before the existing text.
+    // Default service name in the UI language («اشتراک», never the
+    // English key leaking into a Persian form). Cursor at the end so
+    // the first keystroke does not insert before the existing text.
+    final defaultTitle = 'Subscription'.tr;
     _title.value = TextEditingValue(
-      text: 'Subscription',
-      selection: TextSelection.collapsed(offset: 'Subscription'.length),
+      text: defaultTitle,
+      selection: TextSelection.collapsed(offset: defaultTitle.length),
     );
     _plan = widget.plan;
 
@@ -363,7 +363,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
         // updated and the subscription has no owner. Say so before the tap
         // instead of only after it.
         hint: _contact == null ? 'Select a customer first.'.tr : null,
-        onPressed: _save,
+        // Visually disabled (greyed) until a customer is chosen, not
+        // a full-strength button that only complains after the tap.
+        onPressed: _contact == null ? null : _save,
       ),
       body: Form(
         key: _formKey,
@@ -384,6 +386,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                         selectedCustomer: _contact,
                         referenceAmount: parseAmount(_price.text),
                         isDeposit: true,
+                        placeholder: 'Select customer',
                         onSelectCustomer: (c) => setState(() => _contact = c),
                       ),
                     ),
@@ -499,13 +502,15 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                               : null,
                           icon: const Icon(Icons.remove_rounded, size: 18),
                           style: IconButton.styleFrom(
-                            minimumSize: const Size(Taps.icon, Taps.icon),
+                            fixedSize: const Size(Taps.icon, Taps.icon),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                         ),
                         Expanded(
                           child: Center(
                             child: Text(
-                              '$_durationValue ${(_unitIsMonth ? 'month' : 'day').tr}',
+                              '${Fmt.number(_durationValue)} ${(_unitIsMonth ? 'month' : 'day').tr}',
                               style: const TextStyle(
                                 fontSize: FontSizes.body,
                                 fontWeight: FontWeight.w700,
@@ -531,7 +536,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                                 }),
                           icon: const Icon(Icons.add_rounded, size: 18),
                           style: IconButton.styleFrom(
-                            minimumSize: const Size(Taps.icon, Taps.icon),
+                            fixedSize: const Size(Taps.icon, Taps.icon),
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
                         ),
                       ],
@@ -554,7 +561,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                       label: 'End date (editable)'.tr,
                       value: _end,
                       helper: '{days} days'.trArgs({
-                        'days': _end.difference(J.dateOnly(_start)).inDays + 1,
+                        'days': Fmt.number(
+                          _end.difference(J.dateOnly(_start)).inDays + 1,
+                        ),
                       }),
                       onChanged: (d) => setState(() {
                         _end = d;
@@ -573,8 +582,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                   Expanded(
                     child: AppTextField(
                       controller: _dataLimit,
-                      label: 'Total volume (GB, optional)',
-                      hint: 'e.g. 50',
+                      label: 'Total volume',
+                      hint: 'Optional, e.g. 50',
+                      suffix: 'GB',
                       icon: Icons.data_usage_rounded,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
@@ -598,8 +608,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                   Expanded(
                     child: AppTextField(
                       controller: _usedVolume,
-                      label: 'Used volume (GB, optional)',
-                      hint: 'e.g. 42.5',
+                      label: 'Used volume',
+                      hint: 'Optional, e.g. 42.5',
+                      suffix: 'GB',
                       icon: Icons.speed_rounded,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,

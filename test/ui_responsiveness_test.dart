@@ -236,7 +236,7 @@ void main() {
       // Summary number is forced LTR so a Persian decimal never
       // renders reversed; row subtitles shrink instead of
       // ellipsizing the expiry date.
-      final amountText = tester.widget<RichText>(
+      final amountText = tester.widget<Text>(
         find.byKey(const ValueKey('customer_summary_amount_Debtors')),
       );
       expect(amountText.textDirection, TextDirection.ltr);

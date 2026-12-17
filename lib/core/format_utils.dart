@@ -126,22 +126,34 @@ class Fmt {
   }) {
     final fa = _fa(persian);
     final v = value.abs();
-    String out;
-    if (v >= 1000000000) {
-      out = '${_plainDecimal.format(v / 1000000000)} ${'billion'.tr}';
-    } else if (v >= 1000000) {
-      out = '${_plainDecimal.format(v / 1000000)} ${'million'.tr}';
-    } else if (v >= 1000) {
-      out = '${_compactDecimal.format(v / 1000)} ${'thousand'.tr}';
-    } else {
-      out = _plainDecimal.format(v);
-    }
-    final sign = value < 0 ? '−' : '';
+    final (scaled, unitKey) = v >= 1000000000
+        ? (v / 1000000000, 'billion')
+        : v >= 1000000
+        ? (v / 1000000, 'million')
+        : v >= 1000
+        ? (v / 1000, 'thousand')
+        : (v, '');
+    final rawNumber = unitKey == 'thousand'
+        ? _compactDecimal.format(scaled)
+        : _plainDecimal.format(scaled);
     // Middle-dot decimal like percent: Vazirmatn draws ٫ as a slash,
     // so «۱۲٫۸۸ میلیون» read as «12/88» on the phone.
-    final localized = _localize(out, fa).replaceAll('٫', '·');
-    final body = '${_signed(sign, localized, fa)} $symbol';
-    return fa && symbol.isNotEmpty ? '\u2067${body.trim()}\u2069' : body;
+    final number = _localize(rawNumber, fa).replaceAll('٫', '·');
+    final sign = value < 0 ? '−' : '';
+    // The number alone sits in an LTR isolate (sign glued inside), the
+    // unit and symbol follow it in Persian reading order. Without the
+    // isolate the bidi algorithm moved the middle dot inside the
+    // fraction on the phone: «۱۳·۰۷ میلیون» rendered «۱۳۰·۷» and
+    // «۱·۰۴» rendered «۱۰·۴». Never split this number into spans to
+    // restyle the dot — that reintroduces the same reordering.
+    final isolated = fa ? '\u2066$sign$number\u2069' : '$sign$number';
+    final parts = [
+      isolated,
+      if (unitKey.isNotEmpty) unitKey.tr,
+      if (symbol.isNotEmpty) symbol,
+    ];
+    final body = parts.join(' ');
+    return fa ? '\u2067$body\u2069' : body;
   }
 
   /// Format a decimal input value without grouping separators.

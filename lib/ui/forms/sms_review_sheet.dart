@@ -1514,6 +1514,7 @@ class ContactSelectorSection extends StatelessWidget {
     required this.onSelectCustomer,
     this.referenceAmount = 0,
     this.isDeposit = true,
+    this.placeholder = 'Contact (optional)',
   });
 
   final AppRepository repo;
@@ -1521,6 +1522,10 @@ class ContactSelectorSection extends StatelessWidget {
   final ValueChanged<Customer?> onSelectCustomer;
   final double referenceAmount;
   final bool isDeposit;
+
+  /// Empty-state text. Forms where a customer is required (sale)
+  /// pass 'Select customer' instead of the optional wording.
+  final String placeholder;
 
   Future<void> _openSheet(BuildContext context) async {
     final res = await showLedgerSheet<_ContactPickResult>(
@@ -1541,9 +1546,7 @@ class ContactSelectorSection extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final accent = scheme.primary;
     final hasContact = selectedCustomer != null;
-    final labelText = hasContact
-        ? selectedCustomer!.name
-        : 'Contact (optional)'.tr;
+    final labelText = hasContact ? selectedCustomer!.name : placeholder.tr;
 
     bool hasSmartSuggestion = false;
     if (!hasContact && referenceAmount > 0) {
@@ -1583,34 +1586,10 @@ class ContactSelectorSection extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.person_outline_rounded,
-                        size: 15,
-                        color: accent,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Contact'.tr,
-                        style: TextStyle(
-                          fontSize: FontSizes.caption,
-                          fontWeight: FontWeight.w800,
-                          color: accent,
-                        ),
-                      ),
-                    ],
-                  ),
+                Icon(
+                  Icons.person_outline_rounded,
+                  size: 19,
+                  color: accent,
                 ),
                 const SizedBox(width: 10),
                 Expanded(

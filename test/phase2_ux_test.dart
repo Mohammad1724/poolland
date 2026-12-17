@@ -7,6 +7,7 @@ import 'package:poolland/core/localization.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/customers_page.dart';
+import 'package:poolland/ui/forms/sell_subscription_page.dart';
 import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
@@ -160,28 +161,90 @@ void main() {
   });
 
   group('subscriptions page filters', () {
-    testWidgets('filter chips open behind the button and show a pill', (
-      tester,
-    ) async {
+    testWidgets('summary pills are the only status filter', (tester) async {
       await tester.pumpWidget(wrap(const SubscriptionsPage()));
       await tester.pumpAndSettle();
 
-      expect(find.byType(FilterToggleButton), findsOneWidget);
+      // One system: the summary pills filter, no duplicate chips and
+      // no active-filter pill repeating the same choice.
+      expect(find.byKey(const ValueKey('sub_summary_Expired')), findsOneWidget);
+      expect(find.byType(FilterPill), findsNothing);
       expect(find.byType(AppChoiceChip), findsNothing);
 
+      await tester.tap(find.byKey(const ValueKey('sub_summary_Expired')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FilterPill), findsNothing);
+      // Expired wording is unified and expired cards carry no full
+      // red progress bar.
+      expect(find.textContaining('days since expiry'), findsWidgets);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      // The panel holds only sort (+ history): 3 sort chips, labelled.
       await tester.tap(find.byType(FilterToggleButton));
       await tester.pumpAndSettle();
-      expect(find.byType(AppChoiceChip), findsNWidgets(4));
+      expect(find.text('Sort by'), findsOneWidget);
+      expect(find.byType(AppChoiceChip), findsNWidgets(3));
+      expect(tester.takeException(), isNull);
+    });
 
-      // Chips carry their counts ("Expired (2)"), so match on the chip that
-      // contains the word rather than on an exact label.
-      final expiredChip = find.ancestor(
-        of: find.textContaining('Expired'),
-        matching: find.byType(AppChoiceChip),
+    testWidgets('sale form is Persian-clean and save starts disabled', (
+      tester,
+    ) async {
+      AppLocalization.languageCode = 'fa';
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AppRepository>.value(
+          value: repo,
+          child: MaterialApp(
+            locale: const Locale('fa'),
+            supportedLocales: const [Locale('fa')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: AppTheme.light(),
+            builder: (context, c) => Directionality(
+              textDirection: TextDirection.rtl,
+              child: c ?? const SizedBox(),
+            ),
+            home: const SellSubscriptionPage(),
+          ),
+        ),
       );
-      await tester.tap(expiredChip);
       await tester.pumpAndSettle();
-      expect(find.byType(FilterPill), findsOneWidget);
+
+      // No English leak, no duplicate contact label, required wording.
+      expect(find.text('Subscription'), findsNothing);
+      expect(find.text('اشتراک'), findsWidgets);
+      expect(find.text('مخاطب'), findsNothing);
+      expect(find.text('انتخاب مشتری'), findsOneWidget);
+      // Duration digit is Persian.
+      expect(find.textContaining('۱ ماه'), findsOneWidget);
+      // Save is visibly disabled until a customer is chosen.
+      final save = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('ثبت فروش'),
+          matching: find.byWidgetPredicate((w) => w is FilledButton),
+        ),
+      );
+      expect(save.onPressed, isNull);
+      expect(find.text('ابتدا یک مشتری انتخاب کنید.'), findsOneWidget);
+
+      // Short volume labels with the unit as suffix, never truncated.
+      await tester.scrollUntilVisible(
+        find.text('حجم کل'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('حجم کل'), findsOneWidget);
+      expect(find.text('حجم مصرف‌شده'), findsOneWidget);
+      expect(find.text('گیگابایت'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
   });

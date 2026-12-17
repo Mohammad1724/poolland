@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shamsi_date/shamsi_date.dart';
 
+import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
 import '../core/localization.dart';
 
@@ -708,7 +709,7 @@ class Plan {
     final unit = durationUnit == PlanDurationUnit.month
         ? (durationValue == 1 ? 'month' : 'months')
         : (durationValue == 1 ? 'day' : 'days');
-    return '$durationValue ${unit.tr}';
+    return '${Fmt.number(durationValue)} ${unit.tr}';
   }
 
   /// Calculate the end date from the start date (months follow the Jalali calendar).

@@ -1,3 +1,5 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/core/format_utils.dart';
 import 'package:poolland/core/jalali_utils.dart';
@@ -88,6 +90,57 @@ void main() {
       final s = Fmt.compactMoney(12880000, symbol: 'تومان', persian: true);
       expect(s, contains('۱۲·۸۸'));
       expect(s, isNot(contains('٫')));
+    });
+
+    test('Persian compact number is LTR-isolated, unit after it', () {
+      // On the phone «۱۳·۰۷ میلیون» rendered «۱۳۰·۷» and «۱·۰۴»
+      // rendered «۱۰·۴»: the dot migrated inside the fraction. The
+      // number must carry its own LTR isolate wherever it is used.
+      AppLocalization.languageCode = 'fa';
+      expect(
+        Fmt.compactMoney(13070000, symbol: '', persian: true),
+        '\u2067\u2066۱۳·۰۷\u2069 میلیون\u2069',
+      );
+      expect(
+        Fmt.compactMoney(1040000, symbol: '', persian: true),
+        '\u2067\u2066۱·۰۴\u2069 میلیون\u2069',
+      );
+      expect(
+        Fmt.compactMoney(-13070000, symbol: 'تومان', persian: true),
+        '\u2067\u2066−۱۳·۰۷\u2069 میلیون تومان\u2069',
+      );
+    });
+
+    testWidgets('compact decimal renders in logical order in RTL', (
+      tester,
+    ) async {
+      AppLocalization.languageCode = 'fa';
+      final text = Fmt.compactMoney(13070000, symbol: '', persian: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(body: Center(child: Text(text))),
+          ),
+        ),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.byType(RichText),
+      );
+      double leftOf(String ch) {
+        final at = text.indexOf(ch);
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: at, extentOffset: at + 1),
+        );
+        return boxes.first.left;
+      }
+
+      // Reading the number left-to-right: ۱ then ۳ then dot then ۰
+      // then ۷ — the fraction never jumps ahead of the dot.
+      expect(leftOf('۱'), lessThan(leftOf('۳')));
+      expect(leftOf('۳'), lessThan(leftOf('·')));
+      expect(leftOf('·'), lessThan(leftOf('۰')));
+      expect(leftOf('۰'), lessThan(leftOf('۷')));
     });
   });
 

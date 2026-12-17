@@ -1173,6 +1173,7 @@ class AppTextField extends StatelessWidget {
     required this.controller,
     required this.label,
     this.hint,
+    this.suffix,
     this.icon,
     this.maxLines = 1,
     this.keyboardType,
@@ -1183,6 +1184,10 @@ class AppTextField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
   final String? hint;
+
+  /// Short unit shown at the field's end (e.g. GB), so the label
+  /// itself can stay short and never truncates.
+  final String? suffix;
   final IconData? icon;
   final int maxLines;
   final TextInputType? keyboardType;
@@ -1202,8 +1207,15 @@ class AppTextField extends StatelessWidget {
       textInputAction:
           textInputAction ?? (maxLines == 1 ? TextInputAction.next : null),
       decoration: InputDecoration(
-        labelText: label.tr,
+        // Auto-shrink instead of ellipsizing: a long label in a
+        // half-width field («حجم مصرف‌شده») must stay readable.
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(label.tr, maxLines: 1, softWrap: false),
+        ),
         hintText: hint?.tr,
+        suffixText: suffix?.tr,
         prefixIcon: icon == null ? null : Icon(icon, size: 19),
       ),
       validator: (value) => validator?.call(value)?.tr,

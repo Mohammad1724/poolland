@@ -311,7 +311,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   Widget _buildFab() {
-    final compact = MediaQuery.sizeOf(context).width < 360;
     if (_index == 1) {
       // Icon-only: the extended «مشتری جدید» pill covered a whole
       // customer row (name and balance) while floating over the list.
@@ -326,23 +325,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       );
     }
     if (_index == 2) {
-      if (compact) {
-        return FloatingActionButton(
-          tooltip: 'Sell a subscription'.tr,
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const SellSubscriptionPage()),
-          ),
-          child: const Icon(Icons.vpn_key_rounded),
-        );
-      }
-      return FloatingActionButton.extended(
+      // Icon-only like customers: the extended «فروش اشتراک» pill
+      // covered a whole subscription row while floating over the list.
+      return FloatingActionButton(
+        key: const ValueKey('sell_subscription_fab'),
+        tooltip: 'Sell a subscription'.tr,
         onPressed: () => Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => const SellSubscriptionPage()),
         ),
-        icon: const Icon(Icons.vpn_key_rounded),
-        label: Text('Sell a subscription'.tr),
+        child: const Icon(Icons.vpn_key_rounded),
       );
     }
     return FloatingActionButton(

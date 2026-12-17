@@ -315,11 +315,16 @@ class _PlanEditPageState extends State<PlanEditPage> {
                         ? () => setState(() => _duration--)
                         : null,
                     icon: const Icon(Icons.remove_rounded, size: 18),
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(Taps.icon, Taps.icon),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                   ),
                   Expanded(
                     child: Center(
                       child: Text(
-                        '$_duration',
+                        Fmt.number(_duration),
                         style: const TextStyle(
                           fontSize: FontSizes.title,
                           fontWeight: FontWeight.w700,
@@ -336,6 +341,11 @@ class _PlanEditPageState extends State<PlanEditPage> {
                         ? null
                         : () => setState(() => _duration++),
                     icon: const Icon(Icons.add_rounded, size: 18),
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size(Taps.icon, Taps.icon),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                   ),
                 ],
               ),
@@ -357,8 +367,9 @@ class _PlanEditPageState extends State<PlanEditPage> {
               const SizedBox(height: 14),
               AppTextField(
                 controller: _dataLimit,
-                label: 'Total volume (GB, optional)',
-                hint: 'e.g. 50',
+                label: 'Total volume',
+                hint: 'Optional, e.g. 50',
+                suffix: 'GB',
                 icon: Icons.data_usage_rounded,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,

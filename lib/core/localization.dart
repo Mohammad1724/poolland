@@ -676,8 +676,11 @@ class AppLocalization {
     '80% or more used': '۸۰٪ به بالا مصرف شده',
     'Volume not recorded for {count} subscriptions':
         'حجم {count} اشتراک ثبت نشده',
-    'Total volume (GB, optional)': 'حجم کل (گیگابایت، اختیاری)',
-    'Used volume (GB, optional)': 'حجم مصرف‌شده (گیگابایت، اختیاری)',
+    'Total volume': 'حجم کل',
+    'Used volume': 'حجم مصرف‌شده',
+    'GB': 'گیگابایت',
+    'Optional, e.g. 50': 'اختیاری، مثلاً ۵۰',
+    'Optional, e.g. 42.5': 'اختیاری، مثلاً ۴۲٫۵',
     'e.g. 50': 'مثلاً ۵۰',
     'e.g. 42.5': 'مثلاً ۴۲٫۵',
     'Enter a valid volume in GB': 'حجم معتبر به گیگابایت وارد کنید',

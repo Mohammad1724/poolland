@@ -72,13 +72,6 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
     });
   }
 
-  String get _filterLabel => switch (_filter) {
-    _SubFilter.all => 'All',
-    _SubFilter.active => 'Active',
-    _SubFilter.soon => 'Expiring soon',
-    _SubFilter.expired => 'Expired',
-  };
-
   void _copyReminder(
     BuildContext context,
     Subscription s,
@@ -125,13 +118,16 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
             color: Theme.of(ctx).cardColor,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
           ),
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const SheetHandle(),
               const SizedBox(height: 8),
               ListTile(
+                dense: true,
+                minTileHeight: Taps.minHeight,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 leading: Icon(
                   Icons.copy_rounded,
                   color: SemanticColors.of(context).receivable,
@@ -140,6 +136,9 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                 onTap: () => Navigator.pop(ctx, 'copy'),
               ),
               ListTile(
+                dense: true,
+                minTileHeight: Taps.minHeight,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 leading: Icon(
                   Icons.autorenew_rounded,
                   color: SemanticColors.of(context).info,
@@ -148,6 +147,9 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                 onTap: () => Navigator.pop(ctx, 'renew'),
               ),
               ListTile(
+                dense: true,
+                minTileHeight: Taps.minHeight,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 leading: Icon(
                   Icons.edit_outlined,
                   color: SemanticColors.of(context).payable,
@@ -157,6 +159,9 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
               ),
               if (c != null)
                 ListTile(
+                  dense: true,
+                  minTileHeight: Taps.minHeight,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                   leading: Icon(
                     Icons.call_received_rounded,
                     color: SemanticColors.of(context).revenue,
@@ -164,7 +169,11 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                   title: Text('Receive from customer'.tr),
                   onTap: () => Navigator.pop(ctx, 'receive'),
                 ),
+              const Divider(height: 1),
               ListTile(
+                dense: true,
+                minTileHeight: Taps.minHeight,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 leading: Icon(
                   Icons.delete_outline_rounded,
                   color: SemanticColors.of(context).expense,
@@ -261,13 +270,6 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
       }
     }
 
-    int count(_SubFilter f) => switch (f) {
-      _SubFilter.all => matchingSubs.length,
-      _SubFilter.active => activeCount,
-      _SubFilter.soon => soonCount,
-      _SubFilter.expired => expiredCount,
-    };
-
     double baseAmount(Subscription s) =>
         s.amount * repo.settings.currency(s.currency).rateToBase;
 
@@ -311,7 +313,6 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                   const SizedBox(width: Insets.sm),
                   FilterToggleButton(
                     activeCount:
-                        (_filter == _SubFilter.all ? 0 : 1) +
                         (_sort == _SubSort.nearestExpiry ? 0 : 1) +
                         (_showHistory ? 1 : 0),
                     expanded: _filtersOpen,
@@ -368,17 +369,6 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                   ],
                 ),
               ],
-              if (_filter != _SubFilter.all) ...[
-                const SizedBox(height: Insets.sm),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FilterPill(
-                    label: _filterLabel.tr,
-                    icon: Icons.filter_alt_outlined,
-                    onClear: () => setState(() => _filter = _SubFilter.all),
-                  ),
-                ),
-              ],
               AnimatedSize(
                 duration: Motion.adaptive(context, Motion.expand),
                 curve: Curves.easeOut,
@@ -389,46 +379,23 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            // Status filtering lives on the summary
+                            // pills above (tap toggles); the panel only
+                            // holds sort + history, so the same choice
+                            // never appears twice on one screen.
+                            Text(
+                              'Sort by'.tr,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w600,
+                                color: onSurface.withValues(alpha: 0.6),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
                             Wrap(
                               spacing: Insets.sm,
                               runSpacing: Insets.sm,
                               children: [
-                                _chip(
-                                  'All',
-                                  _SubFilter.all,
-                                  count(_SubFilter.all),
-                                ),
-                                _chip(
-                                  'Active',
-                                  _SubFilter.active,
-                                  count(_SubFilter.active),
-                                ),
-                                _chip(
-                                  'Expiring soon',
-                                  _SubFilter.soon,
-                                  count(_SubFilter.soon),
-                                ),
-                                _chip(
-                                  'Expired',
-                                  _SubFilter.expired,
-                                  count(_SubFilter.expired),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '${'Sort by'.tr}:',
-                                  style: TextStyle(
-                                    fontSize: FontSizes.caption,
-                                    fontWeight: FontWeight.w600,
-                                    color: onSurface.withValues(alpha: 0.6),
-                                  ),
-                                ),
                                 _sortPill(
                                   'Nearest expiry',
                                   _SubSort.nearestExpiry,
@@ -438,10 +405,12 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                                   'Highest amount',
                                   _SubSort.highestAmount,
                                 ),
-                                if (hasSuperseded)
-                                  _historyPill('Show renewed history'),
                               ],
                             ),
+                            if (hasSuperseded) ...[
+                              const SizedBox(height: Insets.sm),
+                              _historyPill('Show renewed history'),
+                            ],
                           ],
                         ),
                       )
@@ -479,7 +448,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                     color: Theme.of(context).colorScheme.primary,
                     child: ListView.separated(
                       controller: widget.controller,
-                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 152),
                       itemCount: list.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 9),
                       itemBuilder: (context, i) {
@@ -539,34 +508,12 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                                                 ),
                                                 if (balance > 0.5) ...[
                                                   const SizedBox(width: 6),
-                                                  Container(
-                                                    padding:
-                                                        const EdgeInsets.symmetric(
-                                                          horizontal: 6,
-                                                          vertical: 2,
-                                                        ),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(
-                                                        0xFFE11D48,
-                                                      ).withValues(alpha: 0.12),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            999,
-                                                          ),
-                                                    ),
-                                                    child: Text(
-                                                      'Debtor'.tr,
-                                                      style: TextStyle(
-                                                        fontSize:
-                                                            FontSizes.caption,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color:
-                                                            SemanticColors.of(
-                                                              context,
-                                                            ).expense,
-                                                      ),
-                                                    ),
+                                                  TagChip(
+                                                    'Debtor'.tr,
+                                                    color: SemanticColors.of(
+                                                      context,
+                                                    ).expense,
+                                                    dense: true,
                                                   ),
                                                 ],
                                               ],
@@ -613,9 +560,7 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                                             ),
                                             const SizedBox(height: 4),
                                             TagChip(
-                                              status == SubStatus.expired
-                                                  ? '${'Expired'.tr} ${Fmt.expiryLabel(days)}'
-                                                  : Fmt.expiryLabel(days),
+                                              Fmt.relativeExpiry(days),
                                               color: status.colorIn(
                                                 SemanticColors.of(context),
                                               ),
@@ -627,23 +572,25 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 10),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(4),
-                                    child: LinearProgressIndicator(
-                                      value: progress,
-                                      minHeight: 5,
-                                      backgroundColor: Theme.of(context)
-                                          .colorScheme
-                                          .primary
-                                          .withValues(alpha: 0.1),
-                                      valueColor: AlwaysStoppedAnimation(
-                                        status.colorIn(
-                                          SemanticColors.of(context),
+                                  if (status != SubStatus.expired) ...[
+                                    const SizedBox(height: 10),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(4),
+                                      child: LinearProgressIndicator(
+                                        value: progress,
+                                        minHeight: 5,
+                                        backgroundColor: Theme.of(context)
+                                            .colorScheme
+                                            .primary
+                                            .withValues(alpha: 0.1),
+                                        valueColor: AlwaysStoppedAnimation(
+                                          status.colorIn(
+                                            SemanticColors.of(context),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                   const SizedBox(height: 8),
                                   Row(
                                     children: [
@@ -656,17 +603,22 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                                       ),
                                       const SizedBox(width: 5),
                                       Expanded(
-                                        child: Text(
-                                          '{from} to {to}'.trArgs({
-                                            'from': J.d(s.startDate),
-                                            'to': J.d(s.endDate),
-                                          }),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: FontSizes.caption,
-                                            color: onSurface.withValues(
-                                              alpha: 0.6,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment:
+                                              AlignmentDirectional.centerStart,
+                                          child: Text(
+                                            '{from} to {to}'.trArgs({
+                                              'from': J.d(s.startDate),
+                                              'to': J.d(s.endDate),
+                                            }),
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              fontSize: FontSizes.caption,
+                                              color: onSurface.withValues(
+                                                alpha: 0.6,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -741,85 +693,20 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
     return (passed / total).clamp(0.0, 1.0);
   }
 
-  Widget _chip(String label, _SubFilter value, int n) => AppChoiceChip(
-    selected: _filter == value,
+  // One chip system everywhere (same AppChoiceChip as customers).
+  Widget _sortPill(String label, _SubSort value) => AppChoiceChip(
+    selected: _sort == value,
     showCheckmark: false,
-    onSelected: (_) => setState(() => _filter = value),
-    label: Text('${label.tr} (${Fmt.number(n)})'),
+    onSelected: (_) => setState(() => _sort = value),
+    label: Text(label.tr),
   );
 
-  Widget _sortPill(String label, _SubSort value) {
-    final selected = _sort == value;
-    final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: () => setState(() => _sort = value),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: selected
-                ? scheme.primary.withValues(alpha: 0.14)
-                : scheme.onSurface.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? scheme.primary.withValues(alpha: 0.35)
-                  : scheme.onSurface.withValues(alpha: 0.12),
-            ),
-          ),
-          child: Text(
-            label.tr,
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected
-                  ? scheme.primary
-                  : scheme.onSurface.withValues(alpha: 0.75),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _historyPill(String label) {
-    final scheme = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      toggled: _showHistory,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: () => setState(() => _showHistory = !_showHistory),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: _showHistory
-                ? scheme.primary.withValues(alpha: 0.14)
-                : scheme.onSurface.withValues(alpha: 0.05),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: _showHistory
-                  ? scheme.primary.withValues(alpha: 0.35)
-                  : scheme.onSurface.withValues(alpha: 0.12),
-            ),
-          ),
-          child: Text(
-            label.tr,
-            style: TextStyle(
-              fontSize: FontSizes.caption,
-              fontWeight: _showHistory ? FontWeight.w700 : FontWeight.w500,
-              color: _showHistory
-                  ? scheme.primary
-                  : scheme.onSurface.withValues(alpha: 0.75),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _historyPill(String label) => AppChoiceChip(
+    selected: _showHistory,
+    showCheckmark: false,
+    onSelected: (_) => setState(() => _showHistory = !_showHistory),
+    label: Text(label.tr),
+  );
 }
 
 class _SubSummaryPill extends StatelessWidget {
@@ -840,55 +727,63 @@ class _SubSummaryPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected
-              ? color.withValues(alpha: 0.14)
-              : color.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
+    // The summary pill IS the status filter: tapping toggles it.
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label (${Fmt.number(count)})',
+      hint: 'Tap to filter'.tr,
+      child: InkWell(
+        key: ValueKey('sub_summary_$label'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          decoration: BoxDecoration(
             color: selected
-                ? color.withValues(alpha: 0.45)
-                : color.withValues(alpha: 0.18),
-            width: selected ? 1.2 : 1.0,
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 7,
-              height: 7,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                ? color.withValues(alpha: 0.14)
+                : color.withValues(alpha: 0.06),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected
+                  ? color.withValues(alpha: 0.45)
+                  : color.withValues(alpha: 0.18),
+              width: selected ? 1.2 : 1.0,
             ),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: FontSizes.caption,
-                  fontWeight: FontWeight.w600,
-                  color: onSurface.withValues(alpha: 0.78),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    fontWeight: FontWeight.w600,
+                    color: onSurface.withValues(alpha: 0.78),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              Fmt.number(count),
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: FontSizes.caption,
-                fontWeight: FontWeight.w800,
-                color: color,
+              const SizedBox(width: 4),
+              Text(
+                Fmt.number(count),
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: FontSizes.caption,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
