@@ -211,6 +211,7 @@ class CustomerDetailPage extends StatelessWidget {
                       value: balance,
                       child: MoneyText(
                         balance.abs(),
+                        key: const ValueKey('customer_hero_amount'),
                         style: TextStyle(
                           fontSize: FontSizes.display,
                           fontWeight: FontWeight.w900,

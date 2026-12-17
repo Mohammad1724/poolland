@@ -303,7 +303,9 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     // RTL start edge is the right: 360 - page 16 - card 16 padding.
-    final amount = tester.getRect(find.byType(MoneyText).first);
+    final hero = find.byKey(const ValueKey('customer_hero_amount'));
+    expect(hero, findsOneWidget);
+    final amount = tester.getRect(hero);
     expect(amount.right, closeTo(328, 2));
     final plan = repo.subsOfCustomer(customer.id).first.planName;
     final planText = tester.widget<Text>(find.text(plan).first);
