@@ -97,9 +97,7 @@ class PlansPage extends StatelessWidget {
                                   '${Money.text(p.price, currency: p.currency)} • ${p.durationLabel}',
                                   style: TextStyle(
                                     fontSize: FontSizes.caption,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .SemanticColors.of(context).muted,
+                                    color: SemanticColors.of(context).muted,
                                   ),
                                 ),
                               ],

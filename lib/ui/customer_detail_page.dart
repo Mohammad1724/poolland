@@ -42,7 +42,6 @@ class CustomerDetailPage extends StatelessWidget {
     final balance = repo.balanceOf(c);
     final subs = repo.subsOfCustomer(c.id);
     final txns = repo.txnsOfCustomer(c.id);
-    final semantic = SemanticColors.of(context);
 
     final supersededIds = Ledger.supersededIds(subs);
     final current = subs

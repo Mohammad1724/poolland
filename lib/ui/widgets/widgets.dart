@@ -31,7 +31,7 @@ class MoneyText extends StatelessWidget {
     this.softWrap = true,
   });
 
-  final double amount;
+  final num amount;
 
   /// Null means the configured base currency (summary amounts).
   final String? currency;
@@ -2033,7 +2033,6 @@ class FilterToggleButton extends StatelessWidget {
 
     @override
     Widget build(BuildContext context) {
-      final scheme = Theme.of(context).colorScheme;
       return AppChip(
         label: Text(label),
         icon: icon,

@@ -789,7 +789,6 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
   }
 
   Widget _header(AppRepository repo, ParsedSms sms) {
-    final scheme = Theme.of(context).colorScheme;
     final accent = _isIncome
         ? SemanticColors.of(context).revenue
         : SemanticColors.of(context).expense;

@@ -192,7 +192,7 @@ class _StartupError extends StatelessWidget {
                   '$error',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: FontSizes.micro,
+                    fontSize: FontSizes.caption,
                     color: Theme.of(context).colorScheme.onSurface
                         .withValues(alpha: 0.5),
                   ),

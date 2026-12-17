@@ -218,7 +218,6 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final reminder = repo.settings.reminderDays;
     final compact = MediaQuery.sizeOf(context).width < 360;
     final balances = repo.balancesMap();
