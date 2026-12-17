@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:poolland/core/jalali_utils.dart';
 import 'package:poolland/data/ledger.dart';
 import 'package:poolland/data/models.dart';
 import 'package:poolland/data/repository.dart';
@@ -211,7 +212,7 @@ void main() {
           kind: TxnKind.income,
           amount: 500000,
           currency: 'IRT',
-          date: now,
+          date: J.today,
           categoryId: repo.defaultIncomeCategoryId,
         ),
       );
@@ -220,13 +221,16 @@ void main() {
           kind: TxnKind.expense,
           amount: 200000,
           currency: 'IRT',
-          date: now,
+          date: J.today,
           categoryId: repo.defaultExpenseCategoryId,
         ),
       );
       final summaryBefore = repo.summary(scope: TxnScope.business);
       final byCategoryBefore = repo.byCategory(scope: TxnScope.business);
       final cashBefore = repo.cashBalance;
+      expect(summaryBefore.profit, 300000);
+      expect(summaryBefore.netCash, 300000);
+      expect(cashBefore, 300000);
       expect(repo.balanceOf(customer), 720000);
 
       final txn = await repo.adjustCustomerBalance(customer, 0);
@@ -247,11 +251,11 @@ void main() {
       expect(summaryAfter.expense, summaryBefore.expense);
       expect(summaryAfter.received, summaryBefore.received);
       expect(summaryAfter.refunds, summaryBefore.refunds);
-      expect(summaryAfter.profit, summaryBefore.profit);
-      expect(summaryAfter.netCash, summaryBefore.netCash);
+      expect(summaryAfter.profit, 300000);
+      expect(summaryAfter.netCash, 300000);
       expect(summaryAfter.txnCount, summaryBefore.txnCount + 1);
       expect(repo.byCategory(scope: TxnScope.business), byCategoryBefore);
-      expect(repo.cashBalance, cashBefore);
+      expect(repo.cashBalance, 300000);
     });
 
     test('creditor, increase, user note, and no-op', () async {

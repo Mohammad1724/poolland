@@ -461,7 +461,7 @@ void main() {
       matching: find.byType(TextField),
     );
     expect(tester.widget<TextField>(amountField).enabled, isTrue);
-    expect(tester.widget<TextField>(amountField).controller!.text, '720,000');
+    expect(tester.widget<TextField>(amountField).controller!.text, '۷۲۰٬۰۰۰');
 
     // Settled forces zero: amount disabled, preview shows the drop,
     // confirm becomes available.
@@ -510,7 +510,7 @@ void main() {
     expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
     expect(find.textContaining('کاهش بدهی'), findsOneWidget);
     expect(find.textContaining('اشتباه ثبت شده بود'), findsOneWidget);
-    expect(find.textContaining('720,000'), findsOneWidget);
+    expect(find.textContaining('۷۲۰٬۰۰۰'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
