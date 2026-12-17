@@ -1033,6 +1033,60 @@ class AppLocalization {
     'Select a customer first.': 'ابتدا یک مشتری انتخاب کنید.',
     'Subscription renewed': 'اشتراک تمدید شد',
     'Sale recorded': 'فروش ثبت شد',
+    // Record-sales link queue (poolland://record-sales).
+    'Record sales': 'ثبت فروش‌ها',
+    'Purchase': 'خرید',
+    'Renewal': 'تمدید',
+    'Unlimited volume': 'حجم نامحدود',
+    '{volume} GB': '{volume} گیگابایت',
+    'Customer: {name}': 'مشتری: {name}',
+    'More than one customer matches this username':
+        'بیش از یک مشتری با این نام کاربری مطابقت دارد',
+    'No customer with this username yet':
+        'هنوز مشتری‌ای با این نام کاربری وجود ندارد',
+    'Customer {name} is archived': 'مشتری {name} بایگانی شده است',
+    'Matching customers are archived':
+        'مشتری‌های مطابق بایگانی شده‌اند',
+    'Plan: {name} • {price}': 'طرح: {name} • {price}',
+    'Several plans match; select one in the form':
+        'چند طرح مطابقت دارد؛ یکی را در فرم انتخاب کنید',
+    'No matching plan; select one in the form':
+        'طرح مطابقتی نیست؛ یکی را در فرم انتخاب کنید',
+    'Create customer and record': 'ساخت مشتری و ثبت',
+    'Restore customer and record': 'بازگردانی مشتری و ثبت',
+    'Skip this one': 'رد کردن این مورد',
+    'Removed from the queue. It was not recorded.':
+        'از صف حذف شد. ثبت نشد.',
+    '{count} sales from the link are waiting. Nothing is recorded until you save each one.':
+        '{count} فروش از لینک در صف است. تا وقتی هر کدام را ذخیره نکنید، چیزی ثبت نمی‌شود.',
+    'All sales from the link are handled.':
+        'همهٔ فروش‌های لینک رسیدگی شدند.',
+    'Close the queue?': 'صف بسته شود؟',
+    'Close queue': 'بستن صف',
+    'Unrecorded items will be removed from the queue. Nothing is recorded, and opening the same link again brings them back.':
+        'موارد ثبت‌نشده از صف حذف می‌شوند. چیزی ثبت نمی‌شود و با باز کردن دوبارهٔ همان لینک برمی‌گردند.',
+    'Filled from the sales link for {username}. Check the amount and payment before saving.':
+        'از لینک ثبت فروش برای {username} پر شده است. پیش از ذخیره، مبلغ و نحوهٔ پرداخت را بررسی کنید.',
+    'More than one customer matches this username. Select the right one.':
+        'بیش از یک مشتری با این نام کاربری مطابقت دارد. مشتری درست را انتخاب کنید.',
+    'No saved plan matches this template exactly. Select a plan or enter the amount.':
+        'هیچ طرح ذخیره‌شده‌ای دقیقاً با این قالب مطابقت ندارد. یک طرح انتخاب کنید یا مبلغ را وارد کنید.',
+    'The end date is before the start date.':
+        'تاریخ پایان پیش از تاریخ شروع است.',
+    'The sale is recorded, but the link event could not be marked as done. Save again to retry.':
+        'فروش ثبت شد، اما مورد لینک به‌عنوان انجام‌شده علامت نخورد. برای تلاش دوباره ذخیره کنید.',
+    'Undo failed. The sale is still recorded.':
+        'بازگردانی ناموفق بود. فروش همچنان ثبت است.',
+    'This sales link is not valid. Nothing was recorded.':
+        'این لینک ثبت فروش معتبر نیست. چیزی ثبت نشد.',
+    'This sales link is too large. Nothing was recorded.':
+        'این لینک ثبت فروش بیش از حد بزرگ است. چیزی ثبت نشد.',
+    'This link has more than {count} sales. Nothing was recorded; send it in smaller batches.':
+        'این لینک بیش از {count} فروش دارد. چیزی ثبت نشد؛ آن را در دسته‌های کوچک‌تر بفرستید.',
+    'This sales link contains no sales.':
+        'این لینک ثبت فروش هیچ فروشی ندارد.',
+    '{count} sales in the link were already recorded or are already in the queue, and were skipped.':
+        '{count} فروش در لینک قبلاً ثبت شده یا در صف بود و رد شد.',
     'Transaction updated': 'تراکنش به‌روزرسانی شد',
     'Transaction deleted': 'تراکنش حذف شد',
     'Select a contact for this payment':

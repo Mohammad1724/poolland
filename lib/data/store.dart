@@ -578,6 +578,10 @@ class LocalStore {
     final localBiometricUnlock = localSettings.biometricUnlock;
     final localPinAttempts = pinAttemptState();
     final localCreatedAt = meta.get('createdAt');
+    // Like the SMS anti-duplicate state, recorded link-event ids
+    // survive a restore: the sales they deduplicate may be in the
+    // backup, and re-queueing them would invite recording them twice.
+    final localRecordSalesConsumed = loadRecordSalesConsumedIds();
 
     final settingsRaw = data['settings'];
     if (settingsRaw is! Map) {
@@ -919,6 +923,8 @@ class LocalStore {
             )
             .toMap(),
         'createdAt': ?localCreatedAt,
+        if (localRecordSalesConsumed.isNotEmpty)
+          _recordSalesConsumedKey: localRecordSalesConsumed,
         // The restored category set is authoritative: without these
         // flags ensureSeeded would resurrect personal categories the
         // user had deleted before taking the backup. An empty set is
@@ -1094,6 +1100,56 @@ class LocalStore {
       _pinFailuresKey: state.failures < 0 ? 0 : state.failures,
       _pinLockedUntilKey: state.lockedUntil?.millisecondsSinceEpoch,
     });
+  }
+
+  // ---------- Record-sales consumed ids (device-local) ----------
+  static const _recordSalesConsumedKey = 'recordSalesConsumedEventIds';
+
+  /// How many recorded link-event ids are remembered for
+  /// deduplication. Oldest ids fall off the end: a link re-opened
+  /// after a thousand newer sales could queue its events again, but
+  /// the sale form's deterministic operation id still lands on the
+  /// original sale instead of recording a second one.
+  static const int recordSalesConsumedCap = 1000;
+
+  /// Ids of `poolland://record-sales` events already recorded,
+  /// oldest first. Kept in `meta`, outside settings and outside
+  /// backups like the PIN throttle: it describes this phone's import
+  /// history, and a restore must not resurrect already-recorded
+  /// sales as fresh queue entries (see the restore path, which
+  /// carries the list across). `clearAll` wipes it with the ledger
+  /// it deduplicates.
+  List<String> loadRecordSalesConsumedIds() {
+    final raw = meta.get(_recordSalesConsumedKey);
+    if (raw is! List) return const [];
+    final ids = <String>[];
+    for (final entry in raw) {
+      if (entry is String && entry.isNotEmpty && !ids.contains(entry)) {
+        ids.add(entry);
+      }
+    }
+    return ids.length <= recordSalesConsumedCap
+        ? ids
+        : ids.sublist(ids.length - recordSalesConsumedCap);
+  }
+
+  /// Remember [eventId] as recorded; returns the stored list.
+  Future<List<String>> markRecordSalesConsumed(String eventId) async {
+    final ids = loadRecordSalesConsumedIds().toList()
+      ..remove(eventId)
+      ..add(eventId);
+    final capped = ids.length <= recordSalesConsumedCap
+        ? ids
+        : ids.sublist(ids.length - recordSalesConsumedCap);
+    await meta.put(_recordSalesConsumedKey, capped);
+    return capped;
+  }
+
+  /// Forget [eventId] (the user undid its sale); returns the list.
+  Future<List<String>> unmarkRecordSalesConsumed(String eventId) async {
+    final ids = loadRecordSalesConsumedIds().toList()..remove(eventId);
+    await meta.put(_recordSalesConsumedKey, ids);
+    return ids;
   }
 
   Future<void> close() async {

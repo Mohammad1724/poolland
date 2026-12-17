@@ -29,9 +29,14 @@ import 'pin_pad.dart';
 /// or a notification tone both background the activity — and the user would
 /// be asked for their PIN in the middle of a task they just started.
 class AppLockGate extends StatefulWidget {
-  const AppLockGate({super.key, required this.child});
+  const AppLockGate({super.key, required this.child, this.lockedNotifier});
 
   final Widget child;
+
+  /// Mirrors whether the lock currently covers the app, for features
+  /// that must wait for unlock before showing anything (the
+  /// record-sales queue). Updated after the frame that changes it.
+  final ValueNotifier<bool>? lockedNotifier;
 
   @override
   State<AppLockGate> createState() => _AppLockGateState();
@@ -87,12 +92,24 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
         leftAt != null && DateTime.now().difference(leftAt) >= _backgroundGrace;
     if (awayLongEnough && _unlocked) {
       setState(() => _unlocked = false);
+      // Synchronous, not post-frame: a record-sales link that brings
+      // the app forward arrives in the same breath as this resume,
+      // and its queue/notices must see the lock already closed.
+      widget.lockedNotifier?.value = _repo.hasAppLock;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final locked = context.watch<AppRepository>().hasAppLock && !_unlocked;
+    final notifier = widget.lockedNotifier;
+    if (notifier != null && notifier.value != locked) {
+      // After this frame: notifying during build would rebuild
+      // listeners (the record-sales coordinator) mid-build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && notifier.value != locked) notifier.value = locked;
+      });
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -106,7 +123,12 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
           child: widget.child,
         ),
         if (locked)
-          LockScreen(onUnlocked: () => setState(() => _unlocked = true)),
+          LockScreen(
+            onUnlocked: () {
+              setState(() => _unlocked = true);
+              widget.lockedNotifier?.value = false;
+            },
+          ),
       ],
     );
   }

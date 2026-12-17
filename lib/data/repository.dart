@@ -113,6 +113,7 @@ class AppRepository extends ChangeNotifier {
     final pinState = s.pinAttemptState();
     _pinFailures = pinState.failures;
     _pinLockedUntil = pinState.lockedUntil;
+    _recordSalesConsumedIds = s.loadRecordSalesConsumedIds().toSet();
     smsRules = _readBox('sms_rules', s.loadSmsRules);
     smsHistory = _readBox('sms_state_v2', s.loadSmsHistory);
     budgets = _readBox('budgets', s.loadBudgets);
@@ -664,6 +665,27 @@ class AppRepository extends ChangeNotifier {
     }
     await store.deleteSubscription(subscriptionId);
     await reload();
+  }
+
+  // ---------------- Record-sales link deduplication ----------------
+
+  /// Whether a `poolland://record-sales` event was already recorded.
+  bool isRecordSaleConsumed(String eventId) =>
+      _recordSalesConsumedIds.contains(eventId);
+
+  /// Persist [eventId] as recorded. Called only after its sale has
+  /// been saved — never on queueing, dismissing, or cancelling.
+  Future<void> markRecordSaleConsumed(String eventId) async {
+    _recordSalesConsumedIds =
+        (await store.markRecordSalesConsumed(eventId)).toSet();
+    notifyListeners();
+  }
+
+  /// Forget [eventId] again (its sale was undone).
+  Future<void> unmarkRecordSaleConsumed(String eventId) async {
+    _recordSalesConsumedIds =
+        (await store.unmarkRecordSalesConsumed(eventId)).toSet();
+    notifyListeners();
   }
 
   /// Delete a customer; [withData] also deletes their transactions and subscriptions.
@@ -1659,6 +1681,10 @@ class AppRepository extends ChangeNotifier {
   // failure, since every earlier failure was already persisted.
   int _pinFailures = 0;
   DateTime? _pinLockedUntil;
+
+  /// In-memory mirror of the persisted record-sales consumed ids
+  /// (loaded in _loadFrom, capped in LocalStore).
+  Set<String> _recordSalesConsumedIds = {};
 
   /// When PIN entry unlocks again after too many wrong attempts, or
   /// null when entry is currently allowed.

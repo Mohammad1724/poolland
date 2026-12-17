@@ -5,6 +5,7 @@ import '../../core/format_utils.dart';
 import '../../core/haptics.dart';
 import '../../core/jalali_utils.dart';
 import '../../core/money.dart';
+import '../../core/record_sales.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../data/store.dart';
@@ -25,12 +26,19 @@ class SellSubscriptionPage extends StatefulWidget {
     this.plan,
     this.renewFrom,
     this.existing,
+    this.recordSale,
   });
 
   final Customer? contact;
   final Plan? plan;
   final Subscription? renewFrom;
   final Subscription? existing;
+
+  /// Prefill from a `poolland://record-sales` queue event. The form
+  /// is the same manual sale/renewal form — same fields, same save
+  /// path, same Undo — with the panel's facts filled in for the user
+  /// to check. Mutually exclusive with [renewFrom]/[existing].
+  final RecordSalePrefill? recordSale;
 
   @override
   State<SellSubscriptionPage> createState() => _SellSubscriptionPageState();
@@ -61,10 +69,20 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
 
   /// One operation id per form instance: a double-tap or a retry after
   /// a failed write reuses it, so the repository records one sale.
-  final String _operationId = LocalStore.newId();
+  /// A record-sales event instead derives it from the event id, so
+  /// cancelling and re-opening the same event — or re-opening the
+  /// link after the consumed-id cap forgot it — still lands on the
+  /// original sale rather than recording a second one.
+  late final String _operationId;
 
   bool get isRenew => widget.renewFrom != null;
   bool get isEdit => widget.existing != null;
+
+  /// Renewal wording also for a link event of kind renewal, which
+  /// has no previous subscription in the ledger to renew from.
+  bool get _isRenewal =>
+      isRenew ||
+      widget.recordSale?.event.kind == RecordSaleKind.renewal;
 
   static String _volumeText(double? value) => value == null
       ? ''
@@ -81,6 +99,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
   @override
   void initState() {
     super.initState();
+    _operationId = widget.recordSale == null
+        ? LocalStore.newId()
+        : 'record-sales:${widget.recordSale!.event.eventId}';
     final repo = context.read<AppRepository>();
     _currency = repo.settings.baseCurrency;
     _receiveCurrency = repo.settings.baseCurrency;
@@ -166,6 +187,55 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
         price,
         decimals: Money.decimals(_receiveCurrency),
       );
+    } else if (widget.recordSale != null) {
+      // Link prefill: panel facts (username's customer, template,
+      // volume, expiry) filled in, money from the matched plan, and
+      // the payment left for the user to choose with the cash /
+      // credit / partial chips, exactly as a manual plan sale opens.
+      final prefill = widget.recordSale!;
+      final event = prefill.event;
+      _contact = prefill.customer;
+      _plan = prefill.plan;
+      _start = prefill.start;
+      _end = prefill.end;
+      // The end is the panel's expiry (or its duration from today);
+      // moving the start date must not silently shift it.
+      _manualEnd = true;
+      final days =
+          event.effectiveDurationDays(prefill.start) ??
+          prefill.end.difference(J.dateOnly(prefill.start)).inDays + 1;
+      _durationValue = days.clamp(1, 1825);
+      _unitIsMonth = false;
+      final plan = _plan;
+      if (plan != null) {
+        _title.text = plan.name;
+        _price.text = groupedNumber(
+          plan.price,
+          decimals: Money.decimals(plan.currency),
+        );
+        _currency = plan.currency;
+        _receiveCurrency = plan.currency;
+        _received.text = groupedNumber(
+          plan.price,
+          decimals: Money.decimals(_receiveCurrency),
+        );
+      } else if (event.templateName.isNotEmpty) {
+        _title.text = event.templateName;
+      }
+      // The panel's volume is the fact; the plan's is only a fallback
+      // for a template that did not state one.
+      _prefillVolume(
+        limit:
+            event.volumeGb ??
+            plan?.dataLimitGb ??
+            (plan == null ? null : planVolumeGbFromName(plan.name)),
+      );
+      // Anything the user still has to decide or fix starts visible,
+      // never hidden behind More details.
+      _detailsExpanded =
+          _contact == null ||
+          plan == null ||
+          prefill.end.isBefore(J.dateOnly(prefill.start));
     } else {
       _contact = widget.contact;
       final plan = _plan;
@@ -188,7 +258,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
         );
       }
     }
-    _end = editSub?.endDate ?? _computeEnd();
+    if (widget.recordSale == null) {
+      _end = editSub?.endDate ?? _computeEnd();
+    }
   }
 
   @override
@@ -227,14 +299,24 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
         _receiveCurrency = plan.currency;
         _durationValue = plan.durationValue;
         _unitIsMonth = plan.durationUnit == PlanDurationUnit.month;
-        _manualEnd = false;
-        _end = _computeEnd();
+        // A link event's panel expiry outranks the plan's duration:
+        // choosing a plan to get its price must not move the end
+        // date the panel already set. Without an expiry, the plan
+        // duration is exactly what should set the end.
+        if (widget.recordSale?.fixedEnd != true) {
+          _manualEnd = false;
+          _end = _computeEnd();
+        }
         _received.text = groupedNumber(
           plan.price,
           decimals: Money.decimals(_receiveCurrency),
         );
+        // Likewise the panel's stated volume outranks the plan's.
+        final eventVolume = widget.recordSale?.event.volumeGb;
         _dataLimit.text = _volumeText(
-          plan.dataLimitGb ?? planVolumeGbFromName(plan.name),
+          eventVolume ??
+              plan.dataLimitGb ??
+              planVolumeGbFromName(plan.name),
         );
       }
     });
@@ -262,6 +344,20 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       if (!_detailsExpanded && mounted) {
         setState(() => _detailsExpanded = true);
       }
+      return;
+    }
+    if (J.dateOnly(_end).isBefore(J.dateOnly(_start))) {
+      // A subscription cannot end before it starts. Reachable from a
+      // link whose panel expiry is already past; the dates are in
+      // More details, so open it and let the user fix them.
+      if (!_detailsExpanded && mounted) {
+        setState(() => _detailsExpanded = true);
+      }
+      showSnack(
+        context,
+        'The end date is before the start date.',
+        error: true,
+      );
       return;
     }
     // Resolved before the write: the page pops itself right after it, and
@@ -329,13 +425,45 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       usedGb: usedVolume,
       operationId: _operationId,
     );
+    // A link event is consumed only now, after its sale is saved.
+    // If marking it fails, stay in the form: saving again reuses the
+    // deterministic operation id and lands on this same sale, so the
+    // retry can finish the marking without recording anything twice.
+    final prefill = widget.recordSale;
+    if (prefill != null) {
+      try {
+        await prefill.onSaved(sold);
+      } catch (_) {
+        if (!mounted) return;
+        showMessengerSnack(
+          messenger,
+          'The sale is recorded, but the link event could not be '
+              'marked as done. Save again to retry.',
+          error: true,
+        );
+        return;
+      }
+    }
     if (!mounted) return;
     MoneyCelebration.recorded(context);
     showMessengerSnack(
       messenger,
-      isRenew ? 'Subscription renewed' : 'Sale recorded',
+      _isRenewal ? 'Subscription renewed' : 'Sale recorded',
       actionLabel: 'Undo',
-      onAction: () => repo.undoSale(sold.id),
+      onAction: () async {
+        try {
+          await repo.undoSale(sold.id);
+          // Undoing a link sale also un-consumes its event and puts
+          // it back in the queue, ready to record again.
+          await prefill?.onUndo(sold);
+        } catch (_) {
+          showMessengerSnack(
+            messenger,
+            'Undo failed. The sale is still recorded.',
+            error: true,
+          );
+        }
+      },
     );
     navigator.pop();
   }
@@ -350,7 +478,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
         title: Text(
           (isEdit
                   ? 'Edit subscription'
-                  : isRenew
+                  : _isRenewal
                   ? 'Renew subscription'
                   : 'Sell a subscription')
               .tr,
@@ -359,12 +487,12 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       bottomNavigationBar: FormActionBar(
         label: isEdit
             ? 'Save changes'
-            : isRenew
+            : _isRenewal
             ? 'Record renewal'
             : 'Record sale',
         icon: isEdit
             ? Icons.save_outlined
-            : isRenew
+            : _isRenewal
             ? Icons.autorenew_rounded
             : Icons.check_rounded,
         // A sale without a customer has nowhere to go: the account cannot be
@@ -382,6 +510,10 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
             children: [
+              if (widget.recordSale != null) ...[
+                _RecordSaleBanner(prefill: widget.recordSale!),
+                const SizedBox(height: 14),
+              ],
               // ---------- Customer ----------
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -406,10 +538,18 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                       final created = await Navigator.push<Customer>(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => const ContactEditPage(),
+                          builder: (_) => ContactEditPage(
+                            // From a link, the panel username is the
+                            // obvious customer name; still the user's
+                            // explicit save that creates the customer.
+                            initialName:
+                                widget.recordSale?.event.username,
+                          ),
                         ),
                       );
-                      if (created != null) setState(() => _contact = created);
+                      if (created != null && mounted) {
+                        setState(() => _contact = created);
+                      }
                     },
                     icon: const Icon(Icons.person_add_alt_1_rounded, size: 20),
                   ),
@@ -917,6 +1057,65 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Where this form's values came from, and what still needs the
+/// user's decision. The panel facts are prefilled, never trusted
+/// silently: amount and payment are always checked here.
+class _RecordSaleBanner extends StatelessWidget {
+  const _RecordSaleBanner({required this.prefill});
+
+  final RecordSalePrefill prefill;
+
+  @override
+  Widget build(BuildContext context) {
+    final event = prefill.event;
+    final lines = <String>[
+      'Filled from the sales link for {username}. Check the amount '
+              'and payment before saving.'
+          .trArgs({'username': event.username}),
+      if (prefill.customerAmbiguous)
+        'More than one customer matches this username. Select the '
+                'right one.'
+            .tr,
+      if (prefill.plan == null)
+        'No saved plan matches this template exactly. Select a plan '
+                'or enter the amount.'
+            .tr,
+    ];
+    return CardBox(
+      key: const ValueKey('record_sale_banner'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.link_rounded,
+            size: 20,
+            color: SemanticColors.of(context).primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in lines)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
+                      line,
+                      style: const TextStyle(
+                        fontSize: FontSizes.caption,
+                        height: 1.6,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

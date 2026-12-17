@@ -197,6 +197,12 @@ class _PinKey extends StatelessWidget {
         child: child,
       ),
     );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+    // Semantics, not Tooltip: the lock screen sits above the
+    // Navigator (see AppLockGate), so there is no Overlay ancestor
+    // for a Tooltip to float in — it throws while building. The
+    // label still names the key for screen readers.
+    return tooltip == null
+        ? button
+        : Semantics(button: true, label: tooltip, child: button);
   }
 }

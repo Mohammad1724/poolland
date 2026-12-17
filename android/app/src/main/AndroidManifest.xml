@@ -51,9 +51,34 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!--
+                Record-sales links are handled by hand over the
+                poolland/record_sales method channel (see
+                MainActivity). Flutter's built-in deep linking must
+                stay off: with no named routes it would try to open
+                the link path as a route on cold start instead of
+                letting Dart queue the events behind the PIN lock.
+            -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!--
+                poolland://record-sales?v=1&events=... — a batch of
+                panel sales for the confirmation queue. BROWSABLE so
+                the link also works tapped from a browser or chat;
+                nothing is recorded without the user saving each
+                sale in the app, and the PIN lock gates the queue.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="poolland" android:host="record-sales"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

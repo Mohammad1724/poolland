@@ -40,6 +40,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val PERMISSION_REQUEST_RECEIVE_SMS = 1021
         private const val SOUND_CHANNEL_NAME = "poolland/notification_sound"
         private const val SMS_CHANNEL_NAME = "poolland/sms"
+        private const val RECORD_SALES_CHANNEL_NAME = "poolland/record_sales"
         private const val WINDOW_SECURITY_CHANNEL_NAME = "poolland/window_security"
         private const val WINDOW_SECURITY_PREFS = "poolland_window_security"
         private const val WINDOW_SECURITY_KEY = "flag_secure"
@@ -50,6 +51,12 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingSmsPermissionResult: MethodChannel.Result? = null
     private var pendingReceiveSmsPermissionResult: MethodChannel.Result? = null
     private var smsMethodChannel: MethodChannel? = null
+    private var recordSalesMethodChannel: MethodChannel? = null
+
+    // A warm record-sales link waiting for Dart's ack (or its
+    // takePending call). Kept so a link that arrives before the Dart
+    // handler is registered is delivered, not dropped.
+    private var pendingRecordSalesLink: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -145,11 +152,42 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        // poolland://record-sales links. Only the URI string crosses
+        // to Dart; parsing, deduplication, the PIN gate, and every
+        // recording decision live there. A cold link stays on the
+        // launch intent until Dart takes it (repository ready); a
+        // warm link is pushed from onNewIntent and acked back.
+        val recordSalesChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            RECORD_SALES_CHANNEL_NAME,
+        )
+        recordSalesMethodChannel = recordSalesChannel
+        recordSalesChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "takePendingRecordSalesLink" -> {
+                    val link = pendingRecordSalesLink
+                        ?: recordSalesLink(intent)
+                    if (link != null) clearRecordSalesLink(link)
+                    result.success(link)
+                }
+                "ackRecordSalesLink" -> {
+                    val link = call.arguments as? String
+                    if (link != null) clearRecordSalesLink(link)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        recordSalesLink(intent)?.let { link ->
+            pendingRecordSalesLink = link
+            recordSalesMethodChannel?.invokeMethod("recordSalesLink", link)
+        }
         val payload = pendingSmsNotification(intent) ?: return
         smsMethodChannel?.invokeMethod(
             SmsArrivalContract.METHOD_NOTIFICATION_TAPPED,
@@ -277,6 +315,31 @@ class MainActivity : FlutterFragmentActivity() {
         }
         clearPendingSmsNotification()
         return true
+    }
+
+    // The record-sales URI an intent carries, or null. The manifest
+    // intent filter already restricts delivery to this scheme/host;
+    // checking again keeps a stray explicit intent from feeding Dart
+    // something that is not a contract link at all.
+    private fun recordSalesLink(source: Intent?): String? {
+        if (source?.action != Intent.ACTION_VIEW) return null
+        val data = source.data ?: return null
+        if (data.scheme != "poolland" || data.host != "record-sales") {
+            return null
+        }
+        return data.toString()
+    }
+
+    // Drop a delivered link so the same intent is never handed over
+    // twice. Only the matching link is cleared: a newer link that
+    // arrived in the meantime stays pending.
+    private fun clearRecordSalesLink(link: String) {
+        if (pendingRecordSalesLink == link) pendingRecordSalesLink = null
+        val current = intent ?: return
+        if (recordSalesLink(current) == link) {
+            current.action = null
+            current.data = null
+        }
     }
 
     private fun requestReadSmsPermission(result: MethodChannel.Result) {

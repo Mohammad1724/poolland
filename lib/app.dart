@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
@@ -5,12 +7,15 @@ import 'package:provider/provider.dart';
 import 'core/localization.dart';
 import 'core/notifications/notify.dart';
 import 'core/platform_info.dart';
+import 'core/record_sales_controller.dart';
+import 'core/record_sales_link.dart';
 import 'data/repository.dart';
 import 'ui/design.dart';
 import 'ui/home_shell.dart';
 import 'ui/lock/lock_screen.dart';
 import 'ui/onboarding.dart';
 import 'ui/permissions_intro_page.dart';
+import 'ui/record_sales_coordinator.dart';
 import 'ui/theme.dart';
 
 class VpnLedgerApp extends StatefulWidget {
@@ -22,24 +27,72 @@ class VpnLedgerApp extends StatefulWidget {
 
 class _VpnLedgerAppState extends State<VpnLedgerApp> {
   late final AppRepository _repo;
+  late final RecordSalesController _recordSales;
   late Future<void> _initialization;
+
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+  /// True until AppLockGate reports otherwise: fail closed, so the
+  /// record-sales queue can never flash before the lock state is
+  /// known.
+  final _lockedNotifier = ValueNotifier<bool>(true);
+
+  StreamSubscription<String>? _recordSalesLinkSubscription;
+  bool _recordSalesLinksStarted = false;
 
   @override
   void initState() {
     super.initState();
     _repo = AppRepository();
+    _recordSales = RecordSalesController(_repo);
     _initialization = _repo.init();
+    _startRecordSalesLinksWhenReady(_initialization);
   }
 
   @override
   void dispose() {
+    _recordSalesLinkSubscription?.cancel();
+    _recordSales.dispose();
+    _lockedNotifier.dispose();
     _repo.dispose();
     super.dispose();
   }
 
   void _retryInitialization() {
     setState(() => _initialization = _repo.init());
+    _startRecordSalesLinksWhenReady(_initialization);
   }
+
+  /// Links are ingested only once the repository (and with it the
+  /// consumed-id list) is loaded. Until then the native side holds a
+  /// cold link on the launch intent and the link source buffers warm
+  /// ones, so nothing is lost to startup order — and a failed init
+  /// leaves them buffered for the retry.
+  void _startRecordSalesLinksWhenReady(Future<void> initialization) {
+    initialization.then((_) {
+      if (!mounted || _recordSalesLinksStarted) return;
+      _recordSalesLinksStarted = true;
+      _recordSalesLinkSubscription = recordSalesLinks.links.listen(
+        _recordSales.ingest,
+      );
+      for (final uri in recordSalesLinks.takeBufferedLinks()) {
+        _recordSales.ingest(uri);
+      }
+      recordSalesLinks.takePendingLink().then((uri) {
+        if (uri != null) _recordSales.ingest(uri);
+      });
+    }, onError: (_) {});
+  }
+
+  /// Setup finished and the one-time permissions intro behind us:
+  /// the same condition that puts HomeShell on screen. The queue
+  /// additionally waits for the PIN lock (see _materialApp).
+  bool get _homeReady =>
+      _repo.isReady &&
+      _repo.settings.setupDone &&
+      (_repo.settings.permissionsIntroDone ||
+          (!reminder.supported && !isAndroidPlatform));
 
   @override
   Widget build(BuildContext context) {
@@ -77,8 +130,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
                     ? const OnboardingPage()
                     // Show the one-time intro wherever the app can request
                     // at least one runtime permission (notifications or SMS).
-                    : (settings.permissionsIntroDone ||
-                          (!reminder.supported && !isAndroidPlatform))
+                    : _homeReady
                     ? const HomeShell()
                     : const PermissionsIntroPage(),
                 // The lock has to sit above the Navigator, not inside `home`:
@@ -101,6 +153,10 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   }) {
     AppLocalization.languageCode = locale.languageCode;
     return MaterialApp(
+      // The record-sales coordinator pushes its queue and shows its
+      // notices through these keys, from above the Navigator.
+      navigatorKey: _navigatorKey,
+      scaffoldMessengerKey: _messengerKey,
       title: 'Poolland — VPN Seller Ledger'.tr,
       debugShowCheckedModeBanner: false,
       locale: locale,
@@ -123,7 +179,24 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
           textDirection: locale.languageCode == 'fa'
               ? TextDirection.rtl
               : TextDirection.ltr,
-          child: lockable ? AppLockGate(child: content) : content,
+          child: lockable
+              ? RecordSalesCoordinator(
+                  controller: _recordSales,
+                  navigatorKey: _navigatorKey,
+                  messengerKey: _messengerKey,
+                  lockedListenable: _lockedNotifier,
+                  readinessListenable: _repo,
+                  // The queue waits for setup, the permissions intro,
+                  // and the PIN: a link opened on a locked phone
+                  // shows the lock screen, and the queue only after
+                  // unlock.
+                  isReady: () => _homeReady && !_lockedNotifier.value,
+                  child: AppLockGate(
+                    lockedNotifier: _lockedNotifier,
+                    child: content,
+                  ),
+                )
+              : content,
         );
       },
       home: home,
