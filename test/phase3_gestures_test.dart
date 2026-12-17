@@ -155,8 +155,15 @@ void main() {
       await tester.pumpWidget(wrap(const CustomersPage()));
       await tester.pumpAndSettle();
 
-      final rows = find.byType(Dismissible).evaluate().length;
-      expect(rows, greaterThan(0), reason: 'the list must have swipable rows');
+      expect(
+        find.byType(Dismissible).evaluate().length,
+        greaterThan(0),
+        reason: 'the list must have swipable rows',
+      );
+      // Baseline for the no-delete check at the end. The number of built
+      // Dismissible rows is not usable for that: the list is lazy, so it
+      // depends on scroll position and on how many fixtures were seeded.
+      final customerCount = repo.customers.length;
 
       // Right: money coming in.
       await tester.drag(find.byType(Dismissible).first, const Offset(260, 0));
@@ -218,9 +225,10 @@ void main() {
 
       await closeSheet(tester);
 
-      // A swipe is a shortcut, never a delete: the row is still there, and so
-      // is every other row.
-      expect(find.byType(Dismissible).evaluate().length, rows);
+      // A swipe is a shortcut, never a delete: the swiped row is still
+      // there, and no customer was removed.
+      expect(otherRow, findsOneWidget);
+      expect(repo.customers.length, customerCount);
       expect(tester.takeException(), isNull);
     });
   });
