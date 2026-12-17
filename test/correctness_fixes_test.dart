@@ -108,7 +108,18 @@ void main() {
       // The avatar falls back to a placeholder rather than asking an empty
       // string for its first character. Urgency sorting no longer puts the
       // blank row first, so scroll it into the lazy list first.
-      await tester.scrollUntilVisible(find.text('؟'), 300);
+      // Explicit scrollable: the search field is a second Scrollable, so the
+      // default finder matches many once the row is not built yet.
+      await tester.scrollUntilVisible(
+        find.text('؟'),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('؟'), findsOneWidget);
       // The rest of the ledger is still listed: one blank record does not take

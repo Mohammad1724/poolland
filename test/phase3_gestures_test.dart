@@ -167,7 +167,18 @@ void main() {
       // Telegram / copy text through platform channels).
       final debtor = repo.customers.firstWhere((c) => repo.balanceOf(c) > 0.5);
       final debtorRow = find.byKey(ValueKey('customer-swipe-${debtor.id}'));
-      await tester.scrollUntilVisible(debtorRow, 200);
+      // Explicit scrollable: the search field is a second Scrollable, so the
+      // default finder matches many once the row is not built yet.
+      await tester.scrollUntilVisible(
+        debtorRow,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       await tester.drag(debtorRow, const Offset(-120, 0));
       await tester.pump();
@@ -180,7 +191,16 @@ void main() {
         (c) => repo.balanceOf(c) <= 0.5,
       );
       final otherRow = find.byKey(ValueKey('customer-swipe-${other.id}'));
-      await tester.scrollUntilVisible(otherRow, 200);
+      await tester.scrollUntilVisible(
+        otherRow,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       await tester.drag(otherRow, const Offset(-260, 0));
       await tester.pumpAndSettle();
