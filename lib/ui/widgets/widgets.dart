@@ -683,6 +683,7 @@ class AmountField extends StatelessWidget {
     this.validator,
     this.onChanged,
     this.livePreview = true,
+    this.enabled = true,
     this.textInputAction = TextInputAction.done,
   });
 
@@ -704,11 +705,16 @@ class AmountField extends StatelessWidget {
   /// so users always see the value that will actually be saved.
   final bool livePreview;
 
+  /// False greys the field out and removes it from focus/semantics
+  /// interaction (e.g. a settled balance forces the amount to zero).
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
     final decimals = Money.decimals(currency ?? Money.baseCurrency);
     final field = TextFormField(
       controller: controller,
+      enabled: enabled,
       autofocus: autofocus,
       textInputAction: textInputAction,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -1440,6 +1446,14 @@ class TxnTile extends StatelessWidget {
     // display time so they never leak into the Persian UI. User-typed
     // notes pass through untouched.
     String displayNote(String raw) {
+      // Adjustment notes are stored as the English key plus the user's
+      // optional words («Balance adjustment: اشتباه ثبت شده بود»).
+      const adjustmentPrefix = 'Balance adjustment';
+      if (raw == adjustmentPrefix) return adjustmentPrefix.tr;
+      if (raw.startsWith('$adjustmentPrefix: ')) {
+        return '${adjustmentPrefix.tr}: '
+            '${raw.substring(adjustmentPrefix.length + 2)}';
+      }
       for (final prefix in ['Sale: ', 'Renewal: ', 'Payment for ']) {
         if (raw.startsWith(prefix)) {
           final key = '${prefix.trim()} {plan}';
@@ -1468,7 +1482,15 @@ class TxnTile extends StatelessWidget {
       ),
     );
     final catText = catParts.join(' › ');
-    final title = catText.isNotEmpty ? catText : (hasNote ? noteText : '—');
+    final isAdjustment = txn.kind == TxnKind.adjustment;
+    // A correction has no category; naming the row after the kind
+    // («اصلاح مانده») instead of «بدون دسته‌بندی» says what it is, and
+    // the user's note rides in the subtitle below.
+    final title = isAdjustment
+        ? 'Balance adjustment'.tr
+        : catText.isNotEmpty
+        ? catText
+        : (hasNote ? noteText : '—');
     final hasTime = txn.date.hour != 0 || txn.date.minute != 0;
     // Personal rows have no customer concept, and «No customer» is noise
     // everywhere; cash/credit and the note ride in the same subtitle line
@@ -1484,11 +1506,28 @@ class TxnTile extends StatelessWidget {
       J.d(txn.date),
       if (hasTime) Fmt.clock(txn.date),
       if (showCust) customerName!,
+      // Direction in words, so the signed amount is never the only
+      // clue which way the debt moved.
+      if (isAdjustment)
+        (txn.credit ? 'Debt increased' : 'Debt decreased').tr,
       if (hasNote && noteText != title) noteText,
       if (txn.kind.isProfitKind) (txn.credit ? 'Credit'.tr : 'Cash'.tr),
       if (txn.kind == TxnKind.refund)
         (txn.credit ? 'Debt cancellation' : 'Cash refund').tr,
     ].join(' • ');
+
+    // Signed amount: money in positive, money out negative. An
+    // adjustment signs by debt direction instead — debt up positive,
+    // debt down negative — matching Ledger.balanceEffect.
+    final signedAmount =
+        txn.amount *
+        switch (txn.kind) {
+          TxnKind.income || TxnKind.receive => 1,
+          TxnKind.expense ||
+          TxnKind.refund ||
+          TxnKind.payablePayment => -1,
+          TxnKind.adjustment => txn.credit ? 1 : -1,
+        };
 
     return ListTile(
       onTap: onTap,
@@ -1529,23 +1568,10 @@ class TxnTile extends StatelessWidget {
             // expense copies a negative number — matching what the eye sees
             // and what spreadsheets expect.
             CopyMoney(
-              value:
-                  txn.amount *
-                  switch (txn.kind) {
-                    TxnKind.income || TxnKind.receive => 1,
-                    TxnKind.expense ||
-                    TxnKind.refund ||
-                    TxnKind.payablePayment => -1,
-                  },
+              value: signedAmount,
               child: Text(
                 Money.text(
-                  txn.amount *
-                      switch (txn.kind) {
-                        TxnKind.income || TxnKind.receive => 1,
-                        TxnKind.expense ||
-                        TxnKind.refund ||
-                        TxnKind.payablePayment => -1,
-                      },
+                  signedAmount,
                   currency: txn.currency,
                   signed: false,
                   compact: compactAmounts,

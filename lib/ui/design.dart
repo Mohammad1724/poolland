@@ -764,6 +764,9 @@ extension TxnKindSemanticColor on TxnKind {
     TxnKind.receive => c.receivable,
     TxnKind.refund => c.warning,
     TxnKind.payablePayment => c.cash,
+    // Neutral on purpose: a correction is neither money in nor out,
+    // so it must not borrow the revenue/expense colours.
+    TxnKind.adjustment => c.muted,
   };
 }
 

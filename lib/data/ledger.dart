@@ -325,6 +325,12 @@ class Ledger {
         case TxnKind.payablePayment:
           payablePayments += v;
           break;
+        case TxnKind.adjustment:
+          // Balance correction only. It must not touch income, sales,
+          // expense, refunds, receipts, or cash — counting it anywhere
+          // here would distort the very reports it exists to protect.
+          // (txnCount above still counts the row: it is a real entry.)
+          break;
       }
     }
     return Summary(
@@ -384,6 +390,10 @@ class Ledger {
         return t.credit ? -v : 0;
       case TxnKind.payablePayment:
         return v;
+      case TxnKind.adjustment:
+        // The whole point of the kind: move the balance, nothing else.
+        // credit=true means the contact owes more, false means less.
+        return t.credit ? v : -v;
     }
   }
 
@@ -463,6 +473,8 @@ class Ledger {
         // cancellation) moves the balance; a cash refund does not.
         TxnKind.refund => t.credit ? -t.amount : 0.0,
         TxnKind.payablePayment => t.amount,
+        // Mirrors [balanceEffect] in the entry's own currency.
+        TxnKind.adjustment => t.credit ? t.amount : -t.amount,
       };
       if (delta != 0) map[t.currency] = (map[t.currency] ?? 0) + delta;
     }

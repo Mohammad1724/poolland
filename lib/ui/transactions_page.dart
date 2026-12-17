@@ -204,6 +204,11 @@ class _TransactionsPageState extends State<TransactionsPage> {
         final matchCategory = Fmt.normalizeDigits(
           repo.categoryName(t.categoryId).toLowerCase(),
         ).contains(q);
+        // Kind label too: a correction has no category and its stored
+        // note prefix is English, so «اصلاح مانده» must match the kind.
+        final matchKind =
+            Fmt.normalizeDigits(t.kind.label.toLowerCase()).contains(q) ||
+            Fmt.normalizeDigits(t.kind.shortLabel.toLowerCase()).contains(q);
         final matchAmount = t.amount.toStringAsFixed(0).contains(q);
         final smsBank = repo.smsHistoryForTxn(t.id)?.bankName ?? '';
         final matchBank =
@@ -213,6 +218,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         if (!matchNote &&
             !matchCustomer &&
             !matchCategory &&
+            !matchKind &&
             !matchAmount &&
             !matchBank) {
           return false;
@@ -483,13 +489,18 @@ class _TransactionsPageState extends State<TransactionsPage> {
                       itemCount: groupList.length,
                       itemBuilder: (context, groupIndex) {
                         final entry = groupList[groupIndex];
+                        // An adjustment signs by direction (debt up
+                        // positive, down negative), like its tile;
+                        // every other kind keeps the in/out sign.
                         final dayTotal = entry.value.fold<double>(
                           0,
                           (a, t) =>
                               a +
-                              (t.kind == TxnKind.expense ||
-                                      t.kind == TxnKind.refund ||
-                                      t.kind == TxnKind.payablePayment
+                              (t.kind == TxnKind.adjustment
+                                  ? Ledger.balanceEffect(t)
+                                  : t.kind == TxnKind.expense ||
+                                        t.kind == TxnKind.refund ||
+                                        t.kind == TxnKind.payablePayment
                                   ? -Ledger.base(t)
                                   : Ledger.base(t)),
                         );

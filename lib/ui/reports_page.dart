@@ -3018,6 +3018,7 @@ class _ReportsPageState extends State<ReportsPage> {
               TxnKind.receive => 'Receive',
               TxnKind.refund => 'Refund',
               TxnKind.payablePayment => 'Paid out',
+              TxnKind.adjustment => 'Balance adjustment',
             },
             // Plain numbers, not grouped text, so the spreadsheet can
             // sum the column.
@@ -3037,6 +3038,8 @@ class _ReportsPageState extends State<ReportsPage> {
               TxnKind.income || TxnKind.expense => t.credit ? 'Credit' : 'Cash',
               TxnKind.refund => t.credit ? 'Debt cancellation' : 'Cash refund',
               TxnKind.receive || TxnKind.payablePayment => 'Cash',
+              TxnKind.adjustment =>
+                t.credit ? 'Debt increased' : 'Debt decreased',
             },
             t.scope.name,
             t.note,

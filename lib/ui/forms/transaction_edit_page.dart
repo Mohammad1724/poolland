@@ -114,8 +114,13 @@ class _TransactionEditPageState extends State<TransactionEditPage>
 
   /// Cash-vs-credit choice: income/expense as before, plus refund, where
   /// credit means cancelling the customer's debt instead of handing cash
-  /// back (the unpaid part of a cancelled credit sale).
-  bool get _showsPayMode => _needsCategory || _kind == TxnKind.refund;
+  /// back (the unpaid part of a cancelled credit sale), plus adjustment,
+  /// where the same flag is the correction direction (debt up/down) and
+  /// must survive an edit instead of being reset to false on save.
+  bool get _showsPayMode =>
+      _needsCategory ||
+      _kind == TxnKind.refund ||
+      _kind == TxnKind.adjustment;
 
   TxnKind? get _categoryKind => switch (_kind) {
     TxnKind.income || TxnKind.receive => TxnKind.income,
@@ -297,6 +302,10 @@ class _TransactionEditPageState extends State<TransactionEditPage>
   }
 
   void _applyScope(AppRepository repo, TxnScope sc) {
+    // A balance correction is always a business entry against a
+    // customer; sliding it to personal would silently rewrite it into
+    // an expense and drop the customer and direction.
+    if (_kind == TxnKind.adjustment && sc != TxnScope.business) return;
     _scope = sc;
     if (_scope == TxnScope.personal) {
       _customer = null;
@@ -349,6 +358,11 @@ class _TransactionEditPageState extends State<TransactionEditPage>
   }
 
   void _handleHorizontalDragStart(DragStartDetails details) {
+    // No scope slide for a balance correction (see _applyScope).
+    if (_kind == TxnKind.adjustment) {
+      _gestureConsumed = true;
+      return;
+    }
     if (_scopeAnim.isAnimating) {
       _scopeAnim.stop();
     }
@@ -493,6 +507,9 @@ class _TransactionEditPageState extends State<TransactionEditPage>
   }
 
   void _applyRecent(Txn t, AppRepository repo) {
+    // Corrections are never presets (recentDistinctTxns already
+    // excludes them; this keeps the form safe if that ever changes).
+    if (t.kind == TxnKind.adjustment) return;
     Haptics.selection();
     setState(() {
       _kind = t.kind;
@@ -541,7 +558,8 @@ class _TransactionEditPageState extends State<TransactionEditPage>
     if (_formKey.currentState?.validate() != true) return;
     if ((_kind == TxnKind.payablePayment ||
             _kind == TxnKind.receive ||
-            _kind == TxnKind.refund) &&
+            _kind == TxnKind.refund ||
+            _kind == TxnKind.adjustment) &&
         _customer == null) {
       showSnack(context, 'Select a contact for this payment', error: true);
       return;
@@ -742,19 +760,30 @@ class _TransactionEditPageState extends State<TransactionEditPage>
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
               children: [
                 // -------- 1. Magnetic Scope Switcher (Business / Personal) --------
-                AnimatedBuilder(
-                  animation: _scopeAnim,
-                  builder: (context, _) => ScopeMagneticBar(
-                    personalProgress: _personalProgress,
-                    onSelectScope: (sc) => _changeScopeByTap(repo, sc),
+                // Hidden for a balance correction: it is business-only,
+                // so offering the slide would only invite losing it.
+                if (_kind != TxnKind.adjustment)
+                  AnimatedBuilder(
+                    animation: _scopeAnim,
+                    builder: (context, _) => ScopeMagneticBar(
+                      personalProgress: _personalProgress,
+                      onSelectScope: (sc) => _changeScopeByTap(repo, sc),
+                    ),
                   ),
-                ),
 
                 // -------- 2. Business Kind Strip (when in Business scope) --------
                 if (_scope == TxnScope.business) ...[
                   const SizedBox(height: 10),
                   TxnKindStrip(
-                    kinds: TxnKind.values,
+                    // Adjustment is not a manual kind: it is created
+                    // only from the customer balance sheet. Editing an
+                    // existing correction shows its own tile alone, so
+                    // the kind is visible and cannot be changed away.
+                    kinds: _kind == TxnKind.adjustment
+                        ? const [TxnKind.adjustment]
+                        : TxnKind.values
+                              .where((k) => k != TxnKind.adjustment)
+                              .toList(),
                     selected: _kind,
                     onSelect: (k) => setState(() {
                       _kind = k;
@@ -1114,19 +1143,36 @@ class _TransactionEditPageState extends State<TransactionEditPage>
             segments: [
               ButtonSegment(
                 value: false,
-                icon: const Icon(
-                  Icons.account_balance_wallet_outlined,
+                icon: Icon(
+                  _kind == TxnKind.adjustment
+                      ? Icons.trending_down_rounded
+                      : Icons.account_balance_wallet_outlined,
                   size: 18,
                 ),
                 label: Text(
-                  (_kind == TxnKind.refund ? 'Cash refund' : 'Cash').tr,
+                  (_kind == TxnKind.adjustment
+                          ? 'Debt decreased'
+                          : _kind == TxnKind.refund
+                          ? 'Cash refund'
+                          : 'Cash')
+                      .tr,
                 ),
               ),
               ButtonSegment(
                 value: true,
-                icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                icon: Icon(
+                  _kind == TxnKind.adjustment
+                      ? Icons.trending_up_rounded
+                      : Icons.receipt_long_outlined,
+                  size: 18,
+                ),
                 label: Text(
-                  (_kind == TxnKind.refund ? 'Debt cancellation' : 'Credit').tr,
+                  (_kind == TxnKind.adjustment
+                          ? 'Debt increased'
+                          : _kind == TxnKind.refund
+                          ? 'Debt cancellation'
+                          : 'Credit')
+                      .tr,
                 ),
               ),
             ],
@@ -1215,6 +1261,9 @@ class _TransactionEditPageState extends State<TransactionEditPage>
 
   String get _payModeHint {
     final amount = parseAmount(_amount.text);
+    if (_kind == TxnKind.adjustment) {
+      return 'No cash moves; only the customer balance changes.'.tr;
+    }
     if (_kind == TxnKind.refund) {
       return (_credit
               ? 'No cash moves; this amount is deducted from the customer\'s debt.'

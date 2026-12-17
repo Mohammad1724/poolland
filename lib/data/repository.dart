@@ -318,6 +318,10 @@ class AppRepository extends ChangeNotifier {
     final seen = <String>{};
     final out = <Txn>[];
     for (final t in transactions) {
+      // A balance correction is not a repeatable entry: offering it as a
+      // one-tap preset would let a correction be cloned into a new one
+      // without going through the adjustment sheet.
+      if (t.kind == TxnKind.adjustment) continue;
       final key =
           '${t.kind.name}|${t.scope.name}|${t.categoryId}|${t.customerId}|'
           '${t.note}|${t.amount.round()}';
@@ -967,6 +971,54 @@ class AppRepository extends ChangeNotifier {
     await store.deleteTxn(id);
     transactions = transactions.where((t) => t.id != id).toList();
     notifyListeners();
+  }
+
+  /// Correct [customer]'s balance to [targetBalance] (base currency,
+  /// positive = debtor, negative = creditor) by recording one
+  /// [TxnKind.adjustment] entry for the difference.
+  ///
+  /// This is the audit-safe way to fix a wrong balance: the correction
+  /// is a visible, dated, deletable row in the customer's history, and
+  /// because an adjustment is neither income nor expense nor cash, it
+  /// cannot distort profit, sales, category, or cash reports. Deleting
+  /// the returned entry restores the previous balance exactly.
+  ///
+  /// Returns null (and records nothing) when the balance already
+  /// matches the target within half a base unit — the same threshold
+  /// the debtor/creditor lists use for "settled" — or when the target
+  /// is not a finite number.
+  Future<Txn?> adjustCustomerBalance(
+    Customer customer,
+    double targetBalance, {
+    String note = '',
+  }) async {
+    if (!targetBalance.isFinite) return null;
+    final diff = targetBalance - balanceOf(customer);
+    if (diff.abs() < 0.5) return null;
+    final now = DateTime.now();
+    final trimmed = note.trim();
+    return addTxn(
+      Txn(
+        id: LocalStore.newId(),
+        kind: TxnKind.adjustment,
+        amount: diff.abs(),
+        currency: settings.baseCurrency,
+        rateToBase: settings.base.rateToBase,
+        date: now,
+        categoryId: null,
+        customerId: customer.id,
+        // Direction lives in `credit`: true raises the balance (more
+        // debtor), false lowers it. See Ledger.balanceEffect.
+        credit: diff > 0,
+        scope: TxnScope.business,
+        // Stored as the English key like other generated notes, so the
+        // tile/PDF can translate the prefix and keep the user's words.
+        note: trimmed.isEmpty
+            ? 'Balance adjustment'
+            : 'Balance adjustment: $trimmed',
+        createdAt: now,
+      ),
+    );
   }
 
   // ================= Personal finance =================

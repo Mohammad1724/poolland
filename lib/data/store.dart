@@ -756,8 +756,12 @@ class LocalStore {
       required: false,
       validateRaw: (r) {
         requireKeys(r, 'recurring', ['title', 'amount', 'startDate']);
+        // Recurring rules only ever post income/expense; anything else
+        // (a balance adjustment above all) must not sneak in via a
+        // crafted backup and post itself on schedule.
         checkEnum(r['kind'], 'recurring kind', [
-          for (final k in TxnKind.values) k.name,
+          TxnKind.income.name,
+          TxnKind.expense.name,
         ]);
         checkEnum(r['scope'], 'recurring scope', [
           for (final s in TxnScope.values) s.name,
@@ -793,7 +797,8 @@ class LocalStore {
       validateRaw: (r) {
         requireKeys(r, 'quickExpenses', ['label']);
         checkEnum(r['kind'], 'quick-expense kind', [
-          for (final k in TxnKind.values) k.name,
+          TxnKind.income.name,
+          TxnKind.expense.name,
         ]);
         checkEnum(r['scope'], 'quick-expense scope', [
           for (final s in TxnScope.values) s.name,

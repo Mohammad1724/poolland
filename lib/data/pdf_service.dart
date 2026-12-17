@@ -39,6 +39,7 @@ class PdfService {
           TxnKind.receive => 'Receive',
           TxnKind.refund => 'Refund',
           TxnKind.payablePayment => 'Paid out',
+          TxnKind.adjustment => 'Balance adjustment',
         }
       : switch (kind) {
           TxnKind.income => 'Sale / income',
@@ -46,7 +47,20 @@ class PdfService {
           TxnKind.receive => 'Customer payment',
           TxnKind.refund => 'Refund to customer',
           TxnKind.payablePayment => 'Payable settlement',
+          TxnKind.adjustment => 'Balance adjustment',
         };
+
+  /// Stored adjustment notes carry the English key as a prefix
+  /// («Balance adjustment: …»); translate that prefix for the PDF and
+  /// keep the user's own words untouched, like the transaction tile.
+  static String _displayNote(String note, String Function(String) tr) {
+    const prefix = 'Balance adjustment';
+    if (note == prefix) return tr(prefix);
+    if (note.startsWith('$prefix: ')) {
+      return '${tr(prefix)}: ${note.substring(prefix.length + 2)}';
+    }
+    return note;
+  }
 
   static pw.Widget _t(
     String text, {
@@ -524,7 +538,9 @@ class PdfService {
                     (t) => [
                       J.d(t.date, persian: persianDigits),
                       tr(_kindLabel(t.kind, short: true)),
-                      t.note.isEmpty ? repo.categoryName(t.categoryId) : t.note,
+                      t.note.isEmpty
+                          ? repo.categoryName(t.categoryId)
+                          : _displayNote(t.note, tr),
                       t.customerId == null
                           ? '-'
                           : repo.customerName(t.customerId),
@@ -537,6 +553,9 @@ class PdfService {
                           t.credit ? 'Debt cancellation' : 'Cash refund',
                         ),
                         TxnKind.receive || TxnKind.payablePayment => tr('Cash'),
+                        TxnKind.adjustment => tr(
+                          t.credit ? 'Debt increased' : 'Debt decreased',
+                        ),
                       },
                     ],
                   )
@@ -635,7 +654,9 @@ class PdfService {
       } else {
         creditTotal += -effect;
       }
-      final description = t.note.isEmpty ? tr(_kindLabel(t.kind)) : t.note;
+      final description = t.note.isEmpty
+          ? tr(_kindLabel(t.kind))
+          : _displayNote(t.note, tr);
       rows.add([
         J.d(t.date, persian: persianDigits),
         // Cash sales and cash refunds do not move the balance, so both

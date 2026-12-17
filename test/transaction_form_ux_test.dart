@@ -89,6 +89,42 @@ void main() {
     for (final label in ['Income', 'Expense', 'Receive', 'Refund', 'Paid out']) {
       expect(find.text(label), findsOneWidget, reason: '$label tile missing');
     }
+    // Balance corrections are created from the customer sheet only,
+    // never picked manually here.
+    expect(find.text('Balance adjustment'), findsNothing);
+  });
+
+  testWidgets('editing an adjustment keeps kind and direction', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final customer = repo.customers.first;
+    final adjustment = Txn(
+      id: 'adj-edit-1',
+      kind: TxnKind.adjustment,
+      amount: 720000,
+      date: DateTime(2026, 12, 17),
+      customerId: customer.id,
+      credit: false,
+      note: 'Balance adjustment',
+      createdAt: DateTime(2026, 12, 17),
+    );
+    await tester.pumpWidget(
+      wrap(TransactionEditPage(existing: adjustment)),
+    );
+    await tester.pumpAndSettle();
+
+    // Its own tile alone, direction choice visible, no scope slide
+    // that could rewrite it into a personal expense. Saving is not
+    // tapped: widget tests never write Hive.
+    expect(find.text('Balance adjustment'), findsOneWidget);
+    expect(find.text('Income'), findsNothing);
+    expect(find.text('Debt decreased'), findsOneWidget);
+    expect(find.text('Debt increased'), findsOneWidget);
+    expect(find.byKey(const ValueKey('txn_scope_switcher')), findsNothing);
+    expect(tester.takeException(), isNull);
     // The scope selector stays a real 48dp control (touch-target contract).
     final scope = tester.getSize(
       find.byKey(const ValueKey('txn_scope_switcher')),

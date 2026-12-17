@@ -765,6 +765,11 @@ enum TxnKind {
   refund, // Refund to a customer: cash (credit=false) reduces revenue and
   // cash; debt cancellation (credit=true) reduces the receivable only.
   payablePayment, // Cash paid to settle a supplier/contact payable.
+  adjustment, // Balance correction only: credit=true raises the contact
+  // balance (more debtor), credit=false lowers it. No cash moves and it
+  // is never income, expense, sale, refund, or a receipt — it exists so
+  // a wrong balance can be fixed with an audit trail instead of by
+  // inventing a sale or a payment that never happened.
 }
 
 extension TxnKindX on TxnKind {
@@ -774,6 +779,7 @@ extension TxnKindX on TxnKind {
     TxnKind.receive => 'Customer payment',
     TxnKind.refund => 'Refund to customer',
     TxnKind.payablePayment => 'Payable settlement',
+    TxnKind.adjustment => 'Balance adjustment',
   }.tr;
 
   String get shortLabel => switch (this) {
@@ -782,6 +788,7 @@ extension TxnKindX on TxnKind {
     TxnKind.receive => 'Receive',
     TxnKind.refund => 'Refund',
     TxnKind.payablePayment => 'Paid out',
+    TxnKind.adjustment => 'Balance adjustment',
   }.tr;
 
   IconData get icon => switch (this) {
@@ -790,6 +797,7 @@ extension TxnKindX on TxnKind {
     TxnKind.receive => Icons.call_received_rounded,
     TxnKind.refund => Icons.currency_exchange_rounded,
     TxnKind.payablePayment => Icons.payments_outlined,
+    TxnKind.adjustment => Icons.tune_rounded,
   };
 
 
@@ -810,6 +818,7 @@ class Txn {
   final String? subscriptionId;
   final bool
   credit; // For income/expense, true means charged to the customer’s account.
+  // For an adjustment, true raises the balance and false lowers it.
   final TxnScope scope; // Business or personal (business profit includes business transactions only).
   final String note;
   final DateTime createdAt;
@@ -841,6 +850,9 @@ class Txn {
     TxnKind.expense => credit ? 0 : -1,
     TxnKind.refund => credit ? 0 : -1,
     TxnKind.payablePayment => -1,
+    // A correction moves no cash in either direction; `credit` only
+    // says which way the contact balance moves.
+    TxnKind.adjustment => 0,
   };
 
   bool get isCash => cashDirection != 0;

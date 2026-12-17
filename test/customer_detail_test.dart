@@ -136,6 +136,8 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('customer_header_menu')));
     await tester.pumpAndSettle();
+    // Menu item plus the status-card affordance behind it.
+    expect(find.text('Balance adjustment'), findsAtLeastNWidgets(2));
     expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Copy summary'), findsOneWidget);
     expect(find.text('PDF statement'), findsOneWidget);
@@ -428,6 +430,87 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('دریافت بدهی'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('status card opens balance adjustment sheet', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      wrap(
+        CustomerDetailPage(customer: bare('debtor-720', 720000)),
+        fa: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.byKey(const ValueKey('customer_status_card')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Current balance and state, amount prefilled, no change yet so
+    // confirm stays disabled. Confirm is never tapped here: saving
+    // writes Hive, which widget tests must not do.
+    expect(find.textContaining('ماندهٔ فعلی'), findsOneWidget);
+    expect(find.text('مانده تغییری نمی‌کند'), findsOneWidget);
+    final confirm = find.byKey(const ValueKey('balance_adjustment_confirm'));
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+    final amountField = find.descendant(
+      of: find.byKey(const ValueKey('balance_adjustment_amount')),
+      matching: find.byType(TextField),
+    );
+    expect(tester.widget<TextField>(amountField).enabled, isTrue);
+    expect(tester.widget<TextField>(amountField).controller!.text, '720,000');
+
+    // Settled forces zero: amount disabled, preview shows the drop,
+    // confirm becomes available.
+    await tester.tap(find.text('تسویه‌شده'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('کمتر می‌شود'), findsOneWidget);
+    expect(tester.widget<TextField>(amountField).enabled, isFalse);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+
+    // Raising the debt previews the increase; Persian digits parse.
+    await tester.tap(find.text('بدهکار').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(amountField, '۹۰۰۰۰۰');
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('بیشتر می‌شود'), findsOneWidget);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('adjustment tile names itself, direction, and note', (
+    tester,
+  ) async {
+    final txn = Txn(
+      id: 'adj-1',
+      kind: TxnKind.adjustment,
+      amount: 720000,
+      date: DateTime(2026, 12, 17),
+      credit: false,
+      note: 'Balance adjustment: اشتباه ثبت شده بود',
+      createdAt: DateTime(2026, 12, 17),
+    );
+    await tester.pumpWidget(
+      wrap(
+        Scaffold(
+          body: TxnTile(
+            txn: txn,
+            categoryName: 'Uncategorized',
+            showCustomer: false,
+          ),
+        ),
+        fa: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('اصلاح مانده'), findsOneWidget);
+    expect(find.byIcon(Icons.tune_rounded), findsOneWidget);
+    expect(find.textContaining('کاهش بدهی'), findsOneWidget);
+    expect(find.textContaining('اشتباه ثبت شده بود'), findsOneWidget);
+    expect(find.textContaining('720,000'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

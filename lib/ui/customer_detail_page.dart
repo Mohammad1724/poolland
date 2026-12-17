@@ -14,6 +14,7 @@ import '../data/models.dart';
 import '../data/pdf_service.dart';
 import '../data/repository.dart';
 import 'design.dart';
+import 'forms/balance_adjustment_sheet.dart';
 import 'forms/contact_edit_page.dart';
 import 'forms/payment_sheet.dart';
 import 'forms/sell_subscription_page.dart';
@@ -127,150 +128,184 @@ class CustomerDetailPage extends StatelessWidget {
             // Soft state tint + border + subtle shadow, status pill,
             // hero amount, plain caption — the state reads from the
             // card colour before any number is read.
-            Container(
-              key: const ValueKey('customer_status_card'),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: AlignmentDirectional.topStart,
-                  end: AlignmentDirectional.bottomEnd,
-                  colors: [
-                    tint(isDark ? 0.16 : 0.10),
-                    tint(isDark ? 0.08 : 0.04),
-                  ],
-                ),
-                border: Border.all(
-                  color: balanceColor.withValues(alpha: 0.45),
-                  width: 1.2,
-                ),
+            // Tapping the card corrects the balance (same sheet as
+            // the header overflow item).
+            Semantics(
+              button: true,
+              label: 'Balance adjustment'.tr,
+              child: InkWell(
+                key: const ValueKey('customer_status_card_tap'),
                 borderRadius: BorderRadius.circular(Radii.card),
-                boxShadow: [
-                  BoxShadow(
-                    color: balanceColor.withValues(alpha: 0.14),
-                    blurRadius: 18,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Account status'.tr,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: FontSizes.caption,
-                            fontWeight: FontWeight.w700,
-                            color: semantic.muted,
-                          ),
-                        ),
+                onTap: () =>
+                    showBalanceAdjustmentSheet(context, customer: c),
+                child: Container(
+                  key: const ValueKey('customer_status_card'),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: AlignmentDirectional.topStart,
+                      end: AlignmentDirectional.bottomEnd,
+                      colors: [
+                        tint(isDark ? 0.16 : 0.10),
+                        tint(isDark ? 0.08 : 0.04),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: balanceColor.withValues(alpha: 0.45),
+                      width: 1.2,
+                    ),
+                    borderRadius: BorderRadius.circular(Radii.card),
+                    boxShadow: [
+                      BoxShadow(
+                        color: balanceColor.withValues(alpha: 0.14),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
                       ),
-                      const SizedBox(width: Insets.sm),
-                      Semantics(
-                        label: settled
-                            ? 'Settled'.tr
-                            : debtor
-                            ? 'Debtor'.tr
-                            : 'Creditor'.tr,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Account status'.tr,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: FontSizes.caption,
+                                fontWeight: FontWeight.w700,
+                                color: semantic.muted,
+                              ),
+                            ),
                           ),
-                          decoration: BoxDecoration(
-                            color: pillFill,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            settled
+                          const SizedBox(width: Insets.sm),
+                          Semantics(
+                            label: settled
                                 ? 'Settled'.tr
                                 : debtor
                                 ? 'Debtor'.tr
                                 : 'Creditor'.tr,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: pillFill,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                settled
+                                    ? 'Settled'.tr
+                                    : debtor
+                                    ? 'Debtor'.tr
+                                    : 'Creditor'.tr,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: FontSizes.caption,
+                                  fontWeight: FontWeight.w800,
+                                  color: pillInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: Insets.sm),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: CopyMoney(
+                          value: balance,
+                          child: MoneyText(
+                            balance.abs(),
+                            key: const ValueKey('customer_hero_amount'),
                             style: TextStyle(
-                              fontSize: FontSizes.caption,
-                              fontWeight: FontWeight.w800,
-                              color: pillInk,
+                              fontSize: FontSizes.display,
+                              fontWeight: FontWeight.w900,
+                              color: balanceColor,
                             ),
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: Insets.sm),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: AlignmentDirectional.centerStart,
-                    child: CopyMoney(
-                      value: balance,
-                      child: MoneyText(
-                        balance.abs(),
-                        key: const ValueKey('customer_hero_amount'),
+                      const SizedBox(height: Insets.xs),
+                      Text(
+                        settled
+                            ? 'No outstanding balance'.tr
+                            : debtor
+                            ? 'Customer debt balance'.tr
+                            : 'Amount owed to you'.tr,
                         style: TextStyle(
-                          fontSize: FontSizes.display,
-                          fontWeight: FontWeight.w900,
-                          color: balanceColor,
+                          fontSize: FontSizes.caption,
+                          color: semantic.muted,
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: Insets.xs),
-                  Text(
-                    settled
-                        ? 'No outstanding balance'.tr
-                        : debtor
-                        ? 'Customer debt balance'.tr
-                        : 'Amount owed to you'.tr,
-                    style: TextStyle(
-                      fontSize: FontSizes.caption,
-                      color: semantic.muted,
-                    ),
-                  ),
-                  // Breakdown only when it says something new: with a
-                  // single currency it just repeats the hero amount.
-                  if (currencyTotals.length > 1) ...[
-                    const SizedBox(height: Insets.md),
-                    Divider(
-                      color: balanceColor.withValues(alpha: 0.25),
-                      height: 1,
-                    ),
-                    const SizedBox(height: Insets.sm),
-                    Text(
-                      'By currency'.tr,
-                      style: TextStyle(
-                        fontSize: FontSizes.caption,
-                        color: semantic.muted,
-                      ),
-                    ),
-                    const SizedBox(height: Insets.xs),
-                    Wrap(
-                      spacing: Insets.sm,
-                      runSpacing: 6,
-                      children: currencyTotals.entries
-                          .map(
-                            (e) => TagChip(
-                              '{amount} {status}'.trArgs({
-                                'amount': Money.text(e.value, currency: e.key),
-                                'status': e.value >= 0
-                                    ? 'Debtor'.tr
-                                    : 'Creditor'.tr,
-                              }),
-                              color: e.value >= 0
-                                  ? semantic.expense
-                                  : semantic.info,
-                              dense: true,
+                      const SizedBox(height: Insets.sm),
+                      // The whole card opens the balance-correction sheet;
+                      // this row is the visible affordance for that tap.
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.tune_rounded,
+                            size: 15,
+                            color: semantic.muted,
+                          ),
+                          const SizedBox(width: Insets.xs),
+                          Text(
+                            'Balance adjustment'.tr,
+                            style: TextStyle(
+                              fontSize: FontSizes.caption,
+                              fontWeight: FontWeight.w700,
+                              color: semantic.muted,
                             ),
-                          )
-                          .toList(),
-                    ),
-                  ],
-                ],
+                          ),
+                        ],
+                      ),
+                      // Breakdown only when it says something new: with a
+                      // single currency it just repeats the hero amount.
+                      if (currencyTotals.length > 1) ...[
+                        const SizedBox(height: Insets.md),
+                        Divider(
+                          color: balanceColor.withValues(alpha: 0.25),
+                          height: 1,
+                        ),
+                        const SizedBox(height: Insets.sm),
+                        Text(
+                          'By currency'.tr,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            color: semantic.muted,
+                          ),
+                        ),
+                        const SizedBox(height: Insets.xs),
+                        Wrap(
+                          spacing: Insets.sm,
+                          runSpacing: 6,
+                          children: currencyTotals.entries
+                              .map(
+                                (e) => TagChip(
+                                  '{amount} {status}'.trArgs({
+                                    'amount': Money.text(e.value, currency: e.key),
+                                    'status': e.value >= 0
+                                        ? 'Debtor'.tr
+                                        : 'Creditor'.tr,
+                                  }),
+                                  color: e.value >= 0
+                                      ? semantic.expense
+                                      : semantic.info,
+                                  dense: true,
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: Insets.md),
@@ -608,6 +643,8 @@ class CustomerDetailPage extends StatelessWidget {
       icon: const Icon(Icons.more_vert_rounded),
       onSelected: (v) async {
         switch (v) {
+          case 'adjust':
+            showBalanceAdjustmentSheet(context, customer: c);
           case 'edit':
             Navigator.push(
               context,
@@ -682,6 +719,7 @@ class CustomerDetailPage extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
+        item('adjust', Icons.tune_rounded, 'Balance adjustment'),
         item('edit', Icons.edit_outlined, 'Edit'),
         if (c.phone.isNotEmpty) item('call', Icons.call_rounded, 'Call'),
         if (c.telegram.isNotEmpty || c.phone.isNotEmpty)
