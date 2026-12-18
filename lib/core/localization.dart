@@ -1063,6 +1063,22 @@ class AppLocalization {
         'طرح مطابقتی نیست؛ یکی را در فرم انتخاب کنید',
     'Create customer and record': 'ساخت مشتری و ثبت',
     'Restore customer and record': 'بازگردانی مشتری و ثبت',
+    'Choose customer and record': 'انتخاب مشتری و ثبت',
+    'Choose customer': 'انتخاب مشتری',
+    'No customer matches {username} yet. Choose an existing customer, or create a new one.':
+        'هنوز مشتری‌ای با نام کاربری {username} وجود ندارد. یک مشتری موجود را انتخاب کنید یا مشتری جدید بسازید.',
+    'More than one customer matches {username}. Choose the right one.':
+        'بیش از یک مشتری با نام کاربری {username} مطابقت دارد. مشتری درست را انتخاب کنید.',
+    'Only archived customers match {username}. Choose one to restore, another customer, or create a new one.':
+        'فقط مشتری‌های بایگانی‌شده با نام کاربری {username} مطابقت دارند. یکی را برای بازگردانی انتخاب کنید، مشتری دیگری را برگزینید یا مشتری جدید بسازید.',
+    'Create new customer "{username}"': 'ساخت مشتری جدید «{username}»',
+    'Remember this match': 'این تطابق را به خاطر بسپار',
+    'Save {username} in the chosen customer\'s Telegram field, so the next link can match them automatically.':
+        '{username} در فیلد تلگرام مشتری انتخاب‌شده ذخیره می‌شود تا لینک بعدی بتواند او را خودکار پیدا کند.',
+    'Replace the Telegram handle?': 'نام کاربری تلگرام جایگزین شود؟',
+    '{name} already has {old} in the Telegram field. Replace it with the panel username {username} so the next link matches them?':
+        'در فیلد تلگرام {name} از قبل {old} ثبت شده است. با نام کاربری پنل {username} جایگزین شود تا لینک بعدی او را پیدا کند؟',
+    'Replace': 'جایگزین کن',
     'Skip this one': 'رد کردن این مورد',
     'Removed from the queue. It was not recorded.':
         'از صف حذف شد. ثبت نشد.',

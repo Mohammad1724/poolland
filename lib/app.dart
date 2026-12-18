@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'core/app_task_return.dart';
 import 'core/localization.dart';
 import 'core/notifications/notify.dart';
 import 'core/platform_info.dart';
@@ -28,7 +29,8 @@ class VpnLedgerApp extends StatefulWidget {
   State<VpnLedgerApp> createState() => _VpnLedgerAppState();
 }
 
-class _VpnLedgerAppState extends State<VpnLedgerApp> {
+class _VpnLedgerAppState extends State<VpnLedgerApp>
+    with WidgetsBindingObserver {
   late final AppRepository _repo;
   late final RecordSalesController _recordSales;
   late Future<void> _initialization;
@@ -58,6 +60,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _repo = widget.repository ?? AppRepository();
     _recordSales = RecordSalesController(_repo);
     _repo.addListener(_onRepositoryChanged);
@@ -65,7 +68,18 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   }
 
   @override
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The user left and came back by hand while a return to the
+    // previous app was counting down (record-sales queue finished,
+    // SMS notification recorded): they are using poolland
+    // manually now, so it must not step back under them.
+    if (state == AppLifecycleState.resumed) appTaskReturn.cancel();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _repo.removeListener(_onRepositoryChanged);
     _recordSalesLinkSubscription?.cancel();
     _recordSales.dispose();
@@ -291,24 +305,34 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
           textDirection: locale.languageCode == 'fa'
               ? TextDirection.rtl
               : TextDirection.ltr,
-          child: lockable
-              ? RecordSalesCoordinator(
-                  controller: _recordSales,
-                  navigatorKey: _navigatorKey,
-                  messengerKey: _messengerKey,
-                  lockedListenable: _lockedNotifier,
-                  readinessListenable: _repo,
-                  // The queue waits for setup, the permissions intro,
-                  // and the PIN: a link opened on a locked phone
-                  // shows the lock screen, and the queue only after
-                  // unlock.
-                  isReady: () => _homeReady && !_lockedNotifier.value,
-                  child: AppLockGate(
-                    lockedNotifier: _lockedNotifier,
-                    child: content,
-                  ),
-                )
-              : content,
+          // Any touch cancels a scheduled return to the previous
+          // app: the countdown only runs while the user is doing
+          // nothing but reading the confirmation (or deciding on
+          // its Undo, whose tap cancels the return before the
+          // event re-queues). Touching anything else is manual
+          // use, and the app stays.
+          child: Listener(
+            behavior: HitTestBehavior.translucent,
+            onPointerDown: (_) => appTaskReturn.cancel(),
+            child: lockable
+                ? RecordSalesCoordinator(
+                    controller: _recordSales,
+                    navigatorKey: _navigatorKey,
+                    messengerKey: _messengerKey,
+                    lockedListenable: _lockedNotifier,
+                    readinessListenable: _repo,
+                    // The queue waits for setup, the permissions intro,
+                    // and the PIN: a link opened on a locked phone
+                    // shows the lock screen, and the queue only after
+                    // unlock.
+                    isReady: () => _homeReady && !_lockedNotifier.value,
+                    child: AppLockGate(
+                      lockedNotifier: _lockedNotifier,
+                      child: content,
+                    ),
+                  )
+                : content,
+          ),
         );
       },
       home: home,

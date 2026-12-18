@@ -231,7 +231,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => SmsPage(openReviewKey: suggestion!.key),
+        // fromNotification: recording this one hands the screen
+        // back to the previous app. The dashboard/settings entries
+        // into the same page do not set it and stay in the app.
+        builder: (_) =>
+            SmsPage(openReviewKey: suggestion!.key, fromNotification: true),
       ),
     );
   }

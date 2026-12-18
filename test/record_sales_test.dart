@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:poolland/core/app_task_return.dart';
 import 'package:poolland/core/jalali_utils.dart';
 import 'package:poolland/core/localization.dart';
 import 'package:poolland/core/record_sales.dart';
@@ -51,6 +52,16 @@ void main() {
   }
 
   String linkOf(List<Map<String, Object?>> events) => linkFor(events);
+
+  // Records scheduled returns instead of performing them, so the
+  // queue's step-back timing is asserted without a platform.
+  // (A plain class, not a widget: no Hive writes in FakeAsync.)
+  ReturnToPreviousAppScheduler fakeScheduler(
+    List<Duration> delays, {
+    List<void Function()?>? firedCallbacks,
+  }) {
+    return _FakeReturnScheduler(delays, firedCallbacks);
+  }
 
   group('RecordSalesLink.parse', () {
     test('parses a purchase and a renewal with nullables', () {
@@ -548,6 +559,83 @@ void main() {
       expect(repo.isRecordSaleConsumed('evt-1'), isFalse);
       expect(controller.pending.single.eventId, 'evt-1');
     });
+
+    test('return is scheduled only when the link queue empties, '
+        'after the Undo window', () async {
+      final delays = <Duration>[];
+      final c = RecordSalesController(
+        repo,
+        returnScheduler: fakeScheduler(delays),
+      );
+      addTearDown(c.dispose);
+      c.ingest(linkOf([eventJson(), eventJson(eventId: 'evt-2')]));
+      c.dismiss(c.pending.first);
+      expect(delays, isEmpty, reason: 'bulk queue not empty yet');
+      await c.markConsumed(c.pending.single);
+      expect(delays, hasLength(1));
+      expect(
+        delays.single,
+        greaterThan(const Duration(seconds: 4)),
+        reason: 'the Undo snackbar keeps its whole window',
+      );
+      expect(delays.single, lessThanOrEqualTo(RecordSalesController.undoWindow));
+    });
+
+    test('cancelling the queue returns at once; undo requeue '
+        'cancels and re-arms', () async {
+      final delays = <Duration>[];
+      final scheduler = fakeScheduler(delays) as _FakeReturnScheduler;
+      final c = RecordSalesController(repo, returnScheduler: scheduler);
+      addTearDown(c.dispose);
+      c.ingest(linkOf([eventJson()]));
+      c.clearPending();
+      expect(delays, [Duration.zero], reason: 'no snackbar to wait for');
+
+      // Re-open, record, undo: the scheduled return is cancelled
+      // and recording again schedules a fresh one.
+      c.ingest(linkOf([eventJson()]));
+      final event = c.pending.single;
+      await c.markConsumed(event);
+      expect(delays, hasLength(2));
+      await c.requeueAfterUndo(event);
+      expect(scheduler.cancels, greaterThan(0));
+      expect(c.hasPending, isTrue);
+      await c.markConsumed(event);
+      expect(delays, hasLength(3));
+    });
+
+    test('a notice-only link returns after its reading time; '
+        'no link, no return', () {
+      final delays = <Duration>[];
+      final c = RecordSalesController(
+        repo,
+        returnScheduler: fakeScheduler(delays),
+      );
+      addTearDown(c.dispose);
+      c.noteNoticesShown(const [
+        RecordSalesNotice(RecordSalesNoticeKind.invalidLink),
+      ]);
+      expect(delays, isEmpty, reason: 'manual use never returns');
+
+      c.ingest('poolland://record-sales?v=1&events=!!!');
+      c.noteNoticesShown(c.takeNotices());
+      expect(delays.single, greaterThan(const Duration(seconds: 6)));
+      expect(
+        delays.single,
+        lessThanOrEqualTo(const Duration(milliseconds: 6300)),
+      );
+
+      final delays2 = <Duration>[];
+      final c2 = RecordSalesController(
+        repo,
+        returnScheduler: fakeScheduler(delays2),
+      );
+      addTearDown(c2.dispose);
+      final link = linkOf([eventJson()]);
+      c2.ingest(link);
+      c2.noteNoticesShown(c2.takeNotices());
+      expect(delays2, isEmpty, reason: 'live queue: no notice return');
+    });
   });
 
   group('queue screen + sale form', () {
@@ -572,7 +660,13 @@ void main() {
           languageCode: 'en',
         ),
       );
-      controller = RecordSalesController(repo);
+      // Fake return scheduler: widget tests must not leave the
+      // shared step-back timer pending at teardown (its timing is
+      // covered by the plain controller tests).
+      controller = RecordSalesController(
+        repo,
+        returnScheduler: _FakeReturnScheduler([], null),
+      );
     });
 
     tearDown(() async {
@@ -751,17 +845,23 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('missing customer is created only on the explicit tap', (
-      tester,
-    ) async {
+    testWidgets('missing customer: create-new is an explicit choice, '
+        'username prefilled as name and Telegram', (tester) async {
       final link = linkOf([eventJson(username: 'new_user')]);
       await pumpTall(tester, harness());
       controller.ingest(link);
       await tester.pumpAndSettle();
       expect(repo.customers, isEmpty);
-      expect(find.text('Create customer and record'), findsOneWidget);
+      expect(find.text('Choose customer and record'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('record_sale_record_evt-1')));
+      await tester.pumpAndSettle();
+      // The chooser, not a forced contact form.
+      expect(find.text('Choose customer'), findsOneWidget);
+      expect(repo.customers, isEmpty);
+      await tester.tap(
+        find.byKey(const ValueKey('record_sale_create_customer')),
+      );
       await tester.pumpAndSettle();
       // Contact form prefilled with the username; nothing created yet.
       expect(find.text('New contact'), findsOneWidget);
@@ -769,7 +869,168 @@ void main() {
       await tapReal(tester, find.text('Add'), () => repo.customers.isNotEmpty);
       await tester.pumpAndSettle();
       expect(repo.customers.single.name, 'new_user');
+      expect(repo.customers.single.telegram, 'new_user');
       // Straight into the sale form for the new customer.
+      expect(find.byKey(const ValueKey('record_sale_banner')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('missing customer can pick an existing customer, '
+        'searchable, with remembered mapping on consent', (tester) async {
+      late Customer existing;
+      await tester.runAsync(() async {
+        existing = await repo.addCustomer(name: 'Ali Rezaei');
+        await repo.addCustomer(name: 'Sara Karimi');
+      });
+      await pumpTall(tester, harness());
+      controller.ingest(linkOf([eventJson(username: 'ali_vpn')]));
+      await tester.pumpAndSettle();
+      // Dispatch in the real zone: the chooser's remember-mapping
+      // write continues this tap's async chain, and a Hive write
+      // started in FakeAsync strands (the Release #98 trap).
+      await tester.runAsync(() async {
+        await tester.tap(
+          find.byKey(const ValueKey('record_sale_record_evt-1')),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Choose customer'), findsOneWidget);
+
+      // Search narrows the list; no match leaves only create-new.
+      await tester.enterText(find.byType(TextField).first, 'rezaei');
+      await tester.pumpAndSettle();
+      expect(find.text('Ali Rezaei'), findsOneWidget);
+      expect(find.text('Sara Karimi'), findsNothing);
+      await tester.enterText(find.byType(TextField).first, 'zzz');
+      await tester.pumpAndSettle();
+      expect(find.text('Ali Rezaei'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('record_sale_create_customer')),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextField).first, '');
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+
+      // Remember is opt-in: tick it, then pick the existing customer.
+      await tester.tap(
+        find.byKey(const ValueKey('record_sale_remember_mapping')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      await tapReal(
+        tester,
+        find.byKey(ValueKey('record_sale_choose_${existing.id}')),
+        () => repo.customerById(existing.id)?.telegram == 'ali_vpn',
+      );
+      await tester.pumpAndSettle();
+      expect(repo.customers, hasLength(2), reason: 'no new customer forced');
+      // The sale form opens for the chosen customer.
+      expect(find.byKey(const ValueKey('record_sale_banner')), findsOneWidget);
+      expect(find.text('Ali Rezaei'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('without the remember tick, the Telegram field '
+        'is untouched', (tester) async {
+      late Customer existing;
+      await tester.runAsync(() async {
+        existing = await repo.addCustomer(name: 'Ali Rezaei');
+      });
+      await pumpTall(tester, harness());
+      controller.ingest(linkOf([eventJson(username: 'ali_vpn')]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('record_sale_record_evt-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('record_sale_choose_${existing.id}')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('record_sale_banner')), findsOneWidget);
+      expect(repo.customerById(existing.id)?.telegram, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('remembering over a different handle asks first; '
+        'declining keeps it and still records', (tester) async {
+      late Customer existing;
+      await tester.runAsync(() async {
+        existing = await repo.addCustomer(
+          name: 'Ali Rezaei',
+          telegram: '@old_handle',
+        );
+      });
+      await pumpTall(tester, harness());
+      controller.ingest(linkOf([eventJson(username: 'ali_vpn')]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('record_sale_record_evt-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('record_sale_remember_mapping')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('record_sale_choose_${existing.id}')),
+      );
+      await tester.pumpAndSettle();
+      // Both values shown; nothing overwritten yet.
+      expect(find.text('Replace the Telegram handle?'), findsOneWidget);
+      expect(find.textContaining('@old_handle'), findsOneWidget);
+      expect(repo.customerById(existing.id)?.telegram, '@old_handle');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('record_sale_banner')), findsOneWidget);
+      expect(repo.customerById(existing.id)?.telegram, '@old_handle');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ambiguous and archived matches are explicit '
+        'choices in the chooser', (tester) async {
+      late Customer second;
+      await tester.runAsync(() async {
+        await repo.addCustomer(name: 'ali');
+        second = await repo.addCustomer(name: 'ali');
+      });
+      await pumpTall(tester, harness());
+      controller.ingest(linkOf([eventJson(username: 'ali')]));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('record_sale_record_evt-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose customer'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('record_sale_choose_${second.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('record_sale_banner')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('archived match is labelled and picking it restores',
+        (tester) async {
+      late Customer archived;
+      await tester.runAsync(() async {
+        archived = await repo.addCustomer(name: 'old_user');
+        await repo.updateCustomer(archived.copyWith(archived: true));
+      });
+      await pumpTall(tester, harness());
+      controller.ingest(linkOf([eventJson(username: 'old_user')]));
+      await tester.pumpAndSettle();
+      // Real-zone dispatch, as above: restoring writes to Hive in
+      // this tap's async chain.
+      await tester.runAsync(() async {
+        await tester.tap(
+          find.byKey(const ValueKey('record_sale_record_evt-1')),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Archived'), findsWidgets);
+      await tapReal(
+        tester,
+        find.byKey(ValueKey('record_sale_choose_${archived.id}')),
+        () => repo.customerById(archived.id)?.archived == false,
+      );
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('record_sale_banner')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -838,4 +1099,25 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+}
+
+/// A return scheduler that records instead of stepping back.
+class _FakeReturnScheduler extends ReturnToPreviousAppScheduler {
+  _FakeReturnScheduler(this.delays, this.firedCallbacks)
+    : super(mover: () async => true);
+
+  final List<Duration> delays;
+  final List<void Function()?>? firedCallbacks;
+  int cancels = 0;
+
+  @override
+  void schedule(Duration delay, {void Function()? onFired}) {
+    delays.add(delay);
+    firedCallbacks?.add(onFired);
+  }
+
+  @override
+  void cancel() {
+    cancels++;
+  }
 }

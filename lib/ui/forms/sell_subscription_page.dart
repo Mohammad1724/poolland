@@ -605,6 +605,8 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                             // explicit save that creates the customer.
                             initialName:
                                 widget.recordSale?.event.username,
+                            initialTelegram:
+                                widget.recordSale?.event.username,
                           ),
                         ),
                       );

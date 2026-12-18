@@ -13,10 +13,21 @@ import '../../core/localization.dart';
 
 /// Add or edit a customer or supplier
 class ContactEditPage extends StatefulWidget {
-  const ContactEditPage({super.key, this.existing, this.initialName});
+  const ContactEditPage({
+    super.key,
+    this.existing,
+    this.initialName,
+    this.initialTelegram,
+  });
 
   final Customer? existing;
   final String? initialName;
+
+  /// Prefilled Telegram handle for a new customer — visible and
+  /// editable in the form, saved only by the user's own save.
+  /// The record-sales chooser passes the panel username, so the
+  /// next link for that panel user matches this customer at once.
+  final String? initialTelegram;
 
   @override
   State<ContactEditPage> createState() => _ContactEditPageState();
@@ -51,8 +62,11 @@ class _ContactEditPageState extends State<ContactEditPage> {
         _openingIsDebt = c.openingBalance > 0;
         _opening.text = groupedNumber(c.openingBalance.abs(), decimals: 0);
       }
-    } else if (widget.initialName != null) {
-      _name.text = widget.initialName!;
+    } else {
+      if (widget.initialName != null) _name.text = widget.initialName!;
+      if (widget.initialTelegram != null) {
+        _telegram.text = widget.initialTelegram!;
+      }
     }
   }
 

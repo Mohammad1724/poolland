@@ -41,6 +41,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val SOUND_CHANNEL_NAME = "poolland/notification_sound"
         private const val SMS_CHANNEL_NAME = "poolland/sms"
         private const val RECORD_SALES_CHANNEL_NAME = "poolland/record_sales"
+        private const val APP_TASK_CHANNEL_NAME = "poolland/app_task"
         private const val WINDOW_SECURITY_CHANNEL_NAME = "poolland/window_security"
         private const val WINDOW_SECURITY_PREFS = "poolland_window_security"
         private const val WINDOW_SECURITY_KEY = "flag_secure"
@@ -108,6 +109,32 @@ class MainActivity : FlutterFragmentActivity() {
                         .apply()
                     applyWindowSecurity(secure)
                     result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Handing the screen back to the previous app after a
+        // record-sales queue or a bank-SMS notification recording.
+        // moveTaskToBack steps this task behind the previous one
+        // (the panel manager, the previous app, or the launcher)
+        // without destroying anything, exactly like pressing Home.
+        // Dart decides when; this only performs the step.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            APP_TASK_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "moveTaskToBack" -> {
+                    val moved = moveTaskToBack(true)
+                    if (!moved) {
+                        // Root activity of its task with nowhere to
+                        // step back to: finishing reveals whatever
+                        // was in front before. Stored data is in
+                        // Hive, untouched either way.
+                        finish()
+                    }
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }

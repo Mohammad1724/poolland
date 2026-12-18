@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../core/app_task_return.dart';
 import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
 import '../core/money.dart';
@@ -31,10 +32,17 @@ import 'forms/sms_review_sheet.dart';
 ///  available if SMS access is declined.
 /// ============================================================
 class SmsPage extends StatefulWidget {
-  const SmsPage({super.key, this.openReviewKey});
+  const SmsPage({super.key, this.openReviewKey, this.fromNotification = false});
 
   /// Opens this queued message's approval sheet after a notification tap.
   final String? openReviewKey;
+
+  /// The page was opened by tapping a bank-SMS notification, not
+  /// from inside the app (dashboard, settings). Only then does
+  /// recording the transaction hand the screen back to the
+  /// previous app: the notification brought poolland forward for
+  /// this one job. In-app review stays in the app, as before.
+  final bool fromNotification;
 
   @override
   State<SmsPage> createState() => _SmsPageState();
@@ -214,10 +222,17 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
         .where((item) => item.key == reviewKey)
         .firstOrNull;
     if (sms == null) {
-      showSnack(context, 'This SMS is no longer waiting for review.');
+      showSnack(
+        context,
+        'This SMS is no longer waiting for review.',
+        duration: widget.fromNotification
+            ? const Duration(milliseconds: 1800)
+            : null,
+      );
       // The page was opened for a suggestion that has already been handled;
       // leaving it here would be a dead end.
       if (mounted) Navigator.maybePop(context);
+      _returnAfterNotification();
       return;
     }
     final ok = await showLedgerSheet<bool>(
@@ -229,11 +244,34 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     if (ok == true) {
-      showSnack(context, 'Transaction recorded from SMS');
+      showSnack(
+        context,
+        'Transaction recorded from SMS',
+        // Shorter than the usual confirmation: the app is about to
+        // hand the screen back, and a bar cut off mid-read helps
+        // no one. There is no Undo on this snackbar to protect.
+        duration: widget.fromNotification
+            ? const Duration(milliseconds: 1800)
+            : null,
+      );
       // The notification opened this page only to review this one item; once
       // it is recorded the page has nothing else to do.
       Navigator.maybePop(context);
+      _returnAfterNotification();
     }
+    // Dismissing the sheet without recording stays on the list:
+    // the user may want the other queued messages, and nothing
+    // was finished that would hand the screen back.
+  }
+
+  /// After a notification-opened review is done, step back to the
+  /// previous app instead of leaving poolland open. The brief
+  /// delay lets the confirmation be read; any touch, or leaving
+  /// and returning by hand, cancels it (see app.dart). In-app
+  /// review (dashboard, settings) never schedules this.
+  void _returnAfterNotification() {
+    if (!widget.fromNotification) return;
+    appTaskReturn.schedule(const Duration(milliseconds: 1900));
   }
 
   Future<void> _syncInbox({bool showResult = true}) async {

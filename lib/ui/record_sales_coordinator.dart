@@ -125,7 +125,8 @@ class _RecordSalesCoordinatorState extends State<RecordSalesCoordinator> {
     final messenger = widget.messengerKey.currentState;
     // No messenger yet (first frame): keep the notices queued.
     if (messenger == null) return;
-    for (final notice in widget.controller.takeNotices()) {
+    final notices = widget.controller.takeNotices();
+    for (final notice in notices) {
       final (message, error) = switch (notice.kind) {
         RecordSalesNoticeKind.invalidLink => (
           'This sales link is not valid. Nothing was recorded.'.tr,
@@ -154,6 +155,10 @@ class _RecordSalesCoordinatorState extends State<RecordSalesCoordinator> {
       };
       showMessengerSnack(messenger, message, error: error);
     }
+    // A link that queued nothing is finished once its notice has
+    // been read: step back to the previous app (the controller
+    // ignores this while a queue is live).
+    widget.controller.noteNoticesShown(notices);
   }
 
   @override
