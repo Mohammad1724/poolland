@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:poolland/app.dart';
 import 'package:poolland/data/repository.dart';
+import 'package:poolland/ui/onboarding.dart';
 import 'package:poolland/data/store.dart';
 
 /// Startup must never hang indefinitely on non-essential work, and a
@@ -10,7 +12,8 @@ import 'package:poolland/data/store.dart';
 /// of an endless spinner — without ever racing a second Hive open
 /// against the first or touching stored data.
 ///
-/// Plain real-async tests only: no Hive writes inside testWidgets.
+/// Plain real-async tests, plus one widget test that only reads an
+/// already-open store: no Hive writes inside testWidgets.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -182,4 +185,41 @@ void main() {
     expect(boxStages.length, 11);
     expect(boxStages.toSet().length, 11);
   });
+
+  testWidgets(
+    'ready repository leaves loading even if the init future '
+    'never completes (1.7.36 screenshot: ready, 254 s)',
+    (tester) async {
+      final repo = _HangingInitRepository();
+      addTearDown(repo.dispose);
+
+      await tester.pumpWidget(VpnLedgerApp(repository: repo));
+      await tester.pump();
+      // Not ready yet: the diagnostic loading screen is up.
+      expect(find.textContaining('ready · attempt'), findsNothing);
+      expect(find.byType(OnboardingPage), findsNothing);
+
+      // Data loads and listeners are notified, but the init future
+      // itself hangs forever after 'ready'.
+      repo.markReadyForTest(store);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(repo.isReady, isTrue);
+      expect(find.byType(OnboardingPage), findsOneWidget);
+    },
+  );
+}
+
+/// Init future that never completes, whatever the repository
+/// state — the wedged-after-ready startup from the phone.
+class _HangingInitRepository extends AppRepository {
+  _HangingInitRepository()
+    : super(notificationPermissionProbe: () async => true);
+
+  @override
+  Future<void> init({bool forceNewAttempt = false}) {
+    startupAttempts++;
+    return Completer<void>().future;
+  }
 }

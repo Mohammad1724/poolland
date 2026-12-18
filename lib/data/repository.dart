@@ -1,9 +1,10 @@
-import 'dart:async' show TimeoutException, Zone, unawaited;
+import 'dart:async' show TimeoutException, Timer, Zone, unawaited;
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, ValueNotifier, visibleForTesting;
 
 import '../core/app_lock.dart';
 import '../core/jalali_utils.dart';
@@ -89,6 +90,18 @@ class AppRepository extends ChangeNotifier {
   }
 
   bool get isReady => _ready;
+
+  /// Test seam: become ready (data loaded, listeners notified)
+  /// without completing any init future, reproducing a startup
+  /// future that hangs after 'ready'.
+  @visibleForTesting
+  void markReadyForTest(LocalStore store) {
+    _store = store;
+    _loadFrom(store);
+    _ready = true;
+    _setStartupStage('ready');
+    notifyListeners();
+  }
   LocalStore get store => _store!;
 
   AppSettings settings = const AppSettings();
@@ -189,9 +202,18 @@ class AppRepository extends ChangeNotifier {
     notifyListeners();
     // Non-essential from here: the ledger is usable, so neither the
     // notification-permission probe nor reminder re-arming may hold
-    // startup hostage. Both report back through notifyListeners.
-    unawaited(refreshNotificationPermission().then<void>((_) {}));
-    unawaited(reschedulePaymentPromises());
+    // startup hostage. Deferred past this future's completion, not
+    // merely unawaited: calling them inline still runs their
+    // synchronous prefixes before _initOnce returns, and a wedge
+    // there would strand the init future after 'ready' — exactly
+    // the 1.7.36 screenshot. Both report through notifyListeners.
+    Timer(Duration.zero, () {
+      if (_disposed) return;
+      unawaited(
+        refreshNotificationPermission().then<void>((_) {}, onError: (_) {}),
+      );
+      unawaited(reschedulePaymentPromises().then<void>((_) {}, onError: (_) {}));
+    });
   }
 
   void _setStartupStage(String stage) {

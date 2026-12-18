@@ -15,6 +15,7 @@ class AppLocalization {
     'Opening {box}…': 'در حال باز کردن {box}…',
     'Preparing local data…': 'در حال آماده‌سازی داده‌های محلی…',
     'Loading your data…': 'در حال بارگذاری اطلاعات شما…',
+    'Data loaded…': 'اطلاعات بارگذاری شد…',
     '{seconds} seconds elapsed': '{seconds} ثانیه گذشت',
     'Dashboard': 'داشبورد',
     'Monthly net': 'ماندهٔ خالص ماه',

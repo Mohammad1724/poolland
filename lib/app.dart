@@ -19,7 +19,10 @@ import 'ui/record_sales_coordinator.dart';
 import 'ui/theme.dart';
 
 class VpnLedgerApp extends StatefulWidget {
-  const VpnLedgerApp({super.key});
+  const VpnLedgerApp({super.key, this.repository});
+
+  /// Injectable for startup tests; production creates its own.
+  final AppRepository? repository;
 
   @override
   State<VpnLedgerApp> createState() => _VpnLedgerAppState();
@@ -53,10 +56,14 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   /// proven to fire, not in the future being waited on.
   Object? _watchdogError;
 
+  /// Ready-recovery already applied, so later repository
+  /// notifications do not keep replacing the initialization future.
+  bool _recoveredWhenReady = false;
+
   @override
   void initState() {
     super.initState();
-    _repo = AppRepository();
+    _repo = widget.repository ?? AppRepository();
     _recordSales = RecordSalesController(_repo);
     _repo.addListener(_onRepositoryChanged);
     _initialization = _beginInitialization();
@@ -68,7 +75,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     _recordSalesLinkSubscription?.cancel();
     _recordSales.dispose();
     _lockedNotifier.dispose();
-    _repo.dispose();
+    if (widget.repository == null) _repo.dispose();
     super.dispose();
   }
 
@@ -102,7 +109,14 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   }
 
   void _onStartupWatchdog(String stage, int elapsedSeconds) {
-    if (!mounted || _repo.isReady || _watchdogError != null) return;
+    if (!mounted || _watchdogError != null) return;
+    // Ready is terminal good news, never a watchdog error: leave
+    // the loading screen even if the waited-on future never
+    // completes (the 1.7.36 screenshot: stage 'ready', 254 s).
+    if (_repo.isReady) {
+      _recoverIfReady();
+      return;
+    }
     setState(() {
       _watchdogError = TimeoutException(
         'Opening the local database took too long '
@@ -114,7 +128,13 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   }
 
   void _onRepositoryChanged() {
-    if (_startupFailed || _watchdogError != null) _recoverIfReady();
+    // Whenever the repository becomes ready — not only after a
+    // failure or watchdog error — the loading screen must go.
+    // Before 1.7.37 this listener ignored the ready notification
+    // on the happy path, so if the init future then never
+    // completed, nothing ever rebuilt the parent and the spinner
+    // stayed over a fully loaded ledger.
+    if (_repo.isReady) _recoverIfReady();
   }
 
   /// The database finished opening after the bounded wait gave up:
@@ -123,8 +143,11 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     if (!mounted || !_repo.isReady) return false;
     _startupFailed = false;
     _watchdogError = null;
-    setState(() => _initialization = Future<void>.value());
-    _startRecordSalesLinksWhenReady(_initialization);
+    if (!_recoveredWhenReady) {
+      _recoveredWhenReady = true;
+      setState(() => _initialization = Future<void>.value());
+      _startRecordSalesLinksWhenReady(_initialization);
+    }
     return true;
   }
 
@@ -163,7 +186,12 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     return FutureBuilder<void>(
       future: _initialization,
       builder: (context, snapshot) {
-        if (_watchdogError != null && !_repo.isReady) {
+        // Ready wins over every stale snapshot: a waiting or
+        // errored init future must never keep the loading/error
+        // screen over a loaded ledger.
+        if (_repo.isReady) return _readyApp();
+
+        if (_watchdogError != null) {
           return _materialApp(
             home: _StartupError(
               error: _watchdogError,
@@ -172,8 +200,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
           );
         }
 
-        if (snapshot.connectionState != ConnectionState.done &&
-            !_repo.isReady) {
+        if (snapshot.connectionState != ConnectionState.done) {
           return _materialApp(
             home: _StartupLoading(
               stageId: () => _repo.startupStageId,
@@ -192,36 +219,40 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
           );
         }
 
-        return ChangeNotifierProvider<AppRepository>.value(
-          value: _repo,
-          child: Consumer<AppRepository>(
-            builder: (context, repo, _) {
-              final settings = repo.settings;
-              final themeMode = switch (settings.themeMode) {
-                'dark' => ThemeMode.dark,
-                'light' => ThemeMode.light,
-                _ => ThemeMode.system,
-              };
-
-              return _materialApp(
-                locale: Locale(settings.languageCode),
-                themeMode: themeMode,
-                home: !settings.setupDone
-                    ? const OnboardingPage()
-                    // Show the one-time intro wherever the app can request
-                    // at least one runtime permission (notifications or SMS).
-                    : _homeReady
-                    ? const HomeShell()
-                    : const PermissionsIntroPage(),
-                // The lock has to sit above the Navigator, not inside `home`:
-                // anything the user had pushed (a customer, an edit form)
-                // would otherwise stay on top of the lock screen.
-                lockable: true,
-              );
-            },
-          ),
-        );
+        return _readyApp();
       },
+    );
+  }
+
+  Widget _readyApp() {
+    return ChangeNotifierProvider<AppRepository>.value(
+      value: _repo,
+      child: Consumer<AppRepository>(
+        builder: (context, repo, _) {
+          final settings = repo.settings;
+          final themeMode = switch (settings.themeMode) {
+            'dark' => ThemeMode.dark,
+            'light' => ThemeMode.light,
+            _ => ThemeMode.system,
+          };
+
+          return _materialApp(
+            locale: Locale(settings.languageCode),
+            themeMode: themeMode,
+            home: !settings.setupDone
+                ? const OnboardingPage()
+                // Show the one-time intro wherever the app can request
+                // at least one runtime permission (notifications or SMS).
+                : _homeReady
+                ? const HomeShell()
+                : const PermissionsIntroPage(),
+            // The lock has to sit above the Navigator, not inside `home`:
+            // anything the user had pushed (a customer, an edit form)
+            // would otherwise stay on top of the lock screen.
+            lockable: true,
+          );
+        },
+      ),
     );
   }
 
@@ -344,6 +375,7 @@ class _StartupLoadingState extends State<_StartupLoading> {
       'path-lookup' || 'hive-init' => 'Finding the database…'.tr,
       'seeding' => 'Preparing local data…'.tr,
       'loading-data' => 'Loading your data…'.tr,
+      'ready' => 'Data loaded…'.tr,
       _ => 'Preparing the app…'.tr,
     };
   }
