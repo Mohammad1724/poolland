@@ -44,11 +44,6 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   StreamSubscription<String>? _recordSalesLinkSubscription;
   bool _recordSalesLinksStarted = false;
 
-  /// The current startup wait ended in an error (including the
-  /// bounded-wait timeout). The underlying attempt may still finish
-  /// afterwards; [_onRepositoryChanged] then recovers by itself.
-  bool _startupFailed = false;
-
   /// Set by the loading screen's own ticker when startup has waited
   /// too long. On the user's phone the Future.timeout in the
   /// repository never surfaced while the loading ticker ran for
@@ -83,12 +78,12 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     final initialization = _repo.init(forceNewAttempt: forceNewAttempt);
     unawaited(
       initialization.then<void>(
-        (_) => _startupFailed = false,
+        (_) {},
         onError: (Object _) {
           // The attempt may have finished in the same breath as the
           // bounded wait gave up; recover instead of stranding the
           // error screen over a ready repository.
-          if (!_recoverIfReady()) _startupFailed = true;
+          _recoverIfReady();
         },
       ),
     );
@@ -103,7 +98,6 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     // race a second open against the first or touch stored data.
     setState(() {
       _watchdogError = null;
-      _startupFailed = false;
       _initialization = _beginInitialization(forceNewAttempt: true);
     });
   }
@@ -141,7 +135,6 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   /// leave the error screen without making the user tap retry.
   bool _recoverIfReady() {
     if (!mounted || !_repo.isReady) return false;
-    _startupFailed = false;
     _watchdogError = null;
     if (!_recoveredWhenReady) {
       _recoveredWhenReady = true;
