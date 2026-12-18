@@ -10,10 +10,15 @@ import 'core/notifications/notify.dart';
 import 'core/platform_info.dart';
 import 'core/record_sales_controller.dart';
 import 'core/record_sales_link.dart';
+import 'core/sms/sms_access.dart';
+import 'core/sms/sms_models.dart';
 import 'data/repository.dart';
 import 'ui/design.dart';
+import 'ui/forms/sms_review_sheet.dart';
 import 'ui/home_shell.dart';
+import 'ui/motion_kit.dart';
 import 'ui/lock/lock_screen.dart';
+import 'ui/widgets/widgets.dart';
 import 'ui/onboarding.dart';
 import 'ui/permissions_intro_page.dart';
 import 'ui/record_sales_coordinator.dart';
@@ -46,6 +51,19 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
   StreamSubscription<String>? _recordSalesLinkSubscription;
   bool _recordSalesLinksStarted = false;
 
+  // --- Bank-SMS notification quick review ---
+  // A notification tap is a one-job visit: the review sheet opens
+  // directly over a plain dim background, never over the dashboard,
+  // and recording hands the screen back. [_quickLaunch] suppresses
+  // HomeShell entirely for a cold start from a notification, so the
+  // full app never flashes open only to close again after saving.
+  final List<SmsMessage> _quickSmsQueue = [];
+  final Set<String> _handledQuickSmsKeys = {};
+  StreamSubscription<SmsMessage>? _smsTapSubscription;
+  bool _quickSmsOpen = false;
+  bool _quickLaunch = false;
+  bool _quickLaunchCheckDone = !isAndroidPlatform;
+
   /// Set by the loading screen's own ticker when startup has waited
   /// too long. On the user's phone the Future.timeout in the
   /// repository never surfaced while the loading ticker ran for
@@ -64,6 +82,12 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     _repo = widget.repository ?? AppRepository();
     _recordSales = RecordSalesController(_repo);
     _repo.addListener(_onRepositoryChanged);
+    _lockedNotifier.addListener(_maybeOpenQuickSms);
+    _smsTapSubscription = smsAccess.notificationTaps.listen(_enqueueQuickSms);
+    for (final message in smsAccess.takeBufferedNotificationTaps()) {
+      _enqueueQuickSms(message);
+    }
+    unawaited(_checkColdQuickLaunch());
     _initialization = _beginInitialization();
   }
 
@@ -82,6 +106,8 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     WidgetsBinding.instance.removeObserver(this);
     _repo.removeListener(_onRepositoryChanged);
     _recordSalesLinkSubscription?.cancel();
+    _smsTapSubscription?.cancel();
+    _lockedNotifier.removeListener(_maybeOpenQuickSms);
     _recordSales.dispose();
     _lockedNotifier.dispose();
     if (widget.repository == null) _repo.dispose();
@@ -103,6 +129,114 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     );
     _startRecordSalesLinksWhenReady(initialization);
     return initialization;
+  }
+
+  Future<void> _checkColdQuickLaunch() async {
+    final message = await smsAccess.takePendingNotification();
+    if (!mounted) return;
+    setState(() {
+      _quickLaunchCheckDone = true;
+      if (message != null) {
+        _quickLaunch = true;
+        _enqueueQuickSms(message);
+      }
+    });
+    _maybeOpenQuickSms();
+  }
+
+  void _enqueueQuickSms(SmsMessage message) {
+    if (_handledQuickSmsKeys.contains(message.key) ||
+        _quickSmsQueue.any((item) => item.key == message.key)) {
+      return;
+    }
+    _quickSmsQueue.add(message);
+    _maybeOpenQuickSms();
+  }
+
+  /// Opens the next queued notification review as a sheet over a
+  /// dim background — no SmsPage list, no dashboard underneath on a
+  /// cold launch. Waits for the repository and the PIN lock, like
+  /// the record-sales queue.
+  void _maybeOpenQuickSms() {
+    if (!mounted || _quickSmsOpen || _quickSmsQueue.isEmpty) return;
+    if (!_repo.isReady) return;
+    if (!_homeReady) {
+      // Setup/permissions still pending: do not strand the user on
+      // the blank quick-launch background; the sheet opens over the
+      // home shell once setup finishes.
+      if (_quickLaunch) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _quickLaunch) {
+            setState(() => _quickLaunch = false);
+          }
+        });
+      }
+      return;
+    }
+    if (_lockedNotifier.value) return;
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) return;
+    final message = _quickSmsQueue.removeAt(0);
+    _handledQuickSmsKeys.add(message.key);
+    var suggestion = _repo.smsSuggestions
+        .where((sms) => sms.key == message.key)
+        .firstOrNull;
+    if (suggestion == null) {
+      _repo.importInboxSms([message]);
+      suggestion = _repo.smsSuggestions
+          .where((sms) => sms.key == message.key)
+          .firstOrNull;
+    }
+    _quickSmsOpen = true;
+    unawaited(_presentQuickSms(suggestion));
+  }
+
+  Future<void> _presentQuickSms(ParsedSms? suggestion) async {
+    final navigator = _navigatorKey.currentState;
+    final messenger = _messengerKey.currentState;
+    bool? recorded;
+    if (suggestion == null || navigator == null) {
+      if (messenger != null) {
+        showMessengerSnack(
+          messenger,
+          'No matching bank transaction was found for this SMS.',
+          duration: const Duration(milliseconds: 1800),
+        );
+      }
+    } else {
+      final sms = suggestion;
+      recorded = await showLedgerSheet<bool>(
+        navigator.overlay!.context,
+        builder: (_) => SmsReviewSheet(
+          sms: sms,
+          initialCustomer: _repo.matchCustomerForSms(sms),
+        ),
+      );
+      if (recorded == true && messenger != null) {
+        showMessengerSnack(
+          messenger,
+          'Transaction recorded from SMS',
+          duration: const Duration(milliseconds: 1800),
+        );
+      }
+    }
+    _quickSmsOpen = false;
+    if (!mounted) return;
+    if (_quickSmsQueue.isNotEmpty) {
+      _maybeOpenQuickSms();
+      return;
+    }
+    // One job done (recorded or dismissed): hand the screen back
+    // instead of revealing the full app. A touch cancels the return
+    // and reveals HomeShell for manual use (see the Listener below).
+    appTaskReturn.schedule(
+      Duration(milliseconds: recorded == true ? 1900 : 350),
+      onFired: () {
+        if (mounted && _quickLaunch) {
+          setState(() => _quickLaunch = false);
+        }
+      },
+    );
   }
 
   void _retryInitialization() {
@@ -136,6 +270,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
   }
 
   void _onRepositoryChanged() {
+    _maybeOpenQuickSms();
     // Whenever the repository becomes ready — not only after a
     // failure or watchdog error — the loading screen must go.
     // Before 1.7.37 this listener ignored the ready notification
@@ -250,6 +385,13 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
             themeMode: themeMode,
             home: !settings.setupDone
                 ? const OnboardingPage()
+                // Cold start from a bank-SMS notification: a plain
+                // background behind the review sheet, so the full
+                // app never flashes open for a one-transaction visit.
+                // The check flag also covers the brief window before
+                // the launch intent is read.
+                : _homeReady && (_quickLaunch || !_quickLaunchCheckDone)
+                ? const Scaffold(backgroundColor: Color(0xFF14181D))
                 // Show the one-time intro wherever the app can request
                 // at least one runtime permission (notifications or SMS).
                 : _homeReady
@@ -313,7 +455,14 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
           // use, and the app stays.
           child: Listener(
             behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => appTaskReturn.cancel(),
+            onPointerDown: (_) {
+              appTaskReturn.cancel();
+              // Touching after the quick review means manual use:
+              // reveal the full app instead of the blank background.
+              if (_quickLaunch && !_quickSmsOpen && mounted) {
+                setState(() => _quickLaunch = false);
+              }
+            },
             child: lockable
                 ? RecordSalesCoordinator(
                     controller: _recordSales,

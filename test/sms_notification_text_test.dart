@@ -1,0 +1,35 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// The bank-SMS arrival notification is built natively, before Dart
+/// runs, so its text lives in Android resources and the receiver.
+/// It must stay short Persian even on an English-locale phone (the
+/// app itself is Persian-first), and the lock-screen version must
+/// never carry the amount.
+void main() {
+  test('default notification strings are short Persian, not English', () {
+    final strings = File(
+      'android/app/src/main/res/values/strings.xml',
+    ).readAsStringSync();
+    expect(strings, contains('تراکنش بانکی تازه'));
+    expect(strings, contains('برای ثبت بزن'));
+    expect(strings, isNot(contains('New bank SMS')));
+    expect(strings, isNot(contains('Tap to review')));
+  });
+
+  test('receiver keeps the amount out of the public version', () {
+    final receiver = File(
+      'android/app/src/main/kotlin/com/poolland/app/SmsReceivedReceiver.kt',
+    ).readAsStringSync();
+    expect(receiver, contains('برای ثبت بزن'));
+    // The public (lock-screen) builder uses only the generic text.
+    final publicStart = receiver.indexOf('val publicVersion');
+    final publicEnd = receiver.indexOf('val notification =', publicStart);
+    expect(publicStart, greaterThanOrEqualTo(0));
+    expect(publicEnd, greaterThan(publicStart));
+    final publicBlock = receiver.substring(publicStart, publicEnd);
+    expect(publicBlock, isNot(contains('amount')));
+    expect(publicBlock, isNot(contains('privateTitle')));
+  });
+}

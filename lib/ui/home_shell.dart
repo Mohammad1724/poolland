@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import '../core/haptics.dart';
 import '../core/notifications/notify.dart';
 import '../core/sms/sms_access.dart';
-import '../core/sms/sms_models.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import 'customers_page.dart';
@@ -93,15 +92,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// The repository this shell keeps a handle on, so lifecycle callbacks and
   /// notification taps can be handled without rebuilding the whole shell.
   AppRepository? _repo;
-  StreamSubscription<SmsMessage>? _smsNotificationSubscription;
-  final Set<String> _handledSmsNotificationKeys = {};
-  final List<SmsMessage> _deferredSmsNotificationTaps = [];
 
   @override
   void dispose() {
     _closeDial();
     _dialHighlight.dispose();
-    _smsNotificationSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _fabVisible.dispose();
     for (final controller in _scrollControllers.values) {
@@ -119,14 +114,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (repo != null && repo.isReady) {
         unawaited(repo.refreshNotificationPermission().then<void>((_) {}));
       }
-      // Only consume notification taps once the repository is up — deferring
-      // them while it is still initialising is the job of
-      // [_handleSmsNotificationTap]'s own queue, so calling this here is
-      // enough to surface anything that arrived while the app was in the
-      // background.
-      if (repo != null) {
-        unawaited(_consumeSmsNotificationTaps());
-      }
+      // Bank-SMS notification taps are handled at app level as a
+      // quick review sheet (see app.dart), never by pushing the
+      // full SMS page over the dashboard.
     }
   }
 
@@ -139,9 +129,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     _repo = context.read<AppRepository>();
-    _smsNotificationSubscription = smsAccess.notificationTaps.listen(
-      (message) => unawaited(_handleSmsNotificationTap(message)),
-    );
     // First run after an update: teach the gestures once, with animation.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) maybeShowGestureTour(context);
@@ -178,66 +165,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             .expand((rule) => rule.bodyHints)
             .toList(),
       );
-      if (!mounted) return;
-      unawaited(_consumeSmsNotificationTaps());
     });
-  }
-
-  Future<void> _consumeSmsNotificationTaps() async {
-    if (!mounted) return;
-    final deferred = List<SmsMessage>.of(_deferredSmsNotificationTaps);
-    _deferredSmsNotificationTaps.clear();
-    final buffered = smsAccess.takeBufferedNotificationTaps();
-    for (final message in [...deferred, ...buffered]) {
-      if (!mounted) return;
-      await _handleSmsNotificationTap(message);
-    }
-
-    final launchMessage = await smsAccess.takePendingNotification();
-    if (mounted && launchMessage != null) {
-      await _handleSmsNotificationTap(launchMessage);
-    }
-  }
-
-  Future<void> _handleSmsNotificationTap(SmsMessage message) async {
-    if (!mounted) return;
-    final repo = _repo;
-    if (repo == null || !repo.isReady) {
-      if (!_deferredSmsNotificationTaps.any(
-        (item) => item.key == message.key,
-      )) {
-        _deferredSmsNotificationTaps.add(message);
-      }
-      return;
-    }
-    if (!_handledSmsNotificationKeys.add(message.key)) return;
-
-    var suggestion = repo.smsSuggestions
-        .where((sms) => sms.key == message.key)
-        .firstOrNull;
-    if (suggestion == null) {
-      repo.importInboxSms([message]);
-      suggestion = repo.smsSuggestions
-          .where((sms) => sms.key == message.key)
-          .firstOrNull;
-    }
-    if (suggestion == null) {
-      showSnack(
-        context,
-        'No matching bank transaction was found for this SMS.',
-      );
-      return;
-    }
-
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        // fromNotification: recording this one hands the screen
-        // back to the previous app. The dashboard/settings entries
-        // into the same page do not set it and stay in the app.
-        builder: (_) =>
-            SmsPage(openReviewKey: suggestion!.key, fromNotification: true),
-      ),
-    );
   }
 
   void _goTo(int i) {
