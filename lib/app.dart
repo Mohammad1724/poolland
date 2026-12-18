@@ -46,6 +46,13 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   /// afterwards; [_onRepositoryChanged] then recovers by itself.
   bool _startupFailed = false;
 
+  /// Set by the loading screen's own ticker when startup has waited
+  /// too long. On the user's phone the Future.timeout in the
+  /// repository never surfaced while the loading ticker ran for
+  /// 159 s, so the watchdog lives in the widget whose timer is
+  /// proven to fire, not in the future being waited on.
+  Object? _watchdogError;
+
   @override
   void initState() {
     super.initState();
@@ -65,8 +72,8 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     super.dispose();
   }
 
-  Future<void> _beginInitialization() {
-    final initialization = _repo.init();
+  Future<void> _beginInitialization({bool forceNewAttempt = false}) {
+    final initialization = _repo.init(forceNewAttempt: forceNewAttempt);
     unawaited(
       initialization.then<void>(
         (_) => _startupFailed = false,
@@ -83,14 +90,31 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   }
 
   void _retryInitialization() {
-    // Repository init is single-flight: after a timeout this joins
-    // the attempt already opening Hive instead of racing a second
-    // open; after a real failure it starts a fresh attempt.
-    setState(() => _initialization = _beginInitialization());
+    // Force a fresh attempt: joining a wedged attempt forever is
+    // what stranded the loading screen. Hive joins a same-name
+    // openBox to the attempt already in flight, so this cannot
+    // race a second open against the first or touch stored data.
+    setState(() {
+      _watchdogError = null;
+      _startupFailed = false;
+      _initialization = _beginInitialization(forceNewAttempt: true);
+    });
+  }
+
+  void _onStartupWatchdog(String stage, int elapsedSeconds) {
+    if (!mounted || _repo.isReady || _watchdogError != null) return;
+    setState(() {
+      _watchdogError = TimeoutException(
+        'Opening the local database took too long '
+        '(stage: $stage, attempt: ${_repo.startupAttempts}, '
+        'waited: ${elapsedSeconds}s). '
+        'Your data has not been changed.',
+      );
+    });
   }
 
   void _onRepositoryChanged() {
-    if (_startupFailed) _recoverIfReady();
+    if (_startupFailed || _watchdogError != null) _recoverIfReady();
   }
 
   /// The database finished opening after the bounded wait gave up:
@@ -98,6 +122,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   bool _recoverIfReady() {
     if (!mounted || !_repo.isReady) return false;
     _startupFailed = false;
+    _watchdogError = null;
     setState(() => _initialization = Future<void>.value());
     _startRecordSalesLinksWhenReady(_initialization);
     return true;
@@ -138,8 +163,24 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     return FutureBuilder<void>(
       future: _initialization,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return _materialApp(home: _StartupLoading(stage: _repo.startupStage));
+        if (_watchdogError != null && !_repo.isReady) {
+          return _materialApp(
+            home: _StartupError(
+              error: _watchdogError,
+              onRetry: _retryInitialization,
+            ),
+          );
+        }
+
+        if (snapshot.connectionState != ConnectionState.done &&
+            !_repo.isReady) {
+          return _materialApp(
+            home: _StartupLoading(
+              stageId: () => _repo.startupStageId,
+              attempts: () => _repo.startupAttempts,
+              onWatchdog: _onStartupWatchdog,
+            ),
+          );
         }
 
         if (snapshot.hasError) {
@@ -244,10 +285,27 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
 }
 
 class _StartupLoading extends StatefulWidget {
-  const _StartupLoading({required this.stage});
+  const _StartupLoading({
+    required this.stageId,
+    required this.attempts,
+    required this.onWatchdog,
+  });
 
-  /// Live startup stage id from the repository.
-  final ValueNotifier<String> stage;
+  /// Live startup stage id, read fresh on every ticker rebuild
+  /// rather than through a notifier: the 1.7.35 screenshot showed
+  /// the stage line frozen at the default label while this ticker
+  /// ran for 159 s, so the diagnostic must not depend on a single
+  /// notification mechanism.
+  final String Function() stageId;
+  final int Function() attempts;
+
+  /// Called once when startup has waited past the watchdog limit.
+  /// The watchdog lives in this widget's ticker — the one timer
+  /// proven to fire on the user's phone — instead of relying on
+  /// the waited-on future's own timeout.
+  final void Function(String stage, int elapsedSeconds) onWatchdog;
+
+  static const int watchdogSeconds = 25;
 
   @override
   State<_StartupLoading> createState() => _StartupLoadingState();
@@ -256,14 +314,19 @@ class _StartupLoading extends StatefulWidget {
 class _StartupLoadingState extends State<_StartupLoading> {
   Timer? _ticker;
   int _elapsedSeconds = 0;
+  bool _watchdogFired = false;
 
   @override
   void initState() {
     super.initState();
-    // Ticking elapsed time proves the UI/timers are alive and lets a
-    // screenshot show both the exact stage and how long it has waited.
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _elapsedSeconds++);
+      if (!mounted) return;
+      setState(() => _elapsedSeconds++);
+      if (!_watchdogFired &&
+          _elapsedSeconds >= _StartupLoading.watchdogSeconds) {
+        _watchdogFired = true;
+        widget.onWatchdog(widget.stageId(), _elapsedSeconds);
+      }
     });
   }
 
@@ -278,7 +341,7 @@ class _StartupLoadingState extends State<_StartupLoading> {
       return 'Opening {box}…'.trArgs({'box': stage.substring(4)});
     }
     return switch (stage) {
-      'hive-init' => 'Finding the database…'.tr,
+      'path-lookup' || 'hive-init' => 'Finding the database…'.tr,
       'seeding' => 'Preparing local data…'.tr,
       'loading-data' => 'Loading your data…'.tr,
       _ => 'Preparing the app…'.tr,
@@ -286,45 +349,49 @@ class _StartupLoadingState extends State<_StartupLoading> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(height: 16),
-          Text(
-            'Preparing the app…'.tr,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.7),
-            ),
-          ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<String>(
-            valueListenable: widget.stage,
-            builder: (context, stage, _) => Text(
-              _stageLabel(stage),
+  Widget build(BuildContext context) {
+    final stage = widget.stageId();
+    final muted = Theme.of(
+      context,
+    ).colorScheme.onSurface.withValues(alpha: 0.5);
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(
+              'Preparing the app…'.tr,
               style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurface
-                    .withValues(alpha: 0.5),
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: 0.7),
               ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '{seconds} seconds elapsed'.trArgs({
-              'seconds': _elapsedSeconds,
-            }),
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.5),
+            const SizedBox(height: 8),
+            Text(_stageLabel(stage), style: TextStyle(color: muted)),
+            const SizedBox(height: 4),
+            // Raw stage id + attempt, untranslated on purpose: a
+            // screenshot must name the exact wait point even if a
+            // label mapping is missing.
+            Text(
+              '$stage · attempt ${widget.attempts()}',
+              style: TextStyle(color: muted),
+              textDirection: TextDirection.ltr,
             ),
-          ),
-        ],
+            const SizedBox(height: 4),
+            Text(
+              '{seconds} seconds elapsed'.trArgs({
+                'seconds': _elapsedSeconds,
+              }),
+              style: TextStyle(color: muted),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _StartupError extends StatelessWidget {

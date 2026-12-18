@@ -44,6 +44,18 @@ class AppRepository extends ChangeNotifier {
     'starting',
   );
 
+  /// Plain-field mirror of [startupStage]. The loading screen reads
+  /// this on its own one-second ticker instead of trusting the
+  /// notifier alone: on the user's phone the stage line stayed at
+  /// the default label for 159 s while the ticker ran, so the
+  /// diagnostic path must not depend on a single notification
+  /// mechanism.
+  String startupStageId = 'starting';
+
+  /// How many startup attempts have been started (watchdog retries
+  /// included), shown on the loading screen.
+  int startupAttempts = 0;
+
   final RepositoryStoreOpener _storeOpener;
   final NotificationPermissionProbe _notificationPermissionProbe;
   final Duration _startupTimeout;
@@ -124,7 +136,24 @@ class AppRepository extends ChangeNotifier {
   /// [isReady] flips and listeners are notified so the UI can recover
   /// on its own. Nothing here touches stored data beyond the normal
   /// open/seed path.
-  Future<void> init() {
+  Future<void> init({bool forceNewAttempt = false}) {
+    if (forceNewAttempt && !_ready) {
+      // Watchdog retry: abandon a wedged attempt instead of joining
+      // it forever. Hive joins a same-name openBox to the attempt
+      // already in flight, so the new attempt cannot race a second
+      // open against the first or touch stored data; whichever
+      // attempt finishes loading first wins, and loading twice from
+      // the same store is idempotent.
+      _initAttempt = null;
+    }
+    if (_initAttempt == null) {
+      startupAttempts++;
+      // Advance the stage synchronously, before any await: if the
+      // loading screen still shows 'starting', init() itself was
+      // never reached — a distinction the 1.7.35 screenshot could
+      // not make.
+      _setStartupStage('init-called');
+    }
     final attempt = _initAttempt ??= _initOnce();
     // A genuinely failed attempt must not poison every later retry.
     // (A timed-out wait is not a failure: the attempt is still
@@ -166,6 +195,7 @@ class AppRepository extends ChangeNotifier {
   }
 
   void _setStartupStage(String stage) {
+    startupStageId = stage;
     // A late-finishing open may report after disposal.
     if (!_disposed) startupStage.value = stage;
   }
@@ -173,7 +203,9 @@ class AppRepository extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    startupStage.dispose();
+    // startupStage is deliberately not disposed: a disposed
+    // notifier freezes the loading screen's stage line at whatever
+    // it last showed, which is exactly the failure being diagnosed.
     super.dispose();
   }
 

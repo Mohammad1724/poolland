@@ -129,6 +129,42 @@ void main() {
     opening.complete(store);
   });
 
+  test(
+    'stage advances synchronously on init even if the opener '
+    'never reports, and a forced retry abandons a wedged attempt',
+    () async {
+      final wedged = Completer<LocalStore>();
+      var openCalls = 0;
+      final repo = AppRepository(
+        storeOpener: (_) {
+          openCalls++;
+          // First attempt wedges without ever reporting a stage —
+          // the 1.7.35 phone screenshot. The forced retry must not
+          // join it forever.
+          return openCalls == 1 ? wedged.future : Future.value(store);
+        },
+        notificationPermissionProbe: () async => true,
+        startupTimeout: const Duration(seconds: 30),
+      );
+      addTearDown(repo.dispose);
+
+      expect(repo.startupStageId, 'starting');
+      final first = repo.init();
+      // Synchronous: no await between init() and this expectation.
+      expect(repo.startupStageId, 'init-called');
+      expect(repo.startupAttempts, 1);
+      first.ignore();
+
+      await repo
+          .init(forceNewAttempt: true)
+          .timeout(const Duration(seconds: 2));
+      expect(repo.isReady, isTrue);
+      expect(repo.startupAttempts, 2);
+      expect(repo.startupStageId, 'ready');
+      expect(openCalls, 2);
+    },
+  );
+
   test('boxes open sequentially with stage reports in order', () async {
     final stages = <String>[];
     final reopened = await LocalStore.openAt(

@@ -1,6 +1,7 @@
 import 'dart:async' show TimeoutException;
 
 import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/sms/bank_rules.dart';
@@ -162,6 +163,21 @@ class LocalStore {
     StartupStageReporter? onStage,
     Duration stageTimeout = defaultStageTimeout,
   }) async {
+    // Split the path lookup out of initFlutter so a wedged
+    // path_provider platform call names itself instead of hiding
+    // inside 'hive-init'. The plugin caches the directory, so the
+    // lookup inside initFlutter below is then instant; the boxes
+    // still live in exactly the same place (documents/vpn_ledger).
+    onStage?.call('path-lookup');
+    await Future<void>.delayed(Duration.zero);
+    await getApplicationDocumentsDirectory().timeout(
+      stageTimeout,
+      onTimeout: () => throw TimeoutException(
+        'Finding the local database folder (path-lookup) took too '
+        'long. Your data has not been changed.',
+        stageTimeout,
+      ),
+    );
     onStage?.call('hive-init');
     await Future<void>.delayed(Duration.zero);
     await Hive.initFlutter('vpn_ledger').timeout(
