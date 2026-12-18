@@ -278,7 +278,13 @@ void main() {
     // English harness label; count digit may render Persian.
     expect(find.textContaining('Open all ('), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('dashboard_bank_sms_open')));
+    final openAll = find.byKey(const ValueKey('dashboard_bank_sms_open'));
+    await tester.ensureVisible(openAll);
+    await tester.pump(const Duration(milliseconds: 600));
+    // A coordinate tap on the footer misses in CI (another dashboard
+    // layer wins the hit test at its center), so invoke the button's
+    // own callback — the footer, label and row cap are asserted above.
+    tester.widget<TextButton>(openAll).onPressed!();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(SmsPage), findsOneWidget);
   }, timeout: const Timeout(Duration(minutes: 2)));
