@@ -1,9 +1,16 @@
+import 'dart:async' show TimeoutException;
+
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/sms/bank_rules.dart';
 import '../core/sms/sms_models.dart';
 import 'models.dart';
+
+/// Reports the current startup stage (a stable machine-readable id
+/// such as `hive-init`, `box:customers`, or `seeding`) so the loading
+/// screen can show exactly where startup is waiting.
+typedef StartupStageReporter = void Function(String stage);
 
 /// Local storage layer built on Hive.
 /// Three primary boxes plus the settings box.
@@ -52,10 +59,27 @@ class LocalStore {
 
   static String newId() => _uuid.v4();
 
-  static Future<Box> _openBox(String name) async {
+  /// How long one startup stage (Hive init, one box, seeding) may
+  /// take before startup surfaces a named, retryable error instead
+  /// of an endless spinner. Timing out never abandons the stage:
+  /// hive_ce joins a same-name `openBox` to the attempt already in
+  /// flight (`_openingBoxes` in hive_impl.dart), and boxes that did
+  /// open return instantly on retry, so a retry can never race a
+  /// second open against the first or touch stored data.
+  static const Duration defaultStageTimeout = Duration(seconds: 20);
+
+  static Future<Box> _openBox(String name, Duration stageTimeout) async {
     try {
-      return await Hive.openBox(name);
+      return await Hive.openBox(name).timeout(
+        stageTimeout,
+        onTimeout: () => throw TimeoutException(
+          'Opening Hive box "$name" took too long. '
+          'Your data has not been changed.',
+          stageTimeout,
+        ),
+      );
     } catch (error, stackTrace) {
+      if (error is TimeoutException) rethrow;
       Error.throwWithStackTrace(
         StateError('Opening Hive box "$name" failed: $error'),
         stackTrace,
@@ -63,10 +87,21 @@ class LocalStore {
     }
   }
 
-  static Future<void> _ensureSeeded(LocalStore store) async {
+  static Future<void> _ensureSeeded(
+    LocalStore store,
+    Duration stageTimeout,
+  ) async {
     try {
-      await store.ensureSeeded();
+      await store.ensureSeeded().timeout(
+        stageTimeout,
+        onTimeout: () => throw TimeoutException(
+          'Preparing local data (seeding) took too long. '
+          'Your data has not been changed.',
+          stageTimeout,
+        ),
+      );
     } catch (error, stackTrace) {
+      if (error is TimeoutException) rethrow;
       Error.throwWithStackTrace(
         StateError('Initializing local Hive data failed: $error'),
         stackTrace,
@@ -74,20 +109,35 @@ class LocalStore {
     }
   }
 
-  static Future<LocalStore> _openAllBoxes() async {
-    final boxes = await Future.wait<Box>([
-      _openBox(boxCustomers),
-      _openBox(boxSubscriptions),
-      _openBox(boxTransactions),
-      _openBox(boxCategories),
-      _openBox(boxPlans),
-      _openBox(boxMeta),
-      _openBox(boxSmsState),
-      _openBox(boxSmsRules),
-      _openBox(boxBudgets),
-      _openBox(boxRecurring),
-      _openBox(boxQuick),
-    ]);
+  static const List<String> _boxNames = [
+    boxCustomers,
+    boxSubscriptions,
+    boxTransactions,
+    boxCategories,
+    boxPlans,
+    boxMeta,
+    boxSmsState,
+    boxSmsRules,
+    boxBudgets,
+    boxRecurring,
+    boxQuick,
+  ];
+
+  static Future<LocalStore> _openAllBoxes({
+    StartupStageReporter? onStage,
+    Duration stageTimeout = defaultStageTimeout,
+  }) async {
+    // Sequential, not Future.wait: one box at a time keeps the stage
+    // report truthful (the named box is the one being waited on),
+    // avoids eleven concurrent file-lock acquisitions, and the
+    // event-loop yield between boxes lets timers and the loading
+    // screen's elapsed counter run even if a box open is slow.
+    final boxes = <Box>[];
+    for (final name in _boxNames) {
+      onStage?.call('box:$name');
+      await Future<void>.delayed(Duration.zero);
+      boxes.add(await _openBox(name, stageTimeout));
+    }
     final store = LocalStore._(
       customers: boxes[0],
       subscriptions: boxes[1],
@@ -101,20 +151,39 @@ class LocalStore {
       recurring: boxes[9],
       quickExpenses: boxes[10],
     );
-    await _ensureSeeded(store);
+    onStage?.call('seeding');
+    await Future<void>.delayed(Duration.zero);
+    await _ensureSeeded(store, stageTimeout);
     return store;
   }
 
   /// Open storage boxes on mobile or web.
-  static Future<LocalStore> open() async {
-    await Hive.initFlutter('vpn_ledger');
-    return _openAllBoxes();
+  static Future<LocalStore> open({
+    StartupStageReporter? onStage,
+    Duration stageTimeout = defaultStageTimeout,
+  }) async {
+    onStage?.call('hive-init');
+    await Future<void>.delayed(Duration.zero);
+    await Hive.initFlutter('vpn_ledger').timeout(
+      stageTimeout,
+      onTimeout: () => throw TimeoutException(
+        'Finding the local database (hive-init) took too long. '
+        'Your data has not been changed.',
+        stageTimeout,
+      ),
+    );
+    return _openAllBoxes(onStage: onStage, stageTimeout: stageTimeout);
   }
 
   /// Open storage boxes at a specific path (for tests).
-  static Future<LocalStore> openAt(String path) async {
+  static Future<LocalStore> openAt(
+    String path, {
+    StartupStageReporter? onStage,
+    Duration stageTimeout = defaultStageTimeout,
+  }) async {
+    onStage?.call('hive-init');
     Hive.init(path);
-    return _openAllBoxes();
+    return _openAllBoxes(onStage: onStage, stageTimeout: stageTimeout);
   }
 
   /// Seed default categories, plans, settings, and quick buttons.

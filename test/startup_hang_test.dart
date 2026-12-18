@@ -52,7 +52,7 @@ void main() {
       final opening = Completer<LocalStore>();
       var openCalls = 0;
       final repo = AppRepository(
-        storeOpener: () {
+        storeOpener: (_) {
           openCalls++;
           return opening.future;
         },
@@ -84,7 +84,7 @@ void main() {
   test('a failed open does not poison the next retry', () async {
     var openCalls = 0;
     final repo = AppRepository(
-      storeOpener: () async {
+      storeOpener: (_) async {
         openCalls++;
         if (openCalls == 1) throw StateError('disk busy');
         return store;
@@ -100,5 +100,50 @@ void main() {
     await repo.init().timeout(const Duration(seconds: 2));
     expect(repo.isReady, isTrue);
     expect(openCalls, 2);
+  });
+
+  test('startup stage is reported and named in the timeout', () async {
+    final opening = Completer<LocalStore>();
+    final repo = AppRepository(
+      storeOpener: (onStage) {
+        onStage('box:transactions');
+        return opening.future;
+      },
+      notificationPermissionProbe: () async => true,
+      startupTimeout: const Duration(milliseconds: 30),
+    );
+    addTearDown(repo.dispose);
+
+    expect(repo.startupStage.value, 'starting');
+    await expectLater(
+      repo.init(),
+      throwsA(
+        isA<TimeoutException>().having(
+          (e) => e.message,
+          'message',
+          contains('stage: box:transactions'),
+        ),
+      ),
+    );
+    expect(repo.startupStage.value, 'box:transactions');
+    opening.complete(store);
+  });
+
+  test('boxes open sequentially with stage reports in order', () async {
+    final stages = <String>[];
+    final reopened = await LocalStore.openAt(
+      tmp.path,
+      onStage: stages.add,
+    );
+    // Same box instances as setUp's store; tearDown closes them.
+    expect(reopened.customers, same(store.customers));
+    expect(stages.first, 'hive-init');
+    expect(stages[1], 'box:customers');
+    expect(stages, contains('box:meta'));
+    expect(stages.last, 'seeding');
+    // Every box stage appears exactly once, in declaration order.
+    final boxStages = stages.where((s) => s.startsWith('box:')).toList();
+    expect(boxStages.length, 11);
+    expect(boxStages.toSet().length, 11);
   });
 }

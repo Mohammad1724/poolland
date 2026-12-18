@@ -139,7 +139,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
       future: _initialization,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return _materialApp(home: const _StartupLoading());
+          return _materialApp(home: _StartupLoading(stage: _repo.startupStage));
         }
 
         if (snapshot.hasError) {
@@ -243,8 +243,47 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   }
 }
 
-class _StartupLoading extends StatelessWidget {
-  const _StartupLoading();
+class _StartupLoading extends StatefulWidget {
+  const _StartupLoading({required this.stage});
+
+  /// Live startup stage id from the repository.
+  final ValueNotifier<String> stage;
+
+  @override
+  State<_StartupLoading> createState() => _StartupLoadingState();
+}
+
+class _StartupLoadingState extends State<_StartupLoading> {
+  Timer? _ticker;
+  int _elapsedSeconds = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Ticking elapsed time proves the UI/timers are alive and lets a
+    // screenshot show both the exact stage and how long it has waited.
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _elapsedSeconds++);
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  String _stageLabel(String stage) {
+    if (stage.startsWith('box:')) {
+      return 'Opening {box}…'.trArgs({'box': stage.substring(4)});
+    }
+    return switch (stage) {
+      'hive-init' => 'Finding the database…'.tr,
+      'seeding' => 'Preparing local data…'.tr,
+      'loading-data' => 'Loading your data…'.tr,
+      _ => 'Preparing the app…'.tr,
+    };
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -259,6 +298,27 @@ class _StartupLoading extends StatelessWidget {
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurface
                   .withValues(alpha: 0.7),
+            ),
+          ),
+          const SizedBox(height: 8),
+          ValueListenableBuilder<String>(
+            valueListenable: widget.stage,
+            builder: (context, stage, _) => Text(
+              _stageLabel(stage),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.5),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '{seconds} seconds elapsed'.trArgs({
+              'seconds': _elapsedSeconds,
+            }),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.5),
             ),
           ),
         ],

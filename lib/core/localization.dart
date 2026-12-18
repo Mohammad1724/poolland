@@ -11,6 +11,11 @@ class AppLocalization {
     'The local database could not be opened. Please try again.':
         'پایگاه دادهٔ محلی باز نشد. لطفاً دوباره تلاش کنید.',
     'Try again': 'تلاش دوباره',
+    'Finding the database…': 'در حال پیدا کردن پایگاه داده…',
+    'Opening {box}…': 'در حال باز کردن {box}…',
+    'Preparing local data…': 'در حال آماده‌سازی داده‌های محلی…',
+    'Loading your data…': 'در حال بارگذاری اطلاعات شما…',
+    '{seconds} seconds elapsed': '{seconds} ثانیه گذشت',
     'Dashboard': 'داشبورد',
     'Monthly net': 'ماندهٔ خالص ماه',
     'Add personal entry': 'ثبت مورد شخصی',

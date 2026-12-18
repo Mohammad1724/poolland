@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart' show ChangeNotifier, ValueNotifier;
 
 import '../core/app_lock.dart';
 import '../core/jalali_utils.dart';
@@ -23,7 +23,8 @@ const Object _volumeUnset = Object();
 
 /// Opens the on-device ledger. Injectable so startup behaviour can be
 /// tested without touching a real Hive database.
-typedef RepositoryStoreOpener = Future<LocalStore> Function();
+typedef RepositoryStoreOpener =
+    Future<LocalStore> Function(StartupStageReporter onStage);
 
 /// Quietly reports whether notifications may be posted. Injectable for
 /// the same reason; production uses the notification plugin.
@@ -35,6 +36,13 @@ class AppRepository extends ChangeNotifier {
   LocalStore? _store;
   bool _ready = false;
   bool _disposed = false;
+
+  /// Current startup stage id (`starting`, `hive-init`,
+  /// `box:<name>`, `seeding`, `loading-data`, `ready`), shown on the
+  /// loading screen so a stuck start names its exact wait point.
+  final ValueNotifier<String> startupStage = ValueNotifier<String>(
+    'starting',
+  );
 
   final RepositoryStoreOpener _storeOpener;
   final NotificationPermissionProbe _notificationPermissionProbe;
@@ -55,7 +63,9 @@ class AppRepository extends ChangeNotifier {
     Duration startupTimeout = const Duration(seconds: 30),
     Duration notificationProbeTimeout = const Duration(seconds: 5),
   }) : _store = store,
-       _storeOpener = storeOpener ?? LocalStore.open,
+       _storeOpener =
+           storeOpener ??
+           ((onStage) => LocalStore.open(onStage: onStage)),
        _notificationPermissionProbe =
            notificationPermissionProbe ?? reminder.notificationsEnabled,
        _startupTimeout = startupTimeout,
@@ -130,7 +140,8 @@ class AppRepository extends ChangeNotifier {
     return attempt.timeout(
       _startupTimeout,
       onTimeout: () => throw TimeoutException(
-        'Opening the local database took too long. '
+        'Opening the local database took too long '
+        '(stage: ${startupStage.value}). '
         'Your data has not been changed.',
         _startupTimeout,
       ),
@@ -138,9 +149,14 @@ class AppRepository extends ChangeNotifier {
   }
 
   Future<void> _initOnce() async {
-    _store ??= await _storeOpener();
+    _store ??= await _storeOpener(_setStartupStage);
+    _setStartupStage('loading-data');
+    // Let the loading screen paint the stage (and its elapsed
+    // counter tick) before the synchronous parse of every box.
+    await Future<void>.delayed(Duration.zero);
     _loadFrom(_store!);
     _ready = true;
+    _setStartupStage('ready');
     notifyListeners();
     // Non-essential from here: the ledger is usable, so neither the
     // notification-permission probe nor reminder re-arming may hold
@@ -149,9 +165,15 @@ class AppRepository extends ChangeNotifier {
     unawaited(reschedulePaymentPromises());
   }
 
+  void _setStartupStage(String stage) {
+    // A late-finishing open may report after disposal.
+    if (!_disposed) startupStage.value = stage;
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    startupStage.dispose();
     super.dispose();
   }
 
