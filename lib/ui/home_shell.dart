@@ -20,7 +20,6 @@ import 'forms/sell_subscription_page.dart';
 import 'forms/transaction_edit_page.dart';
 import 'reports_page.dart';
 import 'settings_page.dart';
-import 'sms_page.dart';
 import 'transactions_page.dart';
 import 'widgets/ledger_nav_bar.dart';
 
