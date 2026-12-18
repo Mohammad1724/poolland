@@ -26,7 +26,6 @@ import 'package:poolland/ui/settings_page.dart';
 import 'package:poolland/ui/sms_page.dart';
 import 'package:poolland/ui/sms_rules_page.dart';
 import 'package:poolland/ui/forms/sms_review_sheet.dart';
-import 'package:poolland/ui/subscriptions_page.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/transactions_page.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
@@ -104,7 +103,7 @@ void main() {
     final bar = find.byType(LedgerNavBar);
     final rect = tester.getRect(bar);
     await tester.tapAt(
-      Offset(rect.left + rect.width * (index + 0.5) / 5, rect.center.dy),
+      Offset(rect.left + rect.width * (index + 0.5) / 4, rect.center.dy),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -168,9 +167,8 @@ void main() {
     const tabs = <(int, String)>[
       (0, 'Dashboard'),
       (1, 'Customers'),
-      (2, 'Subscriptions'),
-      (3, 'Transactions'),
-      (4, 'Reports'),
+      (2, 'Transactions'),
+      (3, 'Reports'),
     ];
     for (final (index, tab) in tabs) {
       await tapTab(tester, index);
@@ -244,7 +242,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AppBar),
-        matching: find.text('Subscriptions'),
+        matching: find.text('Transactions'),
       ),
       findsOneWidget,
     );
@@ -303,11 +301,10 @@ void main() {
     expect(find.text('Previous subscriptions'), findsOneWidget);
   });
 
-  testWidgets('Subscription, transaction, and report pages render', (
+  testWidgets('Transaction and report pages render', (
     tester,
   ) async {
     for (final page in [
-      const SubscriptionsPage(),
       const TransactionsPage(),
       const ReportsPage(),
     ]) {

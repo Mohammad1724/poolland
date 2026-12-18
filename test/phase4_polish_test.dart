@@ -10,7 +10,6 @@ import 'package:poolland/ui/customers_page.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
 import 'package:poolland/ui/forms/budget_recurring_sheets.dart';
-import 'package:poolland/ui/subscriptions_page.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/transactions_page.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
@@ -199,23 +198,21 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('subscription search results offer reset, not a new sale', (
+    testWidgets('transactions page: month summary and plain filter chips', (
       tester,
     ) async {
-      await tester.pumpWidget(app(const Scaffold(body: SubscriptionsPage())));
+      await tester.pumpWidget(app(const Scaffold(body: TransactionsPage())));
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'no-such-plan-123');
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-
-      expect(find.text('No items found'), findsOneWidget);
-      expect(find.text('Sell a subscription'), findsNothing);
-      expect(find.text('Clear search and filters'), findsOneWidget);
-
-      await tester.tap(find.text('Clear search and filters'));
+      // Approved mockup: income / expense / balance boxes + four chips.
+      expect(find.byKey(const ValueKey('txn_month_income')), findsOneWidget);
+      expect(find.byKey(const ValueKey('txn_month_expense')), findsOneWidget);
+      expect(find.byKey(const ValueKey('txn_month_balance')), findsOneWidget);
+      for (final name in ['all', 'sale', 'receive', 'expense']) {
+        expect(find.byKey(ValueKey('txn_filter_$name')), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const ValueKey('txn_filter_sale')));
       await tester.pumpAndSettle();
-      expect(find.text('No items found'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -268,16 +265,6 @@ void main() {
         tester,
         const CustomersPage(),
         scenario: 'CustomersPage',
-      );
-    });
-
-    testWidgets('subscription list fits a narrow screen and larger text', (
-      tester,
-    ) async {
-      await expectCompactLayout(
-        tester,
-        const SubscriptionsPage(),
-        scenario: 'SubscriptionsPage',
       );
     });
 

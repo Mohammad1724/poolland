@@ -5,7 +5,6 @@ import '../core/debounce.dart';
 import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
 import '../core/money.dart';
-import '../data/ledger.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import 'design.dart';
@@ -15,7 +14,10 @@ import 'widgets/widgets.dart';
 
 import '../core/localization.dart';
 
-enum _TxnDirectionTab { all, inflows, outflows }
+/// The four plain buckets the user approved: everything, sales,
+/// money received from customers, and money out. Adjustment/refund
+/// rows live under «همه» (and search) instead of adding more chips.
+enum _TxnFilter { all, sale, receive, expense }
 
 class TransactionsPage extends StatefulWidget {
   const TransactionsPage({super.key, this.controller});
@@ -32,8 +34,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
   final _searchDebouncer = Debouncer();
   final _searchController = TextEditingController();
   int _monthOffset = 0; // 0 = current month
-  TxnKind? _kind;
-  _TxnDirectionTab _directionTab = _TxnDirectionTab.all;
+  _TxnFilter _filter = _TxnFilter.all;
   String _q = '';
   bool _filtersOpen = false;
   bool _searchAllMonths = true;
@@ -63,133 +64,148 @@ class _TransactionsPageState extends State<TransactionsPage> {
     context.read<AppRepository>().setScopeFilter(null);
     setState(() {
       _q = '';
-      _kind = null;
-      _directionTab = _TxnDirectionTab.all;
+      _filter = _TxnFilter.all;
     });
   }
 
-  /// Number of filters currently narrowing the list (scope + type +
-  /// direction). Shown on the filter button badge so the state stays
-  /// visible while the chips themselves are tucked away inside the
-  /// panel; Reset enables on the same count it clears.
   int get _activeFilterCount =>
       (context.read<AppRepository>().scopeFilter == null ? 0 : 1) +
-      (_kind == null ? 0 : 1) +
-      (_directionTab == _TxnDirectionTab.all ? 0 : 1);
+      (_filter == _TxnFilter.all ? 0 : 1);
 
-  /// Kind and direction must never contradict (an expense kind under
-  /// the inflows tab showed an empty list with no explanation):
-  /// picking a kind moves the tab, picking a tab drops a kind that
-  /// cannot appear under it.
-  void _selectKind(TxnKind? kind) {
-    setState(() {
-      _kind = kind;
-      _directionTab = switch (kind) {
-        TxnKind.income || TxnKind.receive => _TxnDirectionTab.inflows,
-        TxnKind.expense ||
-        TxnKind.refund ||
-        TxnKind.payablePayment => _TxnDirectionTab.outflows,
-        _ => _TxnDirectionTab.all,
-      };
-    });
-  }
+  bool _matchesFilter(Txn t) => switch (_filter) {
+    _TxnFilter.all => true,
+    _TxnFilter.sale => t.kind == TxnKind.income,
+    _TxnFilter.receive => t.kind == TxnKind.receive,
+    _TxnFilter.expense =>
+      t.kind == TxnKind.expense ||
+          t.kind == TxnKind.refund ||
+          t.kind == TxnKind.payablePayment,
+  };
 
-  void _selectDirection(_TxnDirectionTab tab) {
-    setState(() {
-      _directionTab = tab;
-      final kind = _kind;
-      if (kind == null) return;
-      final inflowKind = kind == TxnKind.income || kind == TxnKind.receive;
-      final outflowKind =
-          kind == TxnKind.expense ||
-          kind == TxnKind.refund ||
-          kind == TxnKind.payablePayment;
-      if ((tab == _TxnDirectionTab.inflows && !inflowKind) ||
-          (tab == _TxnDirectionTab.outflows && !outflowKind)) {
-        _kind = null;
-      }
-    });
-  }
-
-  void _resetFilters() {
-    context.read<AppRepository>().setScopeFilter(null);
-    setState(() {
-      _kind = null;
-      _directionTab = _TxnDirectionTab.all;
-    });
-  }
-
-  Widget _filterGroupLabel(String label) => FilterPanelLabel(label);
-
-  Widget _buildDirectionTabBar(BuildContext context) {
-    final items = <(_TxnDirectionTab, String, Color)>[
-      (_TxnDirectionTab.all, 'All'.tr, SemanticColors.of(context).primary),
-      (
-        _TxnDirectionTab.inflows,
-        'Inflows'.tr,
-        SemanticColors.of(context).revenue,
-      ),
-      (
-        _TxnDirectionTab.outflows,
-        'Outflows'.tr,
-        SemanticColors.of(context).expense,
-      ),
+  Widget _buildFilterChips(BuildContext context) {
+    final items = <(_TxnFilter, String)>[
+      (_TxnFilter.all, 'All'.tr),
+      (_TxnFilter.sale, 'Sale'.tr),
+      (_TxnFilter.receive, 'Receive'.tr),
+      (_TxnFilter.expense, 'Expense'.tr),
     ];
-
-    return Container(
-      constraints: const BoxConstraints(minHeight: 54),
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Theme.of(context).dividerColor),
-      ),
-      child: Row(
-        children: [
-          for (final (tab, label, color) in items)
-            Expanded(
+    return Row(
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: Insets.sm),
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: _filter == items[i].$1,
+              label: items[i].$2,
               child: GestureDetector(
+                key: ValueKey('txn_filter_${items[i].$1.name}'),
                 behavior: HitTestBehavior.opaque,
-                onTap: () => _selectDirection(tab),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 6,
-                    horizontal: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _directionTab == tab
-                        ? color.withValues(alpha: 0.14)
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
+                onTap: () => setState(() => _filter = items[i].$1),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
                   alignment: Alignment.center,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: FontSizes.caption,
-                      fontWeight: _directionTab == tab
-                          ? FontWeight.w700
-                          : FontWeight.w600,
-                      color: _directionTab == tab
-                          ? color
-                          : SemanticColors.of(context).muted,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: _filter == items[i].$1
+                        ? SemanticColors.of(context).primary
+                        : Theme.of(context).cardColor,
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: _filter == items[i].$1
+                          ? SemanticColors.of(context).primary
+                          : Theme.of(context).dividerColor,
+                    ),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      items[i].$2,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: FontSizes.caption,
+                        fontWeight: FontWeight.w700,
+                        color: _filter == items[i].$1
+                            ? Theme.of(context).colorScheme.onPrimary
+                            : SemanticColors.of(context).muted,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
+          ),
         ],
+      ],
+    );
+  }
+
+  Widget _summaryBox(
+    BuildContext context, {
+    required String label,
+    required double value,
+    required Color color,
+    required Key key,
+  }) {
+    return Expanded(
+      child: Semantics(
+        label: '$label ${Money.text(value)}',
+        child: ExcludeSemantics(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Theme.of(context).dividerColor),
+            ),
+            child: Column(
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: FontSizes.caption,
+                    color: SemanticColors.of(context).muted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    key: key,
+                    Money.text(value, compact: true),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: FontSizes.body,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
+  }
+
+  String _dayLabel(DateTime date) {
+    final day = J.dateOnly(date);
+    final today = J.today;
+    if (day == today) return '${'Today'.tr} · ${J.dShort(date)}';
+    if (day == J.addDays(today, -1)) {
+      return '${'Yesterday'.tr} · ${J.dShort(date)}';
+    }
+    return J.dFull(date);
   }
 
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final monthStart = J.startOfMonth(
       J.addMonths(DateTime.now(), _monthOffset),
     );
@@ -210,18 +226,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
           (t.date.isBefore(startBound) || t.date.isAfter(endBound))) {
         return false;
       }
-      if (_directionTab == _TxnDirectionTab.outflows &&
-          t.kind != TxnKind.expense &&
-          t.kind != TxnKind.refund &&
-          t.kind != TxnKind.payablePayment) {
-        return false;
-      }
-      if (_directionTab == _TxnDirectionTab.inflows &&
-          t.kind != TxnKind.income &&
-          t.kind != TxnKind.receive) {
-        return false;
-      }
-      if (_kind != null && t.kind != _kind) return false;
+      if (!_matchesFilter(t)) return false;
       if (q != null) {
         final matchNote =
             Fmt.normalizeDigits(t.note.toLowerCase()).contains(q) ||
@@ -232,8 +237,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
         final matchCategory = Fmt.normalizeDigits(
           repo.categoryName(t.categoryId).toLowerCase(),
         ).contains(q);
-        // Kind label too: a correction has no category and its stored
-        // note prefix is English, so «اصلاح مانده» must match the kind.
         final matchKind =
             Fmt.normalizeDigits(t.kind.label.toLowerCase()).contains(q) ||
             Fmt.normalizeDigits(t.kind.shortLabel.toLowerCase()).contains(q);
@@ -253,27 +256,37 @@ class _TransactionsPageState extends State<TransactionsPage> {
         }
       }
       return true;
-    }).toList();
+    }).toList()
+      // Newest first, always — the order the user reads the month in.
+      ..sort((a, b) {
+        final byDate = b.date.compareTo(a.date);
+        return byDate != 0 ? byDate : b.createdAt.compareTo(a.createdAt);
+      });
 
-    // Group by date
+    // Group by day, newest day first (list is already sorted).
     final groups = <String, List<Txn>>{};
     for (final t in list) {
-      final key = J.d(t.date);
-      groups.putIfAbsent(key, () => []).add(t);
+      groups.putIfAbsent(J.d(t.date), () => []).add(t);
     }
-    // Materialized once so the list below can lazily build only the days that
-    // are actually on screen.
     final groupList = groups.entries.toList(growable: false);
-    final hasActiveFilters =
-        _q.isNotEmpty ||
-        _activeFilterCount > 0 ||
-        _directionTab != _TxnDirectionTab.all;
+    final hasActiveFilters = _q.isNotEmpty || _activeFilterCount > 0;
+
+    // Paid-so-far per subscription, so a sale row can say honestly
+    // «۳۵٬۰۰۰ پرداخت • ۱۵۵٬۰۰۰ بدهی» instead of looking like cash in.
+    final paidBySubscription = <String, double>{};
+    for (final t in repo.transactions) {
+      if (t.kind == TxnKind.receive && t.subscriptionId != null) {
+        paidBySubscription[t.subscriptionId!] =
+            (paidBySubscription[t.subscriptionId!] ?? 0) +
+            t.amount * t.rateToBase;
+      }
+    }
 
     return Column(
       children: [
-        // Month navigation bar
-        Container(
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+        // Month header: «تراکنش‌ها · آذر» with month navigation.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
           child: Row(
             children: [
               IconButton(
@@ -287,66 +300,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 ),
               ),
               Expanded(
-                child: Center(
-                  child: Column(
-                    children: [
-                      Text(
-                        J.mLabel(monthStart),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: FontSizes.body,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      // Two clean stat lines, each auto-shrinking —
-                      // the old joined sentence wrapped awkwardly and
-                      // read reversed around the compact amounts.
-                      // Labels say received/paid (the cash figures
-                      // they are) and semantics carry the full
-                      // amounts plus the scope they cover.
-                      Semantics(
-                        label:
-                            '${J.mLabel(monthStart)} • '
-                            '${repo.scopeFilter?.label ?? 'All'.tr}: '
-                            '${'Income received'.tr} ${Money.text(summary.income)}, '
-                            '${'Expenses paid'.tr} ${Money.text(summary.expensePaid)}',
-                        child: ExcludeSemantics(
-                          child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Column(
-                          children: [
-                            Text(
-                              key: const ValueKey('txn_month_income'),
-                              '${'Income received'.tr}  '
-                              '${Money.text(summary.income, compact: true)}',
-                              maxLines: 1,
-                              softWrap: false,
-                              style: TextStyle(
-                                fontSize: FontSizes.caption,
-                                fontWeight: FontWeight.w700,
-                                color: SemanticColors.of(context).revenue,
-                              ),
-                            ),
-                            Text(
-                              key: const ValueKey('txn_month_expense'),
-                              '${'Expenses paid'.tr}  '
-                              '${Money.text(summary.expensePaid, compact: true)}',
-                              maxLines: 1,
-                              softWrap: false,
-                              style: TextStyle(
-                                fontSize: FontSizes.caption,
-                                fontWeight: FontWeight.w700,
-                                color: SemanticColors.of(context).expense,
-                              ),
-                            ),
-                          ],
-                        ),
-                          ),
-                        ),
-                      ),
-                    ],
+                child: Text(
+                  '${'Transactions'.tr} · ${J.mLabel(monthStart)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: FontSizes.body,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -366,13 +327,43 @@ class _TransactionsPageState extends State<TransactionsPage> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Row(
+            children: [
+              _summaryBox(
+                context,
+                label: 'Income'.tr,
+                value: summary.cashIn,
+                color: SemanticColors.of(context).revenue,
+                key: const ValueKey('txn_month_income'),
+              ),
+              const SizedBox(width: Insets.sm),
+              _summaryBox(
+                context,
+                label: 'Expense'.tr,
+                value: summary.cashOut,
+                color: SemanticColors.of(context).expense,
+                key: const ValueKey('txn_month_expense'),
+              ),
+              const SizedBox(width: Insets.sm),
+              _summaryBox(
+                context,
+                label: 'Balance'.tr,
+                value: summary.netCash,
+                color: summary.netCash < 0
+                    ? SemanticColors.of(context).expense
+                    : Theme.of(context).colorScheme.onSurface,
+                key: const ValueKey('txn_month_balance'),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
           child: Column(
             children: [
-              _buildDirectionTabBar(context),
+              _buildFilterChips(context),
               const SizedBox(height: 8),
-              // Search stays in view; the filter chips moved into a panel
-              // behind the button below, so the list gets the space instead.
               Row(
                 children: [
                   Expanded(
@@ -386,7 +377,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   ),
                   const SizedBox(width: Insets.sm),
                   FilterToggleButton(
-                    activeCount: _activeFilterCount,
+                    activeCount: repo.scopeFilter == null ? 0 : 1,
                     expanded: _filtersOpen,
                     onPressed: () =>
                         setState(() => _filtersOpen = !_filtersOpen),
@@ -408,32 +399,14 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   ),
                 ),
               ],
-              if (_activeFilterCount > 0 && !_filtersOpen) ...[
+              if (repo.scopeFilter != null && !_filtersOpen) ...[
                 const SizedBox(height: Insets.sm),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                    children: [
-                      if (repo.scopeFilter != null) ...[
-                        FilterPill(
-                          label: repo.scopeFilter!.label,
-                          icon: Icons.pie_chart_outline_rounded,
-                          onClear: () => repo.setScopeFilter(null),
-                        ),
-                        const SizedBox(width: Insets.sm),
-                      ],
-                      if (_kind != null) ...[
-                        FilterPill(
-                          label: _kind!.shortLabel,
-                          icon: _kind!.icon,
-                          onClear: () => _selectKind(null),
-                        ),
-                        const SizedBox(width: Insets.sm),
-                      ],
-                      ],
-                    ),
+                  child: FilterPill(
+                    label: repo.scopeFilter!.label,
+                    icon: Icons.pie_chart_outline_rounded,
+                    onClear: () => repo.setScopeFilter(null),
                   ),
                 ),
               ],
@@ -447,7 +420,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _filterGroupLabel('Scope'),
+                            FilterPanelLabel('Scope'),
                             const SizedBox(height: Insets.sm),
                             Wrap(
                               spacing: Insets.sm,
@@ -474,42 +447,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                     onSelected: (_) => repo.setScopeFilter(opt),
                                   ),
                               ],
-                            ),
-                            const SizedBox(height: Insets.md),
-                            _filterGroupLabel('Type'),
-                            const SizedBox(height: Insets.sm),
-                            Wrap(
-                              spacing: Insets.sm,
-                              runSpacing: Insets.sm,
-                              children: [
-                                AppChoiceChip(
-                                  label: Text('All'.tr),
-                                  showCheckmark: false,
-                                  selected: _kind == null,
-                                  onSelected: (_) => _selectKind(null),
-                                ),
-                                for (final k in TxnKind.values)
-                                  AppChoiceChip(
-                                    icon: k.icon,
-                                    label: Text(k.shortLabel),
-                                    showCheckmark: false,
-                                    selected: _kind == k,
-                                    onSelected: (_) => _selectKind(k),
-                                  ),
-                              ],
-                            ),
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: TextButton.icon(
-                                onPressed: _activeFilterCount == 0
-                                    ? null
-                                    : _resetFilters,
-                                icon: const Icon(
-                                  Icons.restart_alt_rounded,
-                                  size: 16,
-                                ),
-                                label: Text('Reset'.tr),
-                              ),
                             ),
                           ],
                         ),
@@ -542,29 +479,17 @@ class _TransactionsPageState extends State<TransactionsPage> {
                     color: SemanticColors.of(context).primary,
                     child: ListView.builder(
                       controller: widget.controller,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, Insets.listBottom),
-                      // Build a bit beyond the viewport so fast flings over long
-                      // histories never show blank space.
+                      padding: const EdgeInsets.fromLTRB(
+                        16,
+                        4,
+                        16,
+                        Insets.listBottom,
+                      ),
                       // ignore: deprecated_member_use
                       cacheExtent: 600,
                       itemCount: groupList.length,
                       itemBuilder: (context, groupIndex) {
                         final entry = groupList[groupIndex];
-                        // An adjustment signs by direction (debt up
-                        // positive, down negative), like its tile;
-                        // every other kind keeps the in/out sign.
-                        final dayTotal = entry.value.fold<double>(
-                          0,
-                          (a, t) =>
-                              a +
-                              (t.kind == TxnKind.adjustment
-                                  ? Ledger.balanceEffect(t)
-                                  : t.kind == TxnKind.expense ||
-                                        t.kind == TxnKind.refund ||
-                                        t.kind == TxnKind.payablePayment
-                                  ? -Ledger.base(t)
-                                  : Ledger.base(t)),
-                        );
                         return EnterMotion(
                           index: groupIndex,
                           child: RepaintBoundary(
@@ -578,70 +503,18 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                     4,
                                     6,
                                   ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          J.dFull(entry.value.first.date),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: FontSizes.caption,
-                                            fontWeight: FontWeight.w700,
-                                            color: onSurface.withValues(
-                                              alpha: 0.72,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      ConstrainedBox(
-                                        constraints: BoxConstraints(
-                                          maxWidth:
-                                              MediaQuery.sizeOf(context).width <
-                                                  360
-                                              ? 110
-                                              : 180,
-                                        ),
-                                        // Fitted, never ellipsized: a
-                                        // truncated digit is a wrong
-                                        // amount, not a shorter one.
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          alignment:
-                                              AlignmentDirectional.centerEnd,
-                                          child: Text(
-                                            Money.text(
-                                              dayTotal,
-                                              compact: true,
-                                              signed: true,
-                                            ),
-                                            maxLines: 1,
-                                            softWrap: false,
-                                            textDirection: TextDirection.ltr,
-                                            textAlign: TextAlign.end,
-                                            style: TextStyle(
-                                              fontSize: FontSizes.caption,
-                                              fontWeight: FontWeight.w700,
-                                              color: dayTotal > 0
-                                                  ? SemanticColors.of(context)
-                                                        .revenue
-                                                  : dayTotal < 0
-                                                  ? SemanticColors.of(context)
-                                                        .expense
-                                                  : SemanticColors.of(
-                                                      context,
-                                                    ).muted,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
+                                  child: Text(
+                                    _dayLabel(entry.value.first.date),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: FontSizes.caption,
+                                      fontWeight: FontWeight.w700,
+                                      color: SemanticColors.of(context).muted,
+                                    ),
                                   ),
                                 ),
                                 Card(
-                                  // Clips the swipe hint to the card's rounded corners,
-                                  // so a row can slide without spilling over the edge.
                                   clipBehavior: Clip.antiAlias,
                                   child: Column(
                                     children: [
@@ -650,12 +523,6 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                         i < entry.value.length;
                                         i++
                                       ) ...[
-                                        // The same swipe-reveal actions as the
-                                        // dashboard and the customer
-                                        // statement: edit, duplicate, delete. One
-                                        // gesture vocabulary for every transaction row
-                                        // in the app, which is also what the gesture
-                                        // tour promises.
                                         SwipeActions(
                                           key: ValueKey(
                                             'txn-swipe-${entry.value[i].id}',
@@ -665,16 +532,17 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                             entry.value[i],
                                             repo,
                                           ),
-                                          child: TxnTile(
-                                            showDate: false,
-                                            compactSubtitle: true,
+                                          child: _TxnRow(
                                             txn: entry.value[i],
-                                            categoryName: repo.categoryName(
-                                              entry.value[i].categoryId,
-                                            ),
-                                            customerName: repo.customerName(
-                                              entry.value[i].customerId,
-                                            ),
+                                            repo: repo,
+                                            paidForSubscription:
+                                                entry.value[i].subscriptionId ==
+                                                    null
+                                                ? 0
+                                                : paidBySubscription[entry
+                                                          .value[i]
+                                                          .subscriptionId] ??
+                                                      0,
                                             onTap: () => Navigator.push(
                                               context,
                                               MaterialPageRoute(
@@ -689,8 +557,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
                                         if (i != entry.value.length - 1)
                                           Divider(
                                             height: 1,
-                                            color: Theme.of(context)
-                                                .dividerColor,
+                                            color: Theme.of(
+                                              context,
+                                            ).dividerColor,
                                           ),
                                       ],
                                     ],
@@ -706,6 +575,227 @@ class _TransactionsPageState extends State<TransactionsPage> {
                 ),
         ),
       ],
+    );
+  }
+}
+
+/// One transaction, readable at a glance: who/what, a small type tag,
+/// one clarifying subtitle, and a signed coloured amount. A credit
+/// sale is neutral and unsigned — it is not cash in the box — and its
+/// subtitle splits paid vs still-owed.
+class _TxnRow extends StatelessWidget {
+  const _TxnRow({
+    required this.txn,
+    required this.repo,
+    required this.paidForSubscription,
+    required this.onTap,
+  });
+
+  final Txn txn;
+  final AppRepository repo;
+  final double paidForSubscription;
+  final VoidCallback onTap;
+
+  String get _planText {
+    final sub = repo.subscriptionById(txn.subscriptionId);
+    if (sub != null && sub.planName.trim().isNotEmpty) {
+      return sub.planName.trim().tr;
+    }
+    var note = txn.note.trim();
+    for (final prefix in [
+      'Sale: ',
+      'Renewal: ',
+      'Payment for ',
+      'فروش: ',
+      'تمدید: ',
+      'پرداخت برای ',
+    ]) {
+      if (note.startsWith(prefix)) {
+        note = note.substring(prefix.length);
+        break;
+      }
+    }
+    return note.tr;
+  }
+
+  bool get _isRenewal =>
+      txn.note.trim().startsWith('Renewal:') ||
+      txn.note.trim().startsWith('تمدید:');
+
+  @override
+  Widget build(BuildContext context) {
+    final semantic = SemanticColors.of(context);
+    final customer = repo.customerById(txn.customerId);
+    final category = repo.categoryName(txn.categoryId).tr;
+    final baseAmount = txn.amount * txn.rateToBase;
+    final owed = baseAmount - paidForSubscription;
+    final isUnpaidSale =
+        txn.kind == TxnKind.income &&
+        txn.subscriptionId != null &&
+        owed > 0.5;
+
+    final title =
+        (txn.scope != TxnScope.personal && customer != null)
+        ? customer.name
+        : category.isNotEmpty
+        ? category
+        : _planText.isNotEmpty
+        ? _planText
+        : txn.kind.label;
+
+    final (tag, tagColor) = switch (txn.kind) {
+      TxnKind.income when isUnpaidSale => ('Credit sale', semantic.warning),
+      TxnKind.income when txn.subscriptionId != null && _isRenewal => (
+        'Renewal',
+        semantic.revenue,
+      ),
+      TxnKind.income when txn.subscriptionId != null => (
+        'Sale',
+        semantic.revenue,
+      ),
+      TxnKind.income => ('Income', semantic.revenue),
+      TxnKind.receive => ('Receive debt', semantic.receivable),
+      TxnKind.expense => ('Expense', semantic.expense),
+      TxnKind.refund => ('Refund', semantic.expense),
+      TxnKind.payablePayment => ('Paid out', semantic.expense),
+      TxnKind.adjustment => ('Balance adjustment', semantic.muted),
+    };
+
+    final subtitleParts = <String>[];
+    switch (txn.kind) {
+      case TxnKind.income:
+        if (_planText.isNotEmpty && _planText != title) {
+          subtitleParts.add(_planText);
+        }
+        if (isUnpaidSale) {
+          subtitleParts.add(
+            '${Money.text(paidForSubscription, withSymbol: false)} '
+            '${'paid'.tr} • ${Money.text(owed, withSymbol: false)} '
+            '${'debt'.tr}',
+          );
+        } else if (txn.subscriptionId != null) {
+          subtitleParts.add('Paid in full'.tr);
+        } else if (category.isNotEmpty && category != title) {
+          subtitleParts.add(category);
+        }
+      case TxnKind.receive:
+        if (_planText.isNotEmpty && _planText != title) {
+          subtitleParts.add(_planText);
+        }
+        if (customer != null) {
+          final balance = repo.balanceOf(customer);
+          subtitleParts.add(
+            balance > 0.5
+                ? '${'Remaining debt'.tr}: ${Money.text(balance)}'
+                : balance < -0.5
+                ? '${'Current balance'.tr}: ${Money.text(balance.abs())}'
+                : '${'Balance'.tr}: ${Money.text(0, withSymbol: false)}',
+          );
+        }
+      case TxnKind.expense:
+        subtitleParts.add(txn.scope.label);
+        if (txn.credit) subtitleParts.add('Credit'.tr);
+      case TxnKind.refund:
+        subtitleParts.add(
+          (txn.credit ? 'Debt cancellation' : 'Cash refund').tr,
+        );
+      case TxnKind.payablePayment:
+        subtitleParts.add(txn.scope.label);
+      case TxnKind.adjustment:
+        subtitleParts.add(
+          (txn.credit ? 'Debt increased' : 'Debt decreased').tr,
+        );
+    }
+    final subtitle = subtitleParts.join(' • ');
+
+    // Signed, coloured cash; no-cash rows (credit sale, adjustment)
+    // stay neutral and unsigned so they never read as money moved.
+    final direction = txn.cashDirection;
+    final amountColor = direction > 0
+        ? semantic.revenue
+        : direction < 0
+        ? semantic.expense
+        : semantic.muted;
+    final amountText = Money.text(
+      direction == 0 ? txn.amount : txn.amount * direction,
+      currency: txn.currency,
+      signed: direction != 0,
+    );
+
+    return Semantics(
+      button: true,
+      label: '$title, ${tag.tr}, $subtitle, $amountText',
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: FontSizes.body,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: Insets.sm),
+                        TagChip(tag, color: tagColor, dense: true),
+                      ],
+                    ),
+                    if (subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          subtitle,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: FontSizes.caption,
+                            color: semantic.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: Insets.sm),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Text(
+                    amountText,
+                    maxLines: 1,
+                    softWrap: false,
+                    textDirection: TextDirection.ltr,
+                    style: TextStyle(
+                      fontSize: FontSizes.body,
+                      fontWeight: FontWeight.w700,
+                      color: amountColor,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

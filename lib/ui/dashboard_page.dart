@@ -1538,7 +1538,7 @@ class _DashboardPageState extends State<DashboardPage>
               ),
               onPressed: () {
                 repo.setScopeFilter(pageScope);
-                widget.onNavigate(3);
+                widget.onNavigate(2);
               },
               child: Text('All'.tr),
             ),
@@ -1881,7 +1881,7 @@ class _DashboardPageState extends State<DashboardPage>
             subtitle:
                 '${sub.planName.tr} • ${Fmt.relativeExpiry(days)} • ${J.d(sub.endDate)}',
             onTap: customer == null
-                ? () => widget.onNavigate(2)
+                ? () => widget.onNavigate(1)
                 : () => Navigator.push(
                     context,
                     MaterialPageRoute(

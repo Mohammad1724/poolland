@@ -21,7 +21,6 @@ import 'forms/transaction_edit_page.dart';
 import 'reports_page.dart';
 import 'settings_page.dart';
 import 'sms_page.dart';
-import 'subscriptions_page.dart';
 import 'transactions_page.dart';
 import 'widgets/ledger_nav_bar.dart';
 
@@ -54,8 +53,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// Tab indexes that have been opened at least once.
   ///
-  /// Building all five pages up front made the first frame do the work of
-  /// five screens (lists, charts, and summaries). Only the tabs the user has
+  /// Building all pages up front made the first frame do the work of
+  /// several screens (lists, charts, and summaries). Only the tabs the user has
   /// actually opened are mounted now.
   final Set<int> _visited = {0};
 
@@ -84,7 +83,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   static const _titles = [
     'Dashboard',
     'Customers',
-    'Subscriptions',
     'Transactions',
     'Reports',
   ];
@@ -254,19 +252,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           MaterialPageRoute(builder: (_) => const ContactEditPage()),
         ),
         child: const Icon(Icons.person_add_alt_1_rounded),
-      );
-    }
-    if (_index == 2) {
-      // Icon-only like customers: the extended «فروش اشتراک» pill
-      // covered a whole subscription row while floating over the list.
-      return FloatingActionButton(
-        key: const ValueKey('sell_subscription_fab'),
-        tooltip: 'Sell a subscription'.tr,
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const SellSubscriptionPage()),
-        ),
-        child: const Icon(Icons.vpn_key_rounded),
       );
     }
     return FloatingActionButton(
@@ -676,9 +661,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final pages = <Widget>[
       DashboardPage(onNavigate: _goTo, controller: _controllerFor(0)),
       CustomersPage(controller: _controllerFor(1)),
-      SubscriptionsPage(controller: _controllerFor(2)),
-      TransactionsPage(controller: _controllerFor(3)),
-      ReportsPage(controller: _controllerFor(4)),
+      TransactionsPage(controller: _controllerFor(2)),
+      ReportsPage(controller: _controllerFor(3)),
     ];
     final content = !isReady
         ? const Center(child: CircularProgressIndicator())
@@ -717,9 +701,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           toolbarHeight: 48,
           title: Text(_titles[_index].tr),
           actions: [
-            // Only where it applies: repeating a sale is the one shortcut that
-            // matters on the subscriptions tab, and it needs no new screen.
-            if (_index == 2)
+            // Repeating a sale lives on Customers now that the
+            // subscriptions tab is gone; customer filters cover expiry.
+            if (_index == 1)
               IconButton(
                 tooltip: 'Repeat last sale'.tr,
                 icon: const Icon(Icons.replay_rounded),
@@ -757,11 +741,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                           icon: const Icon(Icons.people_outline_rounded),
                           selectedIcon: const Icon(Icons.people_rounded),
                           label: Text('Customers'.tr),
-                        ),
-                        NavigationRailDestination(
-                          icon: const Icon(Icons.vpn_key_outlined),
-                          selectedIcon: const Icon(Icons.vpn_key_rounded),
-                          label: Text('Subscriptions'.tr),
                         ),
                         NavigationRailDestination(
                           icon: const Icon(Icons.receipt_long_outlined),
@@ -848,11 +827,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     icon: Icons.people_outline_rounded,
                     selectedIcon: Icons.people_rounded,
                     label: 'Customers'.tr,
-                  ),
-                  LedgerNavDestination(
-                    icon: Icons.vpn_key_outlined,
-                    selectedIcon: Icons.vpn_key_rounded,
-                    label: 'Subscriptions'.tr,
                   ),
                   LedgerNavDestination(
                     icon: Icons.receipt_long_outlined,

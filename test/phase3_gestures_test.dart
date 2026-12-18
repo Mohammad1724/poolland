@@ -127,7 +127,7 @@ void main() {
   Future<void> tapTab(WidgetTester tester, int index) async {
     final rect = tester.getRect(find.byType(LedgerNavBar));
     await tester.tapAt(
-      Offset(rect.left + rect.width * (index + 0.5) / 5, rect.center.dy),
+      Offset(rect.left + rect.width * (index + 0.5) / 4, rect.center.dy),
     );
     await tester.pumpAndSettle();
   }
@@ -320,8 +320,8 @@ void main() {
       await tester.pumpWidget(wrapShell());
       await settleShell(tester);
 
-      // The shortcut lives on the subscriptions tab, where sales happen.
-      await tapTab(tester, 2);
+      // The shortcut lives on Customers now (no subscriptions tab).
+      await tapTab(tester, 1);
       final repeat = find.byTooltip('Repeat last sale');
       expect(repeat, findsOneWidget);
 

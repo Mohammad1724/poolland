@@ -11,7 +11,6 @@ import 'package:poolland/ui/forms/sell_subscription_page.dart';
 import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
-import 'package:poolland/ui/subscriptions_page.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 import 'package:provider/provider.dart';
@@ -157,33 +156,7 @@ void main() {
     });
   });
 
-  group('subscriptions page filters', () {
-    testWidgets('summary pills are the only status filter', (tester) async {
-      await tester.pumpWidget(wrap(const SubscriptionsPage()));
-      await tester.pumpAndSettle();
-
-      // One system: the summary pills filter, no duplicate chips and
-      // no active-filter pill repeating the same choice.
-      expect(find.byKey(const ValueKey('sub_summary_Expired')), findsOneWidget);
-      expect(find.byType(FilterPill), findsNothing);
-      expect(find.byType(AppChoiceChip), findsNothing);
-
-      await tester.tap(find.byKey(const ValueKey('sub_summary_Expired')));
-      await tester.pumpAndSettle();
-      expect(find.byType(FilterPill), findsNothing);
-      // Expired wording is unified and expired cards carry no full
-      // red progress bar.
-      expect(find.textContaining('days since expiry'), findsWidgets);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
-
-      // The panel holds only sort (+ history): 3 sort chips + history chip, labelled.
-      await tester.tap(find.byType(FilterToggleButton));
-      await tester.pumpAndSettle();
-      expect(find.text('Sort by'), findsOneWidget);
-      expect(find.byType(AppChoiceChip), findsNWidgets(4));
-      expect(tester.takeException(), isNull);
-    });
-
+  group('sale form', () {
     testWidgets('sale form is Persian-clean and save starts disabled', (
       tester,
     ) async {

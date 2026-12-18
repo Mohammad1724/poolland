@@ -11,7 +11,7 @@ import 'package:poolland/ui/customers_page.dart';
 import 'package:poolland/ui/design.dart';
 import 'package:poolland/ui/dashboard_page.dart';
 import 'package:poolland/ui/home_shell.dart';
-import 'package:poolland/ui/subscriptions_page.dart';
+import 'package:poolland/ui/transactions_page.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 import 'package:poolland/ui/widgets/ledger_nav_bar.dart';
@@ -122,7 +122,7 @@ void main() {
     Future<void> tapTab(WidgetTester tester, int index) async {
       final rect = tester.getRect(find.byType(LedgerNavBar));
       await tester.tapAt(
-        Offset(rect.left + rect.width * (index + 0.5) / 5, rect.center.dy),
+        Offset(rect.left + rect.width * (index + 0.5) / 4, rect.center.dy),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -137,7 +137,7 @@ void main() {
       // ...while tabs that were never opened are not in the tree at all,
       // offstage or otherwise.
       expect(find.byType(CustomersPage, skipOffstage: false), findsNothing);
-      expect(find.byType(SubscriptionsPage, skipOffstage: false), findsNothing);
+      expect(find.byType(TransactionsPage, skipOffstage: false), findsNothing);
       expect(tester.takeException(), isNull);
 
       // Opening another tab mounts that page.
@@ -146,7 +146,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       await tapTab(tester, 2);
-      expect(find.byType(SubscriptionsPage), findsOneWidget);
+      expect(find.byType(TransactionsPage), findsOneWidget);
       // An opened tab stays mounted after switching away, so its scroll
       // position and filters survive. IndexedStack keeps it offstage, so the
       // finder has to look past the visible tab to see it.
