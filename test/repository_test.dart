@@ -360,6 +360,113 @@ void main() {
     },
   );
 
+  test(
+    'reset renewal refreshes previous subscription in place, '
+    'money today, undo restores exactly',
+    () async {
+      final customer = await repo.addCustomer(name: 'Reset renewer');
+      final first = await repo.sellSubscription(
+        customer: customer,
+        title: '2 months, 50 GB',
+        price: 440000,
+        currencyCode: 'IRT',
+        start: J.addDays(J.today, -58),
+        end: J.addDays(J.today, 2),
+        received: 440000,
+        dataLimitGb: 50,
+        usedGb: 42.5,
+        note: 'old note',
+      );
+      final beforeTxns = repo.transactions.length;
+      final result = await repo.resetRenewSubscription(
+        previous: first,
+        title: '2 months, 50 GB',
+        price: 440000,
+        currencyCode: 'IRT',
+        start: J.today,
+        end: J.addDays(J.addMonths(J.today, 2), -1),
+        received: 200000, // partial
+        dataLimitGb: 50,
+        operationId: 'reset-renew-1',
+      );
+      // Same record, no new subscription.
+      expect(result.subscription.id, first.id);
+      expect(repo.subsOfCustomer(customer.id), hasLength(1));
+      final sub = repo.subscriptionById(first.id)!;
+      expect(sub.usedGb, 0);
+      expect(sub.dataLimitGb, 50);
+      expect(sub.startDate, J.today);
+      expect(sub.endDate, J.addDays(J.addMonths(J.today, 2), -1));
+      expect(sub.createdAt, first.createdAt);
+      // Money today: credit income + partial receive, debt remains.
+      final money = repo.transactions
+          .where((t) => result.transactionIds.contains(t.id))
+          .toList();
+      expect(money, hasLength(2));
+      for (final t in money) {
+        expect(t.date, J.today);
+        expect(t.subscriptionId, first.id);
+      }
+      expect(repo.balanceOf(repo.customerById(customer.id)!), 240000);
+      // Idempotent retry: no duplicate money rows.
+      await repo.resetRenewSubscription(
+        previous: first,
+        title: '2 months, 50 GB',
+        price: 440000,
+        currencyCode: 'IRT',
+        start: J.today,
+        end: J.addDays(J.addMonths(J.today, 2), -1),
+        received: 200000,
+        dataLimitGb: 50,
+        operationId: 'reset-renew-1',
+      );
+      expect(repo.transactions.length, beforeTxns + 2);
+      // Undo: exact previous subscription back, only new money gone,
+      // original sale rows untouched.
+      await repo.undoResetRenewal(result);
+      final restored = repo.subscriptionById(first.id)!;
+      expect(restored.startDate, first.startDate);
+      expect(restored.endDate, first.endDate);
+      expect(restored.usedGb, 42.5);
+      expect(restored.note, 'old note');
+      expect(repo.transactions.length, beforeTxns);
+      expect(repo.balanceOf(repo.customerById(customer.id)!), 0);
+    },
+  );
+
+  test('reset renewal credit-only records debt, no receive row', () async {
+    final customer = await repo.addCustomer(name: 'Reset credit');
+    final first = await repo.sellSubscription(
+      customer: customer,
+      title: '1 month, 50 GB',
+      price: 190000,
+      currencyCode: 'IRT',
+      start: J.addDays(J.today, -20),
+      end: J.addDays(J.today, 10),
+      received: 190000,
+      dataLimitGb: 50,
+      usedGb: 50,
+    );
+    final result = await repo.resetRenewSubscription(
+      previous: first,
+      title: '1 month, 50 GB',
+      price: 190000,
+      currencyCode: 'IRT',
+      start: J.today,
+      end: J.addDays(J.addMonths(J.today, 1), -1),
+      received: 0,
+      operationId: 'reset-credit-1',
+    );
+    final money = repo.transactions
+        .where((t) => result.transactionIds.contains(t.id))
+        .toList();
+    expect(money, hasLength(1));
+    expect(money.single.kind, TxnKind.income);
+    expect(money.single.credit, isTrue);
+    expect(repo.balanceOf(repo.customerById(customer.id)!), 190000);
+    expect(repo.subscriptionById(first.id)!.usedGb, 0);
+  });
+
   test('credit-only future-start sale is dated the sale day', () async {
     final customer = await repo.addCustomer(name: 'Credit buyer');
     final sold = await repo.sellSubscription(

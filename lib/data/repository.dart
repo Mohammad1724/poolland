@@ -22,6 +22,23 @@ import 'store.dart';
 /// plan/previous period) from an explicit null (user cleared it).
 const Object _volumeUnset = Object();
 
+/// Outcome of a reset-renewal: the refreshed previous subscription,
+/// its exact pre-reset snapshot, and only the money rows this
+/// renewal created. Undo needs all three — deleting by subscription
+/// id would also erase the previous period's money history, which
+/// shares the same subscription id.
+class ResetRenewalResult {
+  const ResetRenewalResult({
+    required this.subscription,
+    required this.previous,
+    required this.transactionIds,
+  });
+
+  final Subscription subscription;
+  final Subscription previous;
+  final List<String> transactionIds;
+}
+
 /// Opens the on-device ledger. Injectable so startup behaviour can be
 /// tested without touching a real Hive database.
 typedef RepositoryStoreOpener =
@@ -1162,6 +1179,183 @@ class AppRepository extends ChangeNotifier {
       usedGb: usedGb,
       operationId: operationId,
     );
+  }
+
+  /// Renew by resetting the previous subscription in place: same
+  /// record/id, used volume back to 0, period restarted at
+  /// [start]/[end] from the form (today + duration when the toggle
+  /// was switched on). No second subscription is created. The money
+  /// rows are dated [saleDate] (today) exactly like a normal sale,
+  /// cash/credit/partial included.
+  ///
+  /// Idempotent under [operationId]: the money rows get deterministic
+  /// ids and are only filled in when missing, and refreshing the
+  /// subscription with the same values is a no-op, so a retry after
+  /// a crash between writes never records the renewal twice. The
+  /// caller passes the original [previous] snapshot, which Undo
+  /// restores exactly.
+  Future<ResetRenewalResult> resetRenewSubscription({
+    required Subscription previous,
+    Plan? plan,
+    required String title,
+    required double price,
+    required String currencyCode,
+    required DateTime start,
+    required DateTime end,
+    DateTime? saleDate,
+    double received = 0,
+    String? receiveCurrency,
+    bool autoRenew = false,
+    String note = '',
+    String? categoryId,
+    Object? dataLimitGb = _volumeUnset,
+    required String operationId,
+  }) async {
+    final inFlight = _salesInFlight[operationId];
+    if (inFlight != null) {
+      final sub = await inFlight;
+      return ResetRenewalResult(
+        subscription: sub,
+        previous: previous,
+        transactionIds: _resetRenewalTxnIds(operationId),
+      );
+    }
+    final future = _resetRenewSubscription(
+      previous: previous,
+      plan: plan,
+      title: title,
+      price: price,
+      currencyCode: currencyCode,
+      start: start,
+      end: end,
+      saleDate: saleDate,
+      received: received,
+      receiveCurrency: receiveCurrency,
+      autoRenew: autoRenew,
+      note: note,
+      categoryId: categoryId,
+      dataLimitGb: dataLimitGb,
+      operationId: operationId,
+    );
+    _salesInFlight[operationId] = future.then((r) => r.subscription);
+    future.then<void>(
+      (_) => _salesInFlight.remove(operationId),
+      onError: (_) => _salesInFlight.remove(operationId),
+    );
+    return future;
+  }
+
+  List<String> _resetRenewalTxnIds(String operationId) => [
+    _operationRecordId(operationId, 'income'),
+    _operationRecordId(operationId, 'receive'),
+  ];
+
+  Future<ResetRenewalResult> _resetRenewSubscription({
+    required Subscription previous,
+    Plan? plan,
+    required String title,
+    required double price,
+    required String currencyCode,
+    required DateTime start,
+    required DateTime end,
+    DateTime? saleDate,
+    double received = 0,
+    String? receiveCurrency,
+    bool autoRenew = false,
+    String note = '',
+    String? categoryId,
+    Object? dataLimitGb = _volumeUnset,
+    required String operationId,
+  }) async {
+    final moneyDate = J.dateOnly(saleDate ?? J.today);
+    final saleCategoryId = (categoryId == null || categoryId.isEmpty)
+        ? defaultIncomeCategoryId
+        : categoryId;
+    final refreshed = Subscription(
+      id: previous.id,
+      customerId: previous.customerId,
+      planId: plan?.id ?? previous.planId,
+      planName: title,
+      startDate: J.dateOnly(start),
+      endDate: J.dateOnly(end),
+      amount: price,
+      currency: currencyCode,
+      deviceCount: previous.deviceCount,
+      note: note,
+      autoRenew: autoRenew,
+      createdAt: previous.createdAt,
+      dataLimitGb: identical(dataLimitGb, _volumeUnset)
+          ? (previous.dataLimitGb ?? plan?.dataLimitGb)
+          : (dataLimitGb as num?)?.toDouble(),
+      // The whole point of the reset: used volume starts at 0,
+      // explicitly recorded — not unknown.
+      usedGb: 0,
+      volumeUpdatedAt: DateTime.now(),
+    );
+    await store.putSubscription(refreshed);
+
+    Future<void> putTxnIfAbsent(Txn txn) async {
+      if (!store.transactions.containsKey(txn.id)) {
+        await store.putTxn(txn);
+      }
+    }
+
+    final txnIds = _resetRenewalTxnIds(operationId);
+    if (price > 0) {
+      await putTxnIfAbsent(
+        Txn(
+          id: txnIds[0],
+          kind: TxnKind.income,
+          amount: price,
+          currency: currencyCode,
+          rateToBase: settings.currency(currencyCode).rateToBase,
+          date: moneyDate,
+          categoryId: saleCategoryId,
+          customerId: previous.customerId,
+          subscriptionId: previous.id,
+          credit: true,
+          note: note.isEmpty
+              ? 'Renewal: {plan}'.trArgs({'plan': title.tr})
+              : note,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    final cur = receiveCurrency ?? currencyCode;
+    if (received > 0) {
+      await putTxnIfAbsent(
+        Txn(
+          id: txnIds[1],
+          kind: TxnKind.receive,
+          amount: received,
+          currency: cur,
+          rateToBase: settings.currency(cur).rateToBase,
+          date: moneyDate,
+          categoryId: saleCategoryId,
+          customerId: previous.customerId,
+          subscriptionId: previous.id,
+          note: 'Payment for {plan}'.trArgs({'plan': title.tr}),
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    await reload();
+    return ResetRenewalResult(
+      subscription: subscriptionById(previous.id) ?? refreshed,
+      previous: previous,
+      transactionIds: txnIds,
+    );
+  }
+
+  /// Undo a reset-renewal: remove only the money rows it created
+  /// and restore the previous subscription exactly as it was
+  /// (period, used volume, amount, note — everything).
+  Future<void> undoResetRenewal(ResetRenewalResult result) async {
+    for (final id in result.transactionIds) {
+      await store.deleteTxn(id);
+    }
+    await store.putSubscription(result.previous);
+    await reload();
   }
 
   String? get defaultIncomeCategoryId => defaultCategoryId(TxnKind.income);

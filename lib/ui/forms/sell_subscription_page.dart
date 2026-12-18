@@ -63,6 +63,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
   bool _unitIsMonth = true;
   bool _manualEnd = false;
   bool _autoRenew = false;
+  bool _resetPrevious = false;
   String? _categoryId;
   bool _saving = false;
   bool _detailsExpanded = false;
@@ -286,6 +287,32 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
     ).add(Duration(days: _durationValue - 1));
   }
 
+  /// «ریست اشتراک قبلی»: refresh the previous subscription in
+  /// place instead of stacking a new period after it. Switching on
+  /// restarts the period today with the form duration and zeroes
+  /// used volume; dates stay editable in More details. Switching
+  /// off restores the ordinary renewal start (day after old expiry).
+  void _setResetPrevious(bool value) {
+    final old = widget.renewFrom;
+    if (old == null) return;
+    setState(() {
+      _resetPrevious = value;
+      if (value) {
+        _start = J.today;
+        _manualEnd = false;
+        _end = _computeEnd();
+        _usedVolume.text = groupedNumber(0);
+      } else {
+        final nextDay = J.addDays(old.endDate, 1);
+        final today = J.today;
+        _start = nextDay.isBefore(today) ? today : nextDay;
+        _manualEnd = false;
+        _end = _computeEnd();
+        _usedVolume.text = '';
+      }
+    });
+  }
+
   void _applyPlan(Plan? plan) {
     setState(() {
       _plan = plan;
@@ -406,28 +433,55 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       navigator.pop();
       return;
     }
-    final sold = await repo.sellSubscription(
-      customer: _contact!,
-      plan: _plan,
-      title: titleText,
-      price: price,
-      currencyCode: _currency,
-      start: _start,
-      end: _end,
-      // Money is recorded today even when the renewed period only
-      // starts after the old expiry.
-      saleDate: J.today,
-      received: received,
-      receiveCurrency: _receiveCurrency,
-      autoRenew: _autoRenew,
-      note: _note.text.trim(),
-      categoryId: _categoryId,
-      // Explicit values (null included): clearing the field must not
-      // silently re-inherit the plan/old limit in the repository.
-      dataLimitGb: dataLimit,
-      usedGb: usedVolume,
-      operationId: _operationId,
-    );
+    final resetOld =
+        (_resetPrevious &&
+            isRenew &&
+            _contact!.id == widget.renewFrom!.customerId)
+        ? widget.renewFrom
+        : null;
+    final resetResult = resetOld == null
+        ? null
+        : await repo.resetRenewSubscription(
+            previous: resetOld,
+            plan: _plan,
+            title: titleText,
+            price: price,
+            currencyCode: _currency,
+            start: _start,
+            end: _end,
+            saleDate: J.today,
+            received: received,
+            receiveCurrency: _receiveCurrency,
+            autoRenew: _autoRenew,
+            note: _note.text.trim(),
+            categoryId: _categoryId,
+            dataLimitGb: dataLimit,
+            operationId: _operationId,
+          );
+    final sold =
+        resetResult?.subscription ??
+        await repo.sellSubscription(
+          customer: _contact!,
+          plan: _plan,
+          title: titleText,
+          price: price,
+          currencyCode: _currency,
+          start: _start,
+          end: _end,
+          // Money is recorded today even when the renewed period only
+          // starts after the old expiry.
+          saleDate: J.today,
+          received: received,
+          receiveCurrency: _receiveCurrency,
+          autoRenew: _autoRenew,
+          note: _note.text.trim(),
+          categoryId: _categoryId,
+          // Explicit values (null included): clearing the field must not
+          // silently re-inherit the plan/old limit in the repository.
+          dataLimitGb: dataLimit,
+          usedGb: usedVolume,
+          operationId: _operationId,
+        );
     // A link event is consumed only now, after its sale is saved.
     // If marking it fails, stay in the form: saving again reuses the
     // deterministic operation id and lands on this same sale, so the
@@ -455,7 +509,11 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       actionLabel: 'Undo',
       onAction: () async {
         try {
-          await repo.undoSale(sold.id);
+          if (resetResult != null) {
+            await repo.undoResetRenewal(resetResult);
+          } else {
+            await repo.undoSale(sold.id);
+          }
           // Undoing a link sale also un-consumes its event and puts
           // it back in the queue, ready to record again.
           await prefill?.onUndo(sold);
@@ -619,6 +677,41 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                 ),
               ),
               const SizedBox(height: 14),
+
+              if (isRenew &&
+                  _contact?.id == widget.renewFrom!.customerId) ...[
+                CardBox(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: Taps.minHeight,
+                    ),
+                    child: SwitchListTile(
+                      key: const ValueKey('reset_previous_switch'),
+                      contentPadding: EdgeInsets.zero,
+                      value: _resetPrevious,
+                      onChanged: _setResetPrevious,
+                      title: Text(
+                        'Reset previous subscription'.tr,
+                        style: const TextStyle(
+                          fontSize: FontSizes.body,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Used volume goes to zero and its time restarts '
+                                'today. No new subscription is created.'
+                            .tr,
+                        style: const TextStyle(fontSize: FontSizes.caption),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
 
               if (!isEdit) ...[
                   ListenableBuilder(

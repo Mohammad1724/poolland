@@ -240,6 +240,9 @@ class AppLocalization {
     'Start date': 'تاریخ شروع',
     'End date (editable)': 'تاریخ پایان (قابل ویرایش)',
     'Auto-renew': 'تمدید خودکار',
+    'Reset previous subscription': 'ریست اشتراک قبلی',
+    'Used volume goes to zero and its time restarts today. No new subscription is created.':
+        'حجم مصرف‌شده صفر می‌شود و زمانش از امروز از اول شروع می‌شود. اشتراک جدیدی ساخته نمی‌شود.',
     'Renew': 'تمدید',
     'Repeat last sale': 'تکرار آخرین فروش',
     'Repeat interval': 'دورهٔ تکرار',
