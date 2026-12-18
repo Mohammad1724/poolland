@@ -16,7 +16,7 @@ import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 
 /// The dashboard Mohammadreza specified on 2026-12-15: personal =
-/// income/expense chart, unregistered transactions (collapsible), 10
+/// income/expense chart, bank SMS (collapsible), 10
 /// recent transactions (collapsible); business = income/expense chart
 /// and customer counts. Older sections (cash profit, forecast,
 /// timeline) remain available through Customize.
@@ -193,7 +193,7 @@ void main() {
     expect(find.text('This month'), findsNothing);
   });
 
-  testWidgets('personal: chart, unregistered, recent; scope switch intact',
+  testWidgets('personal: chart, bank SMS, recent; scope switch intact',
       (tester) async {
     await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
     await tester.pump(const Duration(milliseconds: 500));
@@ -203,13 +203,13 @@ void main() {
     expect(find.text('Business'), findsOneWidget);
     expect(find.text('Income and expense chart'), findsWidgets);
     await tester.scrollUntilVisible(
-      find.text('Unregistered transactions'),
+      find.text('Bank SMS'),
       200,
       scrollable: find.byType(Scrollable).first,
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Unregistered transactions'), findsOneWidget);
+    expect(find.text('Bank SMS'), findsOneWidget);
     expect(find.text('10 recent transactions'), findsOneWidget);
     // Collapsed by default: no transaction rows until expanded.
     expect(find.byType(TxnTile), findsNothing);
@@ -233,7 +233,7 @@ void main() {
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Unregistered transactions'), findsOneWidget);
+    expect(find.text('Bank SMS'), findsOneWidget);
     expect(find.text('10 recent transactions'), findsOneWidget);
     expect(find.byType(TxnTile), findsNothing);
     expect(find.text('Upcoming'), findsNothing);

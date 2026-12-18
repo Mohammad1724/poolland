@@ -139,7 +139,7 @@ void main() {
     expect(find.text('Business payables'), findsNothing);
     expect(find.text('Business cash balance (today)'), findsNothing);
     expect(find.text('Month-end forecast'), findsNothing);
-    expect(find.text('Unregistered transactions'), findsOneWidget);
+    expect(find.text('Bank SMS'), findsOneWidget);
     expect(find.text('10 recent transactions'), findsOneWidget);
     expect(find.text('Recorded expenses'), findsNothing);
     expect(find.text('Personal'), findsWidgets);

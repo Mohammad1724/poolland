@@ -25,14 +25,19 @@ enum DashboardSection {
     return null;
   }
 
-  /// Scope-bound sections: budgets and the unregistered bank-SMS queue
-  /// belong to the personal dashboard Mohammadreza specified; customer
-  /// counts, receivables/payables and the cash balance are business
-  /// figures. Offering them on the other scope would show numbers that
-  /// do not belong to that side.
+  /// Scope-bound sections: budgets belong to the personal dashboard;
+  /// customer counts, receivables/payables and the cash balance are
+  /// business figures. Offering them on the other scope would show
+  /// numbers that do not belong to that side. The bank-SMS queue
+  /// ([pending]) is deliberately available in both scopes: the queue
+  /// itself is unscoped (personal/business is chosen during review),
+  /// and Mohammadreza asked for «پیامک بانکی» in dashboard
+  /// personalization because the Settings entry is hard to find. It
+  /// stays shown by default on personal and hidden by default on
+  /// business; a saved business layout from before this change simply
+  /// gains it appended hidden (see [DashboardLayout.parse]).
   bool availableIn(TxnScope scope) => switch (this) {
-    DashboardSection.budgets ||
-    DashboardSection.pending => scope == TxnScope.personal,
+    DashboardSection.budgets => scope == TxnScope.personal,
     DashboardSection.receivables ||
     DashboardSection.cash ||
     DashboardSection.customers => scope == TxnScope.business,
@@ -71,7 +76,7 @@ class DashboardLayout {
       DashboardSection.values.where((s) => s.availableIn(scope)).toList();
 
   /// The exact dashboards Mohammadreza specified on 2026-12-15.
-  /// Personal: income/expense chart, unregistered transactions, recent
+  /// Personal: income/expense chart, bank SMS, recent
   /// transactions. Business: income/expense chart, then the customer
   /// counts card. Every older optional section stays available in
   /// Customize, after the specified ones and hidden.

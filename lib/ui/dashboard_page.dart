@@ -760,7 +760,7 @@ class _DashboardPageState extends State<DashboardPage>
     DashboardSection.recent => '10 recent transactions'.tr,
     DashboardSection.receivables => 'Receivables and payables'.tr,
     DashboardSection.cash => 'Business cash balance (today)'.tr,
-    DashboardSection.pending => 'Unregistered transactions'.tr,
+    DashboardSection.pending => 'Bank SMS'.tr,
     DashboardSection.customers => 'Customers'.tr,
   };
 
@@ -1144,41 +1144,57 @@ class _DashboardPageState extends State<DashboardPage>
     );
   }
 
-  /// Unregistered bank-SMS transactions awaiting review, as a
-  /// collapsible menu on the personal dashboard. The queue itself is
-  /// unscoped (personal/business is chosen during review); it is shown
-  /// here only, per the specified dashboard.
+  /// Bank-SMS queue awaiting review («پیامک بانکی»), as a collapsible
+  /// card with the pending count in its header. The queue itself is
+  /// unscoped (personal/business is chosen during review), so the
+  /// section can be shown, hidden and reordered from Customize in
+  /// either scope; it is on by default on personal, off on business.
+  /// Expanding lists the queued messages, and the footer button (or
+  /// the empty state) opens the full bank-SMS page — the Settings
+  /// entry stays as well.
   Widget _pendingSection(BuildContext context, AppRepository repo) {
     final pending = repo.smsSuggestions;
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final semantic = SemanticColors.of(context);
     return CollapsibleCard(
-      title: 'Unregistered transactions',
+      title: 'Bank SMS',
       icon: Icons.sms_outlined,
       summary: _countSummary(context, pending.length),
       headerPadding: const EdgeInsets.fromLTRB(14, 6, 12, 6),
       bodyPadding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
       child: pending.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.check_circle_outline_rounded,
-                    size: 18,
-                    color: semantic.revenue,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'No unregistered transactions'.tr,
-                      style: const TextStyle(
-                        fontSize: FontSizes.body,
-                        fontWeight: FontWeight.w600,
+          ? InkWell(
+              key: const ValueKey('dashboard_bank_sms_open'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SmsPage()),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 18,
+                      color: semantic.revenue,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'No unregistered transactions'.tr,
+                        style: const TextStyle(
+                          fontSize: FontSizes.body,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    const Icon(Icons.chevron_right_rounded, size: 18),
+                  ],
+                ),
               ),
             )
           : Column(
@@ -1189,6 +1205,21 @@ class _DashboardPageState extends State<DashboardPage>
                   if (i != pending.length - 1)
                     Divider(height: 1, color: Theme.of(context).dividerColor),
                 ],
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: TextButton.icon(
+                    key: const ValueKey('dashboard_bank_sms_open'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, Taps.minHeight),
+                    ),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SmsPage()),
+                    ),
+                    icon: const Icon(Icons.sms_outlined, size: 16),
+                    label: Text('Open'.tr),
+                  ),
+                ),
               ],
             ),
     );

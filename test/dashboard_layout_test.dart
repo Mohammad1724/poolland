@@ -25,9 +25,14 @@ void main() {
         DashboardLayout.defaults(TxnScope.personal).order,
         isNot(contains(DashboardSection.customers)),
       );
+      // Bank SMS («پیامک بانکی») is customizable in both scopes: shown
+      // by default on personal, present but hidden on business.
+      final business = DashboardLayout.defaults(TxnScope.business);
+      expect(business.order, contains(DashboardSection.pending));
+      expect(business.visible, isNot(contains(DashboardSection.pending)));
       expect(
-        DashboardLayout.defaults(TxnScope.business).order,
-        isNot(contains(DashboardSection.pending)),
+        business.toggled(DashboardSection.pending, true).shown,
+        contains(DashboardSection.pending),
       );
     });
 
@@ -78,6 +83,32 @@ void main() {
       expect(parsed.order, contains(DashboardSection.budgets));
       expect(parsed.visible, isNot(contains(DashboardSection.budgets)));
       expect(parsed.order, isNot(contains(DashboardSection.customers)));
+    });
+
+    test('saved business layout gains bank SMS appended hidden', () {
+      // Layout saved before bank SMS was offered on business: the
+      // section must appear in Customize (order) without suddenly
+      // showing on the dashboard or disturbing the saved arrangement.
+      final parsed = DashboardLayout.parse(
+        'v4:trend,customers|trend,customers',
+        TxnScope.business,
+      );
+      expect(parsed.shown, [
+        DashboardSection.trend,
+        DashboardSection.customers,
+      ]);
+      expect(parsed.order, contains(DashboardSection.pending));
+      expect(parsed.visible, isNot(contains(DashboardSection.pending)));
+      // Enabling + moving it round-trips like any other section.
+      final enabled = parsed
+          .toggled(DashboardSection.pending, true)
+          .shifted(DashboardSection.pending, -1);
+      final restored = DashboardLayout.parse(
+        enabled.encode(),
+        TxnScope.business,
+      );
+      expect(restored.order, enabled.order);
+      expect(restored.visible, contains(DashboardSection.pending));
     });
 
     test('moved uses ReorderableListView index semantics', () {
