@@ -414,6 +414,9 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
       currencyCode: _currency,
       start: _start,
       end: _end,
+      // Money is recorded today even when the renewed period only
+      // starts after the old expiry.
+      saleDate: J.today,
       received: received,
       receiveCurrency: _receiveCurrency,
       autoRenew: _autoRenew,

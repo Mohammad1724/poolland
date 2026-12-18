@@ -308,6 +308,76 @@ void main() {
     expect(repo.balanceOf(repo.customerById(customer.id)!), 300000);
   });
 
+  test(
+    'early renewal money is dated today, period starts after expiry',
+    () async {
+      final customer = await repo.addCustomer(name: 'Early renewer');
+      final first = await repo.sellSubscription(
+        customer: customer,
+        title: '2 months, 50 GB',
+        price: 440000,
+        currencyCode: 'IRT',
+        start: J.addDays(J.today, -58),
+        end: J.addDays(J.today, 2),
+        received: 440000,
+      );
+      // Renewed today (27 Azar in the screenshot), new period starts
+      // in 3 days (30 Azar); partial payment.
+      final renewed = await repo.renewSubscription(
+        first,
+        price: 440000,
+        received: 200000,
+        operationId: 'early-renew-1',
+      );
+      expect(renewed.startDate, J.addDays(J.today, 3));
+      final money = repo.transactions
+          .where((t) => t.subscriptionId == renewed.id)
+          .toList();
+      expect(money, hasLength(2));
+      for (final t in money) {
+        expect(t.date, J.today, reason: '${t.kind} dated sale day');
+      }
+      expect(
+        money.singleWhere((t) => t.kind == TxnKind.income).credit,
+        isTrue,
+      );
+      expect(
+        money.singleWhere((t) => t.kind == TxnKind.receive).amount,
+        200000,
+      );
+      // Idempotent retry reuses rows, dates unchanged.
+      final again = await repo.renewSubscription(
+        first,
+        price: 440000,
+        received: 200000,
+        operationId: 'early-renew-1',
+      );
+      expect(again.id, renewed.id);
+      expect(
+        repo.transactions.where((t) => t.subscriptionId == renewed.id),
+        hasLength(2),
+      );
+    },
+  );
+
+  test('credit-only future-start sale is dated the sale day', () async {
+    final customer = await repo.addCustomer(name: 'Credit buyer');
+    final sold = await repo.sellSubscription(
+      customer: customer,
+      title: 'Future start',
+      price: 190000,
+      currencyCode: 'IRT',
+      start: J.addDays(J.today, 5),
+      end: J.addDays(J.today, 35),
+    );
+    expect(sold.startDate, J.addDays(J.today, 5));
+    final income = repo.transactions.singleWhere(
+      (t) => t.subscriptionId == sold.id,
+    );
+    expect(income.date, J.today);
+    expect(income.credit, isTrue);
+  });
+
   test('A customer payment reduces their balance', () async {
     final customer = await repo.addCustomer(name: 'Hossein');
     await repo.sellSubscription(

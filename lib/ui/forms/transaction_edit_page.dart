@@ -600,6 +600,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
       if (_renewSub != null && _renewSub!.customerId == _customer!.id) {
         await repo.renewSubscription(
           _renewSub!,
+          saleDate: _date,
           price: amount,
           received: receivedNow,
           currencyCode: _currency,
@@ -619,6 +620,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           currencyCode: _currency,
           start: startDate,
           end: endDate,
+          saleDate: _date,
           received: receivedNow,
           receiveCurrency: _settleCurrency,
           note: _note.text.trim(),

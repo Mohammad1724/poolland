@@ -903,6 +903,13 @@ class AppRepository extends ChangeNotifier {
 
   /// Record a subscription sale, including income and any immediate payment.
   ///
+  /// [start]/[end] are the subscription period. The money rows are
+  /// dated [saleDate] (default today, the day the sale is recorded):
+  /// renewing early starts the new period after the old expiry, but
+  /// the charge and any payment happened today — dating them at the
+  /// future period start put today's renewal on a future day in the
+  /// transactions list (user screenshot, 27 Azar sale dated 30 Azar).
+  ///
   /// Pass a stable [operationId] (one per form instance / per SMS) to
   /// make the sale idempotent: repeating the call with the same id
   /// returns the original subscription and writes only the records a
@@ -916,6 +923,7 @@ class AppRepository extends ChangeNotifier {
     required String currencyCode,
     required DateTime start,
     required DateTime end,
+    DateTime? saleDate,
     double received = 0,
     String? receiveCurrency,
     bool autoRenew = false,
@@ -935,6 +943,7 @@ class AppRepository extends ChangeNotifier {
         currencyCode: currencyCode,
         start: start,
         end: end,
+        saleDate: saleDate,
         received: received,
         receiveCurrency: receiveCurrency,
         autoRenew: autoRenew,
@@ -955,6 +964,7 @@ class AppRepository extends ChangeNotifier {
       currencyCode: currencyCode,
       start: start,
       end: end,
+      saleDate: saleDate,
       received: received,
       receiveCurrency: receiveCurrency,
       autoRenew: autoRenew,
@@ -987,6 +997,7 @@ class AppRepository extends ChangeNotifier {
     required String currencyCode,
     required DateTime start,
     required DateTime end,
+    DateTime? saleDate,
     double received = 0,
     String? receiveCurrency,
     bool autoRenew = false,
@@ -997,6 +1008,7 @@ class AppRepository extends ChangeNotifier {
     Object? usedGb = _volumeUnset,
     String? operationId,
   }) async {
+    final moneyDate = J.dateOnly(saleDate ?? J.today);
     final saleCategoryId = (categoryId == null || categoryId.isEmpty)
         ? defaultIncomeCategoryId
         : categoryId;
@@ -1054,7 +1066,7 @@ class AppRepository extends ChangeNotifier {
           amount: price,
           currency: currencyCode,
           rateToBase: settings.currency(currencyCode).rateToBase,
-          date: J.dateOnly(start),
+          date: moneyDate,
           categoryId: saleCategoryId,
           customerId: customer.id,
           subscriptionId: s.id,
@@ -1078,7 +1090,7 @@ class AppRepository extends ChangeNotifier {
           amount: received,
           currency: cur,
           rateToBase: settings.currency(cur).rateToBase,
-          date: J.dateOnly(start),
+          date: moneyDate,
           categoryId: saleCategoryId,
           customerId: customer.id,
           subscriptionId: s.id,
@@ -1107,6 +1119,7 @@ class AppRepository extends ChangeNotifier {
     String? currencyCode,
     String? receiveCurrency,
     DateTime? start,
+    DateTime? saleDate,
     String? categoryId,
     String? note,
     Object? dataLimitGb = _volumeUnset,
@@ -1131,6 +1144,7 @@ class AppRepository extends ChangeNotifier {
       currencyCode: currencyCode ?? old.currency,
       start: startDate,
       end: end,
+      saleDate: saleDate,
       received: received ?? 0,
       receiveCurrency: receiveCurrency ?? currencyCode ?? old.currency,
       autoRenew: old.autoRenew,
@@ -2315,6 +2329,7 @@ class AppRepository extends ChangeNotifier {
         // must not invent a debt for a customer who paid in full.
         sub = await renewSubscription(
           renewSubscriptionTarget,
+          saleDate: sms.message.date,
           price: renewSubscriptionTarget.amount,
           received: finalAmount,
           currencyCode: renewSubscriptionTarget.currency,
@@ -2335,6 +2350,7 @@ class AppRepository extends ChangeNotifier {
           currencyCode: plan.currency,
           start: startDate,
           end: endDate,
+          saleDate: sms.message.date,
           received: finalAmount,
           receiveCurrency: cur,
           note: resolvedNote,
