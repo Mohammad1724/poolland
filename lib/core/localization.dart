@@ -853,6 +853,7 @@ class AppLocalization {
     'No quick buttons yet. Use “Manage” to add the buttons you need (food, taxi, bills...) and record expenses with one tap.': 'هنوز دکمهٔ ثبت سریعی ندارید. با «مدیریت» دکمه‌های دلخواه مثل خوراک، تاکسی و قبوض را اضافه کنید و با یک لمس هزینه را ثبت کنید.',
     'Set a monthly limit for each category (such as food or transport); this page will show how much of each limit remains.': 'برای هر دسته‌بندی مثل خوراک یا رفت‌وآمد سقف ماهانه تعیین کنید؛ اینجا ماندهٔ هر سقف نمایش داده می‌شود.',
     'Open': 'باز کردن',
+    'Open all ({count})': 'باز کردن همه ({count})',
     'Credits': 'اعتباری',
     'Setup failed: {error}': 'راه‌اندازی ناموفق بود: {error}',
     'Could not create file: {error}': 'ساخت فایل ناموفق بود: {error}',

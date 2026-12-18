@@ -1149,11 +1149,13 @@ class _DashboardPageState extends State<DashboardPage>
   /// unscoped (personal/business is chosen during review), so the
   /// section can be shown, hidden and reordered from Customize in
   /// either scope; it is on by default on personal, off on business.
-  /// Expanding lists the queued messages, and the footer button (or
-  /// the empty state) opens the full bank-SMS page — the Settings
-  /// entry stays as well.
+  /// Expanding lists at most five queued messages — the full queue
+  /// (36 on his phone) made the dashboard endless — and the footer
+  /// button (or the empty state) opens the full bank-SMS page; the
+  /// Settings entry stays as well.
   Widget _pendingSection(BuildContext context, AppRepository repo) {
     final pending = repo.smsSuggestions;
+    final visible = pending.take(5).toList();
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final semantic = SemanticColors.of(context);
     return CollapsibleCard(
@@ -1198,11 +1200,12 @@ class _DashboardPageState extends State<DashboardPage>
               ),
             )
           : Column(
+              key: const ValueKey('dashboard_bank_sms_list'),
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (var i = 0; i < pending.length; i++) ...[
-                  _pendingRow(context, pending[i], onSurface, semantic),
-                  if (i != pending.length - 1)
+                for (var i = 0; i < visible.length; i++) ...[
+                  _pendingRow(context, visible[i], onSurface, semantic),
+                  if (i != visible.length - 1)
                     Divider(height: 1, color: Theme.of(context).dividerColor),
                 ],
                 Align(
@@ -1217,7 +1220,13 @@ class _DashboardPageState extends State<DashboardPage>
                       MaterialPageRoute(builder: (_) => const SmsPage()),
                     ),
                     icon: const Icon(Icons.sms_outlined, size: 16),
-                    label: Text('Open'.tr),
+                    label: Text(
+                      pending.length > visible.length
+                          ? 'Open all ({count})'.trArgs({
+                              'count': pending.length,
+                            })
+                          : 'Open'.tr,
+                    ),
                   ),
                 ),
               ],

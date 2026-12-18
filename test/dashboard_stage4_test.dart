@@ -6,12 +6,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:poolland/core/jalali_utils.dart';
 import 'package:poolland/core/localization.dart';
+import 'package:poolland/core/sms/sms_models.dart';
 import 'package:poolland/data/dashboard_layout.dart';
 import 'package:poolland/data/ledger.dart';
 import 'package:poolland/data/models.dart';
 import 'package:poolland/data/repository.dart';
 import 'package:poolland/data/store.dart';
 import 'package:poolland/ui/dashboard_page.dart';
+import 'package:poolland/ui/sms_page.dart';
 import 'package:poolland/ui/theme.dart';
 import 'package:poolland/ui/widgets/widgets.dart';
 
@@ -216,6 +218,61 @@ void main() {
     expect(find.text('Cash profit'), findsNothing);
     expect(find.text('Month-end forecast'), findsNothing);
     expect(find.text('Business receivables'), findsNothing);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets('bank SMS card shows five rows then open-all', (tester) async {
+    // 36 pending on his phone made the dashboard endless: cap the
+    // card at five rows and send the rest to the full page.
+    repo.smsSuggestions = [
+      for (var i = 0; i < 7; i++)
+        ParsedSms(
+          message: SmsMessage(
+            id: 'pending-$i',
+            address: 'BANK',
+            body: 'deposit $i',
+            date: DateTime(2026, 12, 18, 10, i),
+          ),
+          bankName: 'Bank $i',
+          amount: 100000.0 + i,
+          direction: SmsDirection.deposit,
+          confident: true,
+        ),
+    ];
+    await tester.pumpWidget(wrap(DashboardPage(onNavigate: (_) {})));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.scrollUntilVisible(
+      find.text('Bank SMS'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+      maxScrolls: 20,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    // Count chip still shows the whole queue.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('pending_count_chip')),
+        matching: find.text('7'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Bank SMS'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final list = find.byKey(const ValueKey('dashboard_bank_sms_list'));
+    expect(list, findsOneWidget);
+    expect(
+      find.descendant(
+        of: list,
+        matching: find.byIcon(Icons.arrow_downward_rounded),
+      ),
+      findsNWidgets(5),
+    );
+    expect(find.text('Bank 5'), findsNothing);
+    expect(find.text('Open all (7)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('dashboard_bank_sms_open')));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(SmsPage), findsOneWidget);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('no greeting; collapsible lists present and closed',
