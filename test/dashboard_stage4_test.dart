@@ -221,6 +221,12 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets('bank SMS card shows five rows then open-all', (tester) async {
+    // Tall surface: the expanded card (5 rows + open-all footer) is
+    // taller than the default test viewport, and the lazy dashboard
+    // list never builds the footer below the fold.
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     // 36 pending on his phone made the dashboard endless: cap the
     // card at five rows and send the rest to the full page.
     repo.smsSuggestions = [
@@ -247,14 +253,15 @@ void main() {
       maxScrolls: 20,
     );
     await tester.pump(const Duration(milliseconds: 300));
-    // Count chip still shows the whole queue.
-    expect(
+    // Count chip still shows the whole queue (digit script follows
+    // the global Persian-digits flag, so accept either).
+    final chipText = tester.widget<Text>(
       find.descendant(
         of: find.byKey(const ValueKey('pending_count_chip')),
-        matching: find.text('7'),
+        matching: find.byType(Text),
       ),
-      findsOneWidget,
     );
+    expect(chipText.data, anyOf('7', '۷'));
     await tester.tap(find.text('Bank SMS'));
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -268,7 +275,8 @@ void main() {
       findsNWidgets(5),
     );
     expect(find.text('Bank 5'), findsNothing);
-    expect(find.text('Open all (7)'), findsOneWidget);
+    // English harness label; count digit may render Persian.
+    expect(find.textContaining('Open all ('), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('dashboard_bank_sms_open')));
     await tester.pump(const Duration(milliseconds: 500));
