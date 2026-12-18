@@ -257,12 +257,18 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     Locale locale = const Locale('fa'),
     bool lockable = false,
   }) {
+    // Only the ready app owns the global navigator/messenger keys.
+    // Sharing them with the loading/error MaterialApp moved the
+    // Navigator state (and its initial loading route) into the
+    // ready app, so a fully loaded ledger stayed under the
+    // preparing screen; the record-sales queue pushed over it and
+    // popped back to it. Loading/error get fresh navigators.
     AppLocalization.languageCode = locale.languageCode;
     return MaterialApp(
       // The record-sales coordinator pushes its queue and shows its
       // notices through these keys, from above the Navigator.
-      navigatorKey: _navigatorKey,
-      scaffoldMessengerKey: _messengerKey,
+      navigatorKey: lockable ? _navigatorKey : null,
+      scaffoldMessengerKey: lockable ? _messengerKey : null,
       title: 'Poolland — VPN Seller Ledger'.tr,
       debugShowCheckedModeBanner: false,
       locale: locale,
