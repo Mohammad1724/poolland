@@ -706,6 +706,15 @@ class _TxnRow extends StatelessWidget {
           (txn.credit ? 'Debt increased' : 'Debt decreased').tr,
         );
     }
+    // The user's own note must stay visible on the row (it was lost
+    // for expenses in the redesign); skip it only when the title or
+    // subtitle already carries the same text.
+    final noteText = _planText;
+    if (noteText.isNotEmpty &&
+        noteText != title &&
+        !subtitleParts.contains(noteText)) {
+      subtitleParts.insert(0, noteText);
+    }
     final subtitle = subtitleParts.join(' • ');
 
     // Signed, coloured cash; no-cash rows (credit sale, adjustment)
@@ -751,7 +760,13 @@ class _TxnRow extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: Insets.sm),
-                        TagChip(tag, color: tagColor, dense: true),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: TagChip(tag, color: tagColor, dense: true),
+                          ),
+                        ),
                       ],
                     ),
                     if (subtitle.isNotEmpty) ...[

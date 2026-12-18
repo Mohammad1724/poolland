@@ -22,7 +22,7 @@ void main() {
     final receiver = File(
       'android/app/src/main/kotlin/com/poolland/app/SmsReceivedReceiver.kt',
     ).readAsStringSync();
-    expect(receiver, contains('برای ثبت بزن'));
+    expect(receiver, contains('R.string.sms_arrival_body'));
     // The public (lock-screen) builder uses only the generic text.
     final publicStart = receiver.indexOf('val publicVersion');
     final publicEnd = receiver.indexOf('val notification =', publicStart);
