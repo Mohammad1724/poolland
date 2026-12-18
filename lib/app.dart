@@ -138,7 +138,9 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     _watchdogError = null;
     if (!_recoveredWhenReady) {
       _recoveredWhenReady = true;
-      setState(() => _initialization = Future<void>.value());
+      setState(() {
+        _initialization = Future<void>.value();
+      });
       _startRecordSalesLinksWhenReady(_initialization);
     }
     return true;
