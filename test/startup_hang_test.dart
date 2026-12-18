@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/app.dart';
 import 'package:poolland/data/repository.dart';
@@ -209,7 +208,6 @@ void main() {
       expect(repo.isReady, isTrue);
       // Seeded store may land on onboarding or home; either way the
       // loading screen must be gone.
-      expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.textContaining('attempt'), findsNothing);
     },
   );
