@@ -1,4 +1,4 @@
-import 'dart:async' show Zone, unawaited;
+import 'dart:async' show TimeoutException, Zone, unawaited;
 import 'dart:convert';
 import 'dart:math';
 
@@ -21,13 +21,45 @@ import 'store.dart';
 /// plan/previous period) from an explicit null (user cleared it).
 const Object _volumeUnset = Object();
 
+/// Opens the on-device ledger. Injectable so startup behaviour can be
+/// tested without touching a real Hive database.
+typedef RepositoryStoreOpener = Future<LocalStore> Function();
+
+/// Quietly reports whether notifications may be posted. Injectable for
+/// the same reason; production uses the notification plugin.
+typedef NotificationPermissionProbe = Future<bool> Function();
+
 /// Core app repository: keeps data in memory, stores it in Hive,
 /// and notifies the UI of changes.
 class AppRepository extends ChangeNotifier {
   LocalStore? _store;
   bool _ready = false;
+  bool _disposed = false;
 
-  AppRepository({LocalStore? store}) : _store = store {
+  final RepositoryStoreOpener _storeOpener;
+  final NotificationPermissionProbe _notificationPermissionProbe;
+  final Duration _startupTimeout;
+  final Duration _notificationProbeTimeout;
+
+  /// The one in-flight (or completed) startup attempt. A timeout only
+  /// bounds how long a caller waits — it never abandons or restarts
+  /// the underlying Hive open, so retrying joins this same attempt
+  /// instead of racing a second open against the first. Cleared only
+  /// when the attempt itself fails, so a later retry can start fresh.
+  Future<void>? _initAttempt;
+
+  AppRepository({
+    LocalStore? store,
+    RepositoryStoreOpener? storeOpener,
+    NotificationPermissionProbe? notificationPermissionProbe,
+    Duration startupTimeout = const Duration(seconds: 30),
+    Duration notificationProbeTimeout = const Duration(seconds: 5),
+  }) : _store = store,
+       _storeOpener = storeOpener ?? LocalStore.open,
+       _notificationPermissionProbe =
+           notificationPermissionProbe ?? reminder.notificationsEnabled,
+       _startupTimeout = startupTimeout,
+       _notificationProbeTimeout = notificationProbeTimeout {
     if (store != null) {
       _loadFrom(store);
       _ready = true;
@@ -73,13 +105,54 @@ class AppRepository extends ChangeNotifier {
   bool notificationPermissionGranted = true;
 
   /// Initialize the repository and open the database.
-  Future<void> init() async {
-    _store ??= await LocalStore.open();
+  ///
+  /// Single-flight and bounded: concurrent calls and retries join the
+  /// same attempt, and no caller waits longer than the startup
+  /// timeout before getting a [TimeoutException] it can surface with
+  /// a retry. The attempt itself is never cancelled by that timeout —
+  /// Hive may still be opening in the background, and if it finishes,
+  /// [isReady] flips and listeners are notified so the UI can recover
+  /// on its own. Nothing here touches stored data beyond the normal
+  /// open/seed path.
+  Future<void> init() {
+    final attempt = _initAttempt ??= _initOnce();
+    // A genuinely failed attempt must not poison every later retry.
+    // (A timed-out wait is not a failure: the attempt is still
+    // pending then, and this handler does not run.)
+    unawaited(
+      attempt.then<void>(
+        (_) {},
+        onError: (Object _) {
+          if (identical(_initAttempt, attempt)) _initAttempt = null;
+        },
+      ),
+    );
+    return attempt.timeout(
+      _startupTimeout,
+      onTimeout: () => throw TimeoutException(
+        'Opening the local database took too long. '
+        'Your data has not been changed.',
+        _startupTimeout,
+      ),
+    );
+  }
+
+  Future<void> _initOnce() async {
+    _store ??= await _storeOpener();
     _loadFrom(_store!);
     _ready = true;
-    await refreshNotificationPermission();
-    unawaited(reschedulePaymentPromises());
     notifyListeners();
+    // Non-essential from here: the ledger is usable, so neither the
+    // notification-permission probe nor reminder re-arming may hold
+    // startup hostage. Both report back through notifyListeners.
+    unawaited(refreshNotificationPermission().then<void>((_) {}));
+    unawaited(reschedulePaymentPromises());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   T _readBox<T>(String box, T Function() read) {
@@ -149,6 +222,9 @@ class AppRepository extends ChangeNotifier {
 
   @override
   void notifyListeners() {
+    // Background startup work (the notification probe, a late Hive
+    // open) can finish after disposal; notifying then would throw.
+    if (_disposed) return;
     _version++;
     super.notifyListeners();
   }
@@ -1998,7 +2074,10 @@ class AppRepository extends ChangeNotifier {
   /// Quiet probe of the notification permission (no system dialog).
   Future<bool> refreshNotificationPermission() async {
     try {
-      notificationPermissionGranted = await reminder.notificationsEnabled();
+      // Bounded: a wedged plugin call must never hang startup or a
+      // settings screen waiting on this probe.
+      notificationPermissionGranted = await _notificationPermissionProbe()
+          .timeout(_notificationProbeTimeout);
     } catch (_) {
       // A platform without the plugin must never break startup or tests.
       notificationPermissionGranted = false;

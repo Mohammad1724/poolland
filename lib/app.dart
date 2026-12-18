@@ -41,17 +41,23 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
   StreamSubscription<String>? _recordSalesLinkSubscription;
   bool _recordSalesLinksStarted = false;
 
+  /// The current startup wait ended in an error (including the
+  /// bounded-wait timeout). The underlying attempt may still finish
+  /// afterwards; [_onRepositoryChanged] then recovers by itself.
+  bool _startupFailed = false;
+
   @override
   void initState() {
     super.initState();
     _repo = AppRepository();
     _recordSales = RecordSalesController(_repo);
-    _initialization = _repo.init();
-    _startRecordSalesLinksWhenReady(_initialization);
+    _repo.addListener(_onRepositoryChanged);
+    _initialization = _beginInitialization();
   }
 
   @override
   void dispose() {
+    _repo.removeListener(_onRepositoryChanged);
     _recordSalesLinkSubscription?.cancel();
     _recordSales.dispose();
     _lockedNotifier.dispose();
@@ -59,9 +65,42 @@ class _VpnLedgerAppState extends State<VpnLedgerApp> {
     super.dispose();
   }
 
+  Future<void> _beginInitialization() {
+    final initialization = _repo.init();
+    unawaited(
+      initialization.then<void>(
+        (_) => _startupFailed = false,
+        onError: (Object _) {
+          // The attempt may have finished in the same breath as the
+          // bounded wait gave up; recover instead of stranding the
+          // error screen over a ready repository.
+          if (!_recoverIfReady()) _startupFailed = true;
+        },
+      ),
+    );
+    _startRecordSalesLinksWhenReady(initialization);
+    return initialization;
+  }
+
   void _retryInitialization() {
-    setState(() => _initialization = _repo.init());
+    // Repository init is single-flight: after a timeout this joins
+    // the attempt already opening Hive instead of racing a second
+    // open; after a real failure it starts a fresh attempt.
+    setState(() => _initialization = _beginInitialization());
+  }
+
+  void _onRepositoryChanged() {
+    if (_startupFailed) _recoverIfReady();
+  }
+
+  /// The database finished opening after the bounded wait gave up:
+  /// leave the error screen without making the user tap retry.
+  bool _recoverIfReady() {
+    if (!mounted || !_repo.isReady) return false;
+    _startupFailed = false;
+    setState(() => _initialization = Future<void>.value());
     _startRecordSalesLinksWhenReady(_initialization);
+    return true;
   }
 
   /// Links are ingested only once the repository (and with it the
