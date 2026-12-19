@@ -9,6 +9,7 @@ import '../core/haptics.dart';
 import '../core/jalali_utils.dart';
 import '../core/localization.dart';
 import '../core/money.dart';
+import '../core/persian_text.dart';
 import '../data/ledger.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
@@ -141,10 +142,14 @@ class _CustomersPageState extends State<CustomersPage> {
     final query = Fmt.normalizeDigits(_q.trim().toLowerCase());
     final queryDigits = query.replaceAll(_nonDigitRe, '');
     final isPhoneQuery = _phoneQueryRe.hasMatch(query);
+    // Persian-folded: Arabic ي/ك, ZWNJ and digit variants still match.
+    final nameQuery = PersianText.fold(_q);
     final matchingCustomers = query.isEmpty
         ? repo.activeCustomers
         : repo.activeCustomers.where((c) {
-            final matchesName = c.name.toLowerCase().contains(query);
+            final matchesName =
+                nameQuery.isNotEmpty &&
+                PersianText.fold(c.name).contains(nameQuery);
             if (matchesName) return true;
             final normalizedPhone = Fmt.normalizeDigits(c.phone)
                 .replaceAll(_nonDigitRe, '');
@@ -197,6 +202,17 @@ class _CustomersPageState extends State<CustomersPage> {
       }
     }
 
+    // Folded once per build; compared in Persian alphabetical order.
+    final foldedNames = <String, String>{
+      for (final c in matchingCustomers) c.id: PersianText.fold(c.name),
+    };
+    int nameCompare(Customer a, Customer b) => PersianText.compareFolded(
+      foldedNames[a.id] ?? PersianText.fold(a.name),
+      foldedNames[b.id] ?? PersianText.fold(b.name),
+      a.name,
+      b.name,
+    );
+
     int urgencyCompare(Customer a, Customer b) {
       final rankA = rankById[a.id]!, rankB = rankById[b.id]!;
       if (rankA != rankB) return rankA.compareTo(rankB);
@@ -212,7 +228,7 @@ class _CustomersPageState extends State<CustomersPage> {
       if (daysA != null && daysB != null && daysA != daysB) {
         return daysA.compareTo(daysB);
       }
-      return a.name.compareTo(b.name);
+      return nameCompare(a, b);
     }
 
     var list = List<Customer>.from(matchingCustomers);
@@ -225,7 +241,7 @@ class _CustomersPageState extends State<CustomersPage> {
       case _CustomerSort.urgency:
         list.sort(urgencyCompare);
       case _CustomerSort.name:
-        list.sort((a, b) => a.name.compareTo(b.name));
+        list.sort(nameCompare);
       case _CustomerSort.highestDebt:
         list.sort(
           (a, b) => (balances[b.id] ?? 0).compareTo(balances[a.id] ?? 0),
@@ -234,7 +250,7 @@ class _CustomersPageState extends State<CustomersPage> {
         list.sort((a, b) {
           final daysA = daysLeftById[a.id], daysB = daysLeftById[b.id];
           if (daysA == null && daysB == null) {
-            return a.name.compareTo(b.name);
+            return nameCompare(a, b);
           }
           if (daysA == null) return 1;
           if (daysB == null) return -1;

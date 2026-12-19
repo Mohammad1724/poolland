@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/debounce.dart';
 import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
 import '../core/localization.dart';
@@ -559,12 +560,41 @@ class _ChooseCustomerSheet extends StatefulWidget {
 
 class _ChooseCustomerSheetState extends State<_ChooseCustomerSheet> {
   final TextEditingController _search = TextEditingController();
+  final _searchDebouncer = Debouncer();
   bool _remember = false;
+
+  /// The search text the list is filtered by: follows the field after
+  /// the user pauses, like the other search pages, instead of
+  /// re-filtering every customer on each keystroke.
+  String _query = '';
+
+  /// Normalised name, Telegram handle and phone per active customer,
+  /// rebuilt only when the repository replaces its customer list.
+  List<Customer>? _indexSource;
+  Map<String, (String, String, String)> _index = const {};
 
   @override
   void dispose() {
+    _searchDebouncer.dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  static (String, String, String) _computeKeys(Customer c) => (
+    normalizeRecordSaleUsername(c.name),
+    normalizeRecordSaleUsername(c.telegram),
+    Fmt.normalizeDigits(c.phone),
+  );
+
+  /// Pinned matches can include archived customers, which are not in
+  /// the index; those few are normalised on the fly.
+  (String, String, String) _keysOf(Customer c) =>
+      _index[c.id] ?? _computeKeys(c);
+
+  void _syncIndex(List<Customer> customers) {
+    if (identical(customers, _indexSource)) return;
+    _indexSource = customers;
+    _index = {for (final c in customers) c.id: _computeKeys(c)};
   }
 
   String get _subtitle => switch (widget.match.kind) {
@@ -587,13 +617,15 @@ class _ChooseCustomerSheetState extends State<_ChooseCustomerSheet> {
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
     final accent = SemanticColors.of(context).primary;
-    final query = normalizeRecordSaleUsername(_search.text);
+    _syncIndex(repo.activeCustomers);
+    final query = normalizeRecordSaleUsername(_query);
+    final phoneQuery = Fmt.normalizeDigits(_query.trim());
     bool visible(Customer c) {
       if (query.isEmpty) return true;
-      return normalizeRecordSaleUsername(c.name).contains(query) ||
-          normalizeRecordSaleUsername(c.telegram).contains(query) ||
-          Fmt.normalizeDigits(c.phone)
-              .contains(Fmt.normalizeDigits(_search.text.trim()));
+      final (name, telegram, phone) = _keysOf(c);
+      return name.contains(query) ||
+          telegram.contains(query) ||
+          phone.contains(phoneQuery);
     }
 
     final pinned = widget.match.matches.where(visible).toList();
@@ -601,6 +633,11 @@ class _ChooseCustomerSheetState extends State<_ChooseCustomerSheet> {
     final others = repo.activeCustomers
         .where((c) => !pinnedIds.contains(c.id) && visible(c))
         .toList();
+    // Row 0 is «create new», then pinned and other customers; an empty
+    // result adds the «no customers» line.
+    final customerRows = [...pinned, ...others];
+    final showEmpty = customerRows.isEmpty;
+    final rowCount = 1 + customerRows.length + (showEmpty ? 1 : 0);
 
     return Container(
       constraints: BoxConstraints(
@@ -639,14 +676,20 @@ class _ChooseCustomerSheetState extends State<_ChooseCustomerSheet> {
           SearchField(
             controller: _search,
             hint: 'Customer name...'.tr,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _searchDebouncer.run(() {
+              if (mounted) setState(() => _query = _search.text);
+            }),
           ),
           const SizedBox(height: 10),
           Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                _ChoiceRow(
+            // Built lazily: only the rows on screen are created. A short
+            // list still hugs its content; a long one fills the sheet.
+            child: ListView.builder(
+              shrinkWrap: rowCount <= 12,
+              itemCount: rowCount,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return _ChoiceRow(
                   key: const ValueKey('record_sale_create_customer'),
                   icon: Icons.person_add_alt_1_rounded,
                   accent: accent,
@@ -655,12 +698,28 @@ class _ChooseCustomerSheetState extends State<_ChooseCustomerSheet> {
                   }),
                   onTap: () =>
                       Navigator.pop(context, const _CustomerChoice.createNew()),
-                ),
-                for (final customer in pinned) ...[
-                  const SizedBox(height: 6),
-                  _CustomerRow(
+                  );
+                }
+                final i = index - 1;
+                if (i >= customerRows.length) {
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Text(
+                      'No customers yet'.tr,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: FontSizes.body,
+                        color: SemanticColors.of(context).muted,
+                      ),
+                    ),
+                  );
+                }
+                final customer = customerRows[i];
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: _CustomerRow(
                     customer: customer,
-                    pinned: true,
+                    pinned: i < pinned.length,
                     onTap: () => Navigator.pop(
                       context,
                       _CustomerChoice.existing(
@@ -669,33 +728,8 @@ class _ChooseCustomerSheetState extends State<_ChooseCustomerSheet> {
                       ),
                     ),
                   ),
-                ],
-                for (final customer in others) ...[
-                  const SizedBox(height: 6),
-                  _CustomerRow(
-                    customer: customer,
-                    pinned: false,
-                    onTap: () => Navigator.pop(
-                      context,
-                      _CustomerChoice.existing(
-                        customer,
-                        rememberMapping: _remember,
-                      ),
-                    ),
-                  ),
-                ],
-                if (pinned.isEmpty && others.isEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    'No customers yet'.tr,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: FontSizes.body,
-                      color: SemanticColors.of(context).muted,
-                    ),
-                  ),
-                ],
-              ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 8),
