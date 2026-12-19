@@ -27,14 +27,25 @@ class Money {
     Fmt.persianDigits = settings.persianDigits;
   }
 
+  /// Display definition of [code]. An unknown code (a currency removed
+  /// from settings, or one an import produced) is labelled with its own
+  /// code instead of masquerading as Toman.
   static CurrencyDef def(String code) =>
       _map[code] ??
-      const CurrencyDef(
-        code: 'IRT',
-        name: 'Toman',
-        symbol: 'Toman',
-        rateToBase: 1,
-      );
+      (code.trim().isEmpty || code == 'IRT'
+          ? const CurrencyDef(
+              code: 'IRT',
+              name: 'Toman',
+              symbol: 'Toman',
+              rateToBase: 1,
+            )
+          : CurrencyDef(
+              code: code,
+              name: code,
+              symbol: code,
+              rateToBase: 1,
+              decimals: 2,
+            ));
 
   static String symbol(String code) => def(code).symbol.tr;
 

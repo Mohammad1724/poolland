@@ -70,26 +70,38 @@ class RecordSaleEvent {
       ? null
       : J.dateOnly(DateTime.fromMillisecondsSinceEpoch(expiryEpochMs!));
 
+  /// The last day the panel user can still use the service. The panel
+  /// expiry is an *instant* after which access stops, so an expiry at
+  /// exactly 00:00 means the previous day was the last usable one; any
+  /// later time of day leaves that day usable.
+  DateTime? get lastUsableDay => expiryEpochMs == null
+      ? null
+      : J.dateOnly(DateTime.fromMillisecondsSinceEpoch(expiryEpochMs! - 1));
+
   /// Days this sale covers starting [today]: the stated duration, or
-  /// the span to the expiry date when no duration was sent. Null when
+  /// the span to the expiry when no duration was sent. Null when
   /// neither is known (or the expiry is already past, which says
   /// nothing reliable about the template length).
+  ///
+  /// The span is counted like the panel counts it (expiry = now + N
+  /// days gives N), not as inclusive calendar days: the old `+ 1` made a
+  /// 30-day panel user read as 31 days, so no 1-month plan ever matched.
   int? effectiveDurationDays(DateTime today) {
     if (durationDays != null) return durationDays;
     final expiry = expiryDate;
     if (expiry == null) return null;
-    final days = J.daysBetween(J.dateOnly(today), expiry) + 1;
+    final days = J.daysBetween(J.dateOnly(today), expiry);
     return days >= 1 ? days : null;
   }
 
-  /// End date for a sale recorded on [today]: the panel expiry wins,
-  /// then today + duration − 1 (inclusive days, like every other
-  /// subscription in the ledger). With neither known, a one-month
+  /// End date for a sale recorded on [today]: the panel's last usable
+  /// day wins, then today + duration − 1 (inclusive days, like every
+  /// other subscription in the ledger). With neither known, a one-month
   /// placeholder the user adjusts in the form.
   DateTime endDateFor(DateTime today) {
     final start = J.dateOnly(today);
-    final expiry = expiryDate;
-    if (expiry != null) return expiry;
+    final last = lastUsableDay;
+    if (last != null) return last.isBefore(start) ? start : last;
     final days = durationDays;
     if (days != null) return J.addDays(start, days - 1);
     return J.addDays(J.addMonths(start, 1), -1);
@@ -571,10 +583,21 @@ RecordSalePlanMatch matchRecordSalePlan(
     return (planVolume - eventVolume).abs() <= 0.001;
   }
 
+  // A month plan is matched on both readings of its length: the
+  // 30-days-per-month template convention panels use, and the real
+  // Jalali calendar span from today (29–31 days per month). A duration
+  // derived from an expiry instant can also be a day off either way
+  // (time of day, time zone), so it gets ±1 day of slack.
+  final fromExpiry = event.durationDays == null;
+  bool durationMatches(Plan plan) {
+    final lengths = {plan.durationDays, plan.calendarDaysFrom(today)};
+    return lengths.any(
+      (d) => fromExpiry ? (d - duration).abs() <= 1 : d == duration,
+    );
+  }
+
   final candidates = plans
-      .where(
-        (p) => !p.archived && p.durationDays == duration && volumeMatches(p),
-      )
+      .where((p) => !p.archived && durationMatches(p) && volumeMatches(p))
       .toList();
   return RecordSalePlanMatch(
     plan: candidates.length == 1 ? candidates.single : null,
