@@ -763,17 +763,17 @@ void main() {
 
   test('Setting, changing and clearing the app-lock PIN round-trips', () async {
     expect(repo.hasAppLock, isFalse);
-    expect(repo.verifyPin('1234'), isFalse, reason: 'no lock means no unlock');
+    expect(repo.verifyPin('1379'), isFalse, reason: 'no lock means no unlock');
 
-    await repo.setPin('1234');
+    await repo.setPin('1379');
     expect(repo.hasAppLock, isTrue);
-    expect(repo.verifyPin('1234'), isTrue);
-    expect(repo.verifyPin('4321'), isFalse);
-    expect(repo.settings.pinHash, isNot(contains('1234')));
+    expect(repo.verifyPin('1379'), isTrue);
+    expect(repo.verifyPin('9731'), isFalse);
+    expect(repo.settings.pinHash, isNot(contains('1379')));
 
-    await repo.setPin('98765');
-    expect(repo.verifyPin('1234'), isFalse, reason: 'the old PIN is gone');
-    expect(repo.verifyPin('98765'), isTrue);
+    await repo.setPin('96285');
+    expect(repo.verifyPin('1379'), isFalse, reason: 'the old PIN is gone');
+    expect(repo.verifyPin('96285'), isTrue);
 
     await repo.clearPin();
     expect(repo.hasAppLock, isFalse);
@@ -781,9 +781,9 @@ void main() {
 
     // The lock survives a restart, so it is actually on disk.
     await repo.reload();
-    await repo.setPin('4321');
+    await repo.setPin('5820');
     await repo.reload();
-    expect(repo.verifyPin('4321'), isTrue);
+    expect(repo.verifyPin('5820'), isTrue);
   });
 
   test('A PIN that is not 4-8 digits is rejected', () async {
@@ -974,8 +974,9 @@ void main() {
     );
 
     test('A confirmation twin seconds later collapses into one card', () {
-      final txn = blu('a', 'transaction done', 0);
-      final charge = blu('b', 'charge notice', 0);
+      // The echo repeats the balance, which proves it is the same event.
+      final txn = blu('a', 'transaction done مانده 1,000,000', 0);
+      final charge = blu('b', 'charge notice مانده 1,000,000', 0);
       final kept = AppRepository.collapseTwins([txn, charge]);
       expect(kept, hasLength(1));
       expect(kept.single.message.id, 'a');

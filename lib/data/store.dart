@@ -1154,36 +1154,77 @@ class LocalStore {
   // ---------- App-lock attempt throttle (device-local) ----------
   static const _pinFailuresKey = 'pinFailedAttempts';
   static const _pinLockedUntilKey = 'pinLockedUntilMs';
+  static const _pinLockMsKey = 'pinLockDurationMs';
+  static const _pinLockElapsedStartKey = 'pinLockElapsedStartMs';
+  static const _pinLastFailureKey = 'pinLastFailureMs';
 
-  /// Consecutive wrong PINs and the current lockout deadline, if any.
+  /// Consecutive wrong PINs and the current lockout, if any.
   /// Kept in `meta`, outside settings, so it never enters a backup file
   /// and a restore cannot reset the throttle.
-  ({int failures, DateTime? lockedUntil}) pinAttemptState() {
+  ///
+  /// [lockedUntil] is wall-clock and only used for display and as a
+  /// fallback. The lockout itself is enforced on a clock the user cannot
+  /// set: [lockMs] is its length and [lockElapsedStart] the device's
+  /// time-since-boot when it began (null where that clock is unavailable).
+  /// [lastFailureAt] detects the wall clock being moved backwards.
+  ({
+    int failures,
+    DateTime? lockedUntil,
+    int? lockMs,
+    int? lockElapsedStart,
+    DateTime? lastFailureAt,
+  })
+  pinAttemptState() {
     final failures = (meta.get(_pinFailuresKey) as num?)?.toInt() ?? 0;
     final lockedMs = (meta.get(_pinLockedUntilKey) as num?)?.toInt();
+    final lastMs = (meta.get(_pinLastFailureKey) as num?)?.toInt();
     return (
       failures: failures < 0 ? 0 : failures,
       lockedUntil: lockedMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(lockedMs),
+      lockMs: (meta.get(_pinLockMsKey) as num?)?.toInt(),
+      lockElapsedStart: (meta.get(_pinLockElapsedStartKey) as num?)?.toInt(),
+      lastFailureAt: lastMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(lastMs),
     );
   }
 
   Future<void> savePinAttemptState({
     required int failures,
     DateTime? lockedUntil,
-  }) => _savePinAttemptState((failures: failures, lockedUntil: lockedUntil));
+    int? lockMs,
+    int? lockElapsedStart,
+    DateTime? lastFailureAt,
+  }) => _savePinAttemptState((
+    failures: failures,
+    lockedUntil: lockedUntil,
+    lockMs: lockMs,
+    lockElapsedStart: lockElapsedStart,
+    lastFailureAt: lastFailureAt,
+  ));
 
   Future<void> _savePinAttemptState(
-    ({int failures, DateTime? lockedUntil}) state,
+    ({
+      int failures,
+      DateTime? lockedUntil,
+      int? lockMs,
+      int? lockElapsedStart,
+      DateTime? lastFailureAt,
+    })
+    state,
   ) {
-    // One putAll so both keys land in memory (and in the write queue)
+    // One putAll so every key lands in memory (and in the write queue)
     // synchronously: a reader immediately after a wrong PIN — or an
     // app restart racing the disk write — sees the new throttle state,
-    // never half of it. Null means "no lockout" on read-back.
+    // never part of it. Null means "no lockout" on read-back.
     return meta.putAll({
       _pinFailuresKey: state.failures < 0 ? 0 : state.failures,
       _pinLockedUntilKey: state.lockedUntil?.millisecondsSinceEpoch,
+      _pinLockMsKey: state.lockMs,
+      _pinLockElapsedStartKey: state.lockElapsedStart,
+      _pinLastFailureKey: state.lastFailureAt?.millisecondsSinceEpoch,
     });
   }
 
@@ -1253,7 +1294,7 @@ class LocalStore {
 
   // ---------- Bank SMS ----------
   /// Review status for each SMS: compact key → status.
-  /// Possible statuses: approved | rejected.
+  /// Possible statuses: approved | rejected | duplicate.
   Map<String, String> loadSmsState() {
     final out = <String, String>{};
     for (final e in smsState.values) {
@@ -1277,7 +1318,8 @@ class LocalStore {
         final m = Map<String, dynamic>.from(e);
         final status = m['status'];
         if (status != SmsHistoryEntry.approvedStatus &&
-            status != SmsHistoryEntry.rejectedStatus) {
+            status != SmsHistoryEntry.rejectedStatus &&
+            status != SmsHistoryEntry.duplicateStatus) {
           continue;
         }
         if (m['message'] is! Map) continue;
@@ -1309,6 +1351,59 @@ class LocalStore {
   }
 
   Future<void> deleteSmsState(String key) => smsState.delete(key);
+
+  // ---------- SMS body retention (device-local) ----------
+  static const _smsBodyRetentionKey = 'smsBodyRetentionDays';
+
+  /// Default retention for the text of reviewed bank SMS. The review status,
+  /// amount and link to the recorded transaction are kept; only the
+  /// message text (a copy of the user's bank statement) is dropped.
+  static const int defaultSmsBodyRetentionDays = 90;
+
+  /// Days to keep the text of reviewed SMS; 0 keeps it forever. Stored in
+  /// `meta`, so it stays on this device and out of backups.
+  int smsBodyRetentionDays() {
+    final v = (meta.get(_smsBodyRetentionKey) as num?)?.toInt();
+    if (v == null || v < 0) return defaultSmsBodyRetentionDays;
+    return v;
+  }
+
+  Future<void> setSmsBodyRetentionDays(int days) =>
+      meta.put(_smsBodyRetentionKey, days < 0 ? 0 : days);
+
+  /// Blank the message text (and sender) of review records older than the
+  /// retention period. Records themselves stay, so a pruned message is
+  /// still recognized as already reviewed and is never queued again.
+  /// Returns how many records were pruned.
+  Future<int> pruneSmsBodies({DateTime? now, int? retentionDays}) async {
+    final days = retentionDays ?? smsBodyRetentionDays();
+    if (days <= 0) return 0;
+    final cutoff = (now ?? DateTime.now())
+        .subtract(Duration(days: days))
+        .millisecondsSinceEpoch;
+    final updates = <dynamic, dynamic>{};
+    for (final key in smsState.keys) {
+      final e = smsState.get(key);
+      if (e is! Map) continue;
+      final at = (e['at'] as num?)?.toInt();
+      if (at == null || at > cutoff) continue;
+      final message = e['message'];
+      if (message is! Map) continue;
+      final body = '${message['body'] ?? ''}';
+      if (body.isEmpty && e['bodyPruned'] == true) continue;
+      final record = Map<String, dynamic>.from(e);
+      record['message'] = {
+        ...Map<String, dynamic>.from(message),
+        'body': '',
+        'address': '',
+      };
+      record['bodyPruned'] = true;
+      updates[key] = record;
+    }
+    if (updates.isEmpty) return 0;
+    await smsState.putAll(updates);
+    return updates.length;
+  }
 
   Future<void> clearSmsState() => smsState.clear();
 

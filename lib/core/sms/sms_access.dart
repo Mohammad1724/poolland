@@ -149,6 +149,55 @@ class SmsAccess {
     return messages;
   }
 
+  /// Reads bank messages from the inbox: only rows whose sender or text
+  /// matches the active bank rules are returned, and the native side walks
+  /// the whole [since] window instead of stopping at the newest N rows of
+  /// all SMS. [truncated] is true when more matching rows existed than
+  /// [limit], so the caller can say so instead of dropping them silently.
+  Future<({List<SmsMessage> messages, bool truncated})> readBankInbox({
+    required List<String> senderHints,
+    required List<String> bodyHints,
+    DateTime? since,
+    int limit = 1000,
+  }) async {
+    if (!supported) return (messages: const <SmsMessage>[], truncated: false);
+    final safeLimit = limit.clamp(1, 2000).toInt();
+    final cutoff = since ?? DateTime.now().subtract(const Duration(days: 30));
+    final raw = await _channel.invokeMethod<Object?>('readInbox', {
+      'sinceMillis': cutoff.millisecondsSinceEpoch,
+      'limit': safeLimit,
+      'senderHints': senderHints,
+      'bodyHints': bodyHints,
+    });
+    List<dynamic> rows;
+    var truncated = false;
+    if (raw is Map) {
+      rows = raw['messages'] is List ? raw['messages'] as List : const [];
+      truncated = raw['truncated'] == true;
+    } else if (raw is List) {
+      // An older native side that ignores the filter.
+      rows = raw;
+      truncated = raw.length >= safeLimit;
+    } else {
+      rows = const [];
+    }
+    return (messages: _parseRows(rows), truncated: truncated);
+  }
+
+  List<SmsMessage> _parseRows(List<dynamic> rows) {
+    final messages = <SmsMessage>[];
+    for (final row in rows) {
+      if (row is! Map) continue;
+      try {
+        final message = SmsMessage.fromMap(Map<dynamic, dynamic>.from(row));
+        if (message.body.trim().isNotEmpty) messages.add(message);
+      } catch (_) {
+        // Ignore malformed provider rows rather than failing the whole sync.
+      }
+    }
+    return messages;
+  }
+
   /// Whether the user has enabled the receiver in this Android installation.
   Future<bool> arrivalNotificationsEnabled() async {
     if (!supported) return false;

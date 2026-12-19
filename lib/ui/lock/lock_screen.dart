@@ -88,8 +88,10 @@ class _AppLockGateState extends State<AppLockGate> with WidgetsBindingObserver {
 
     final leftAt = _backgroundedAt;
     _backgroundedAt = null;
+    final away = leftAt == null ? null : DateTime.now().difference(leftAt);
+    // A negative gap means the clock was moved back while away: lock.
     final awayLongEnough =
-        leftAt != null && DateTime.now().difference(leftAt) >= _backgroundGrace;
+        away != null && (away.isNegative || away >= _backgroundGrace);
     if (awayLongEnough && _unlocked) {
       setState(() => _unlocked = false);
       // Synchronous, not post-frame: a record-sales link that brings
@@ -170,9 +172,14 @@ class _LockScreenState extends State<LockScreen> {
   void _syncLockoutTicker() {
     _lockoutTicker?.cancel();
     _lockoutTicker = null;
-    if (context.read<AppRepository>().pinLockedUntil == null) return;
+    final repo = context.read<AppRepository>();
+    // Re-read the device's monotonic clock: the countdown must follow real
+    // elapsed time (including while the phone slept), never the wall clock.
+    unawaited(repo.refreshPinClock());
+    if (repo.pinLockedUntil == null) return;
     _lockoutTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
+      unawaited(repo.refreshPinClock());
       setState(() {});
       if (context.read<AppRepository>().pinLockedUntil == null) {
         _lockoutTicker?.cancel();

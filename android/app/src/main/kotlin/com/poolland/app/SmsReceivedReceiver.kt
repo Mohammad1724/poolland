@@ -47,9 +47,11 @@ class SmsReceivedReceiver : BroadcastReceiver() {
         if (segments.isNullOrEmpty()) return
 
         val address = segments.firstOrNull()?.originatingAddress.orEmpty()
+        // Untrimmed, exactly as the SMS provider stores it, so the review
+        // key matches the same message read later by an inbox sync.
         val body = segments.joinToString(separator = "") {
             it.messageBody.orEmpty()
-        }.trim()
+        }
         if (body.isBlank()) return
 
         val preferences = SmsArrivalPreferences.preferences(context)
@@ -70,9 +72,10 @@ class SmsReceivedReceiver : BroadcastReceiver() {
         }
 
         if (!SmsArrivalPreferences.isEnabled(context)) return
-        val receivedAt = segments.minOfOrNull { it.timestampMillis }
-            ?.takeIf { it > 0L }
-            ?: System.currentTimeMillis()
+        // The device receive time, like the provider's `date` column that an
+        // inbox sync reads (the PDU timestamp is the SMSC's clock and can be
+        // minutes off, which gave the same SMS two different review keys).
+        val receivedAt = System.currentTimeMillis()
         SmsArrivalNotifications.show(context, address, body, receivedAt)
     }
 }
@@ -118,7 +121,22 @@ internal object SmsArrivalPreferences {
 
 /** A conservative native pre-filter; the full parser still runs in Flutter. */
 internal object SmsCandidateDetector {
-    private val ignoredPhrases = listOf(
+    // Mirrors SmsParser: phrases that always mark a non-transaction notice,
+    // the shape of a real one-time code, and footer words that only
+    // discard a message without transaction evidence of its own.
+    private val hardIgnoredPhrases = listOf(
+        "مسدود گردید",
+        "مسدود شد",
+        "حساب شما مسدود",
+        "کارت شما مسدود",
+        "احراز هویت",
+        "وارد همراه بانک",
+        "وارد اینترنت بانک",
+        "کسر خواهد گردید",
+        "کسر خواهد شد",
+    )
+
+    private val softIgnoredPhrases = listOf(
         "رمز",
         "otp",
         "one-time",
@@ -127,22 +145,74 @@ internal object SmsCandidateDetector {
         "غیرفعال",
         "خبرنامه",
         "قرعه",
-        "مسدود گردید",
-        "مسدود شد",
-        "حساب شما مسدود",
-        "کارت شما مسدود",
-        "احراز هویت",
         "کلمه عبور",
         "کد تایید",
         "کد تأیید",
         "کد ورود",
         "کد فعالسازی",
         "ورود به",
-        "وارد همراه بانک",
-        "وارد اینترنت بانک",
-        "کسر خواهد گردید",
-        "کسر خواهد شد",
     )
+
+    private val otpShapePattern = Regex(
+        "(?:رمز(?:\\s*(?:پویا|یکبار|یک\\s*بار|دوم|عبور|اینترنتی|ورود))?" +
+            "|کد\\s*(?:تایید|تأیید|ورود|فعالسازی|فعال\\s*سازی|یکبار|یک\\s*بار|امنیتی|احراز)" +
+            "|کلمه عبور|otp|one-time|verification code|password)" +
+            "[^0-9\\n]{0,24}[0-9]{4,8}(?![0-9,٬،/:.\\-])",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Hard notice or OTP shape: never a transaction. */
+    private fun isHardIgnored(cleaned: String): Boolean =
+        hardIgnoredPhrases.any { cleaned.contains(normalize(it)) } ||
+            otpShapePattern.containsMatchIn(toLatinDigits(cleaned))
+
+    private fun hasSoftIgnored(cleaned: String): Boolean {
+        val lower = cleaned.lowercase(Locale.ROOT)
+        return softIgnoredPhrases.any { lower.contains(normalize(it)) }
+    }
+
+    /** A primary direction word (not bare انتقال/شارژ/کسر) is present. */
+    private fun hasPrimaryDirectionWord(body: String): Boolean =
+        withdrawWordPatterns.any { it.containsMatchIn(body) } ||
+            depositWordPatterns.any { it.containsMatchIn(body) } ||
+            incomingPattern.containsMatchIn(body)
+
+    // Iranian personal mobile numbers (09…, +989…). A bank recognised only
+    // from words in the body of such a message is the fake-deposit SMS.
+    private val personalNumberPattern = Regex("""^(?:\+98|0098|98|0)?9[0-9]{9}$""")
+
+    fun looksLikePersonalNumber(address: String): Boolean {
+        val compact = toLatinDigits(address).filterNot {
+            it.isWhitespace() || it == '-' || it == '(' || it == ')'
+        }
+        return personalNumberPattern.matches(compact)
+    }
+
+    private val senderTokenSplit = Regex("""[^A-Z0-9\u0600-\u06FF]+""")
+    private val leadingLetter = Regex("""^[A-Z\u0600-\u06FF]""")
+
+    /** Same rules as SmsParser.senderMatchesHint. */
+    private fun senderMatchesHint(address: String, hint: String): Boolean {
+        if (hint.isEmpty() || address.isEmpty()) return false
+        if (address == hint) return true
+        if (hint.all { it.isDigit() || it == '+' }) {
+            return hint.length >= 4 && address.contains(hint)
+        }
+        if (hint.length < 3) return false
+        val words = address.split(senderTokenSplit).filter { it.isNotEmpty() }
+        if (words.contains(hint)) return true
+        if (address.startsWith(hint)) {
+            val rest = address.substring(hint.length)
+            if (rest.isEmpty() || rest.startsWith("BANK") ||
+                !leadingLetter.containsMatchIn(rest)
+            ) {
+                return true
+            }
+        }
+        val compactAddress = address.replace(senderTokenSplit, "")
+        val compactHint = hint.replace(senderTokenSplit, "")
+        return compactHint.length >= 6 && compactAddress.contains(compactHint)
+    }
 
     private val directionWords = listOf(
         "برداشت",
@@ -182,18 +252,32 @@ internal object SmsCandidateDetector {
         "شارژ",
     )
 
-    private val shortAlphaHintPattern = Regex("""^[A-Z\u0600-\u06FF]{3}$""")
-    private val numberPattern = Regex("""[0-9][0-9,٬، ]*""")
+    // One number token, as in SmsParser: separators only join digit groups
+    // when a digit follows, and a space only joins a following group of
+    // exactly three digits, so a date/time after the amount is never glued on.
+    private const val NUM = """[0-9](?:[0-9]|[,٬،](?=[0-9])|[ ](?=[0-9]{3}(?![0-9])))*"""
+    private val numberPattern = Regex(NUM)
     private val explicitAmountPattern = Regex(
-        """(?:مبلغ|مبلغ کل|amount)[^0-9]{0,10}([0-9][0-9,٬، ]*)""",
+        """(?:مبلغ|مبلغ کل|amount)[^0-9]{0,10}(""" + NUM + """)""",
         RegexOption.IGNORE_CASE,
     )
     private val verbAmountPattern = Regex(
-        """(?:برداشت|خرید|پرداخت|حواله|بدهکار|واریز|وصول|بستانکار|دریافت\s+وجه|withdraw|purchase|debit|deposit|credited)[^0-9]{0,32}([0-9][0-9,٬، ]*)""",
+        """(?:برداشت|خرید|پرداخت|حواله|بدهکار|واریز|وصول|بستانکار|دریافت\s+وجه|withdraw|purchase|debit|deposit|credited)[^0-9]{0,32}(""" + NUM + """)""",
         RegexOption.IGNORE_CASE,
     )
     private val amountUnitPattern = Regex(
-        """[0-9][0-9,٬، ]*\s*(?:ریال|ريال|تومان|rial|toman|دلار|dollar|usd|یورو|euro)""",
+        """^\s*(?:ریال|ريال|تومان|rial|toman|دلار|dollar|usd|یورو|euro)""",
+        RegexOption.IGNORE_CASE,
+    )
+    // A balance/reference label that labels the number right after it
+    // (same line, nothing numeric in between).
+    private val labelBeforePattern = Regex(
+        """(?:مانده|موجودی|balance|پیگیری|مرجع|سریال|شناسه|قرارداد|contract|reference|sequence)[^0-9\n]{0,24}$""",
+        RegexOption.IGNORE_CASE,
+    )
+    // Refunds / reversals and money arriving at the user's own card/account.
+    private val incomingPattern = Regex(
+        """برگشت\s*(?:از\s*)?(?:خرید|وجه|تراکنش|پرداخت|برداشت)|استرداد|عودت|reversal|refund|به\s*(?:کارت|حساب)\s*(?:شما|تان)|به\s*حسابتان|به\s*کارتتان|انتقال\s*ورودی|حواله\s*ورودی""",
         RegexOption.IGNORE_CASE,
     )
     private val accountContextPattern = Regex(
@@ -204,6 +288,33 @@ internal object SmsCandidateDetector {
         """(?:کارت|card)\s*[:：-]?\s*$""",
         RegexOption.IGNORE_CASE,
     )
+
+    /**
+     * Whether an inbox row belongs to an active bank rule (sender hint, or a
+     * body hint from a non-personal sender). Used to filter inbox sync so
+     * promo/OTP traffic cannot push bank SMS out of the read window.
+     */
+    fun matchesBankRule(
+        address: String,
+        body: String,
+        senderHints: Set<String>,
+        bodyHints: Set<String>,
+    ): Boolean {
+        val normalizedAddress = normalize(address).uppercase(Locale.ROOT)
+        if (senderHints.any {
+                senderMatchesHint(normalizedAddress, normalize(it).uppercase(Locale.ROOT))
+            }
+        ) {
+            return true
+        }
+        // Body-only matches from personal numbers still reach Dart, which
+        // shows them with a "not from a bank sender" warning.
+        val normalizedBody = normalize(body)
+        return bodyHints.any { hint ->
+            val h = normalize(hint)
+            h.isNotEmpty() && normalizedBody.contains(h)
+        }
+    }
 
     fun isTransactionCandidate(
         address: String,
@@ -217,21 +328,26 @@ internal object SmsCandidateDetector {
         if (normalizedBody.isBlank()) return false
 
         val senderMatched = senderHints.any { rawHint ->
-            val hint = normalize(rawHint).uppercase(Locale.ROOT)
-            hint.isNotEmpty() &&
-                (normalizedAddress == hint ||
-                    (hint.length >= 4 && normalizedAddress.contains(hint)) ||
-                    (hint.length == 3 &&
-                        shortAlphaHintPattern.matches(hint) &&
-                        normalizedAddress.contains(hint)))
+            senderMatchesHint(
+                normalizedAddress,
+                normalize(rawHint).uppercase(Locale.ROOT),
+            )
         }
         val bodyMatched = bodyHints.any { rawHint ->
             val hint = normalize(rawHint)
             hint.isNotEmpty() && normalizedBody.contains(hint)
         }
         if (!senderMatched && !bodyMatched) return false
+        // A bank named only in the text of an SMS from a personal mobile
+        // number is not announced as a bank transaction (fake-deposit SMS).
+        if (!senderMatched && looksLikePersonalNumber(address)) return false
         val cleanedForIgnore = normalizedBody.replace("کارمزد", "")
-        if (ignoredPhrases.any { cleanedForIgnore.contains(normalize(it)) }) return false
+        if (isHardIgnored(cleanedForIgnore)) return false
+        if (hasSoftIgnored(cleanedForIgnore) &&
+            !hasPrimaryDirectionWord(amountBody)
+        ) {
+            return false
+        }
         val signedCandidate = hasSignedAmount(amountBody)
         if (!signedCandidate &&
             directionWords.none { normalizedBody.contains(normalize(it)) }
@@ -243,20 +359,24 @@ internal object SmsCandidateDetector {
         // Match the same ordered amount paths as SmsParser: an amount label,
         // a currency unit, an amount after a transaction verb, then one
         // unambiguous significant number outside card/balance/reference fields.
-        val explicitAmount = explicitAmountPattern.find(amountBody)
-        if (explicitAmount != null && amountValue(explicitAmount.groupValues[1]) > 0) {
-            return true
+        for (explicitAmount in explicitAmountPattern.findAll(amountBody)) {
+            val group = explicitAmount.groups[1] ?: continue
+            if (amountValue(group.value) > 0 &&
+                !isExcludedRange(amountBody, group.range.first, group.range.last + 1)
+            ) {
+                return true
+            }
         }
 
         for (match in numberPattern.findAll(amountBody)) {
             val start = match.range.first
             val end = match.range.last + 1
             if (isExcludedRange(amountBody, start, end)) continue
-            val unitWindow = amountBody.substring(
-                start,
+            val tail = amountBody.substring(
+                end,
                 (end + 16).coerceAtMost(amountBody.length),
             )
-            if (amountUnitPattern.containsMatchIn(unitWindow) &&
+            if (amountUnitPattern.containsMatchIn(tail) &&
                 amountValue(match.value) > 0
             ) {
                 return true
@@ -391,10 +511,11 @@ internal object SmsCandidateDetector {
         val normalizedBody = normalize(body)
         if (normalizedBody.isBlank()) return null
         val cleanedForIgnore = normalizedBody.replace("کارمزد", "")
-        if (ignoredPhrases.any { cleanedForIgnore.contains(normalize(it)) }) {
+        if (isHardIgnored(cleanedForIgnore)) return null
+        val amountBody = toLatinDigits(normalizedBody)
+        if (hasSoftIgnored(cleanedForIgnore) && !hasPrimaryDirectionWord(amountBody)) {
             return null
         }
-        val amountBody = toLatinDigits(normalizedBody)
 
         val explicitCandidates = explicitAmountPattern.findAll(amountBody)
             .mapNotNull { match ->
@@ -477,6 +598,8 @@ internal object SmsCandidateDetector {
 
     /** Earliest primary direction word wins, as in SmsParser.detectDirection. */
     private fun wordDirection(body: String): Boolean? {
+        // Refunds and money arriving at the user's own card/account first.
+        if (incomingPattern.containsMatchIn(body)) return true
         val earliestWithdraw = withdrawWordPatterns
             .mapNotNull { it.find(body)?.range?.first }
             .minOrNull()
@@ -560,14 +683,10 @@ internal object SmsCandidateDetector {
             while (leadIdx >= 0 && body[leadIdx] == ' ') leadIdx--
             if (leadIdx >= 0) {
                 val ch = body[leadIdx]
-                if (ch == '+' || ch == '-' || ch == '−' || ch == '➕' || ch == '➖') {
-                    val precededByDigit =
-                        body.getOrNull(leadIdx - 1)?.isDigit() == true
-                    if (!precededByDigit) {
-                        result.add(
-                            SignedCandidate(candidate, ch == '+' || ch == '➕'),
-                        )
-                    }
+                if (isSignChar(ch) && isValidLeadingSign(body, leadIdx)) {
+                    result.add(
+                        SignedCandidate(candidate, ch == '+' || ch == '➕'),
+                    )
                 }
             }
         }
@@ -618,13 +737,55 @@ internal object SmsCandidateDetector {
 
             var leadIdx = start - 1
             while (leadIdx >= 0 && body[leadIdx] == ' ') leadIdx--
-            if (leadIdx >= 0) {
-                val ch = body[leadIdx]
-                if (ch == '+' || ch == '-' || ch == '−' || ch == '➕' || ch == '➖') {
-                    val precededByDigit = body.getOrNull(leadIdx - 1)?.isDigit() == true
-                    if (!precededByDigit) return true
-                }
+            if (leadIdx >= 0 && isSignChar(body[leadIdx]) &&
+                isValidLeadingSign(body, leadIdx)
+            ) {
+                return true
             }
+        }
+        return false
+    }
+
+    private fun isSignChar(ch: Char): Boolean =
+        ch == '+' || ch == '-' || ch == '−' || ch == '➕' || ch == '➖'
+
+    /**
+     * A leading sign counts only at the start of a line or after a label
+     * (`:` or a word) — never after a digit or a card-mask `*`, so the dashes
+     * of «6037-99**-****-1234» are not read as «-1234». Mirrors SmsParser.
+     */
+    private fun isValidLeadingSign(body: String, signIdx: Int): Boolean {
+        var prevIdx = signIdx - 1
+        while (prevIdx >= 0 && body[prevIdx] == ' ') prevIdx--
+        if (prevIdx < 0) return true
+        val prev = body[prevIdx]
+        if (prev == '\n' || prev == ':' || prev == '：') return true
+        return !prev.isDigit() && prev != '*' && !isSignChar(prev) &&
+            prev != '/' && prev != '.' && prev != '_'
+    }
+
+    /** Part of a card mask chained by digits/dashes to a `*`. */
+    private fun nearCardMask(body: String, start: Int, end: Int): Boolean {
+        fun chain(c: Char) = c.isDigit() || c == '-' || c == '*'
+        var i = start - 1
+        var steps = 0
+        while (i >= 0 && steps < 24) {
+            val c = body[i]
+            if (c == '*') return true
+            if (c == ' ' && i > 0 && body[i - 1] == '*') return true
+            if (!chain(c)) break
+            i--
+            steps++
+        }
+        i = end
+        steps = 0
+        while (i < body.length && steps < 24) {
+            val c = body[i]
+            if (c == '*') return true
+            if (c == ' ' && i + 1 < body.length && body[i + 1] == '*') return true
+            if (!chain(c)) break
+            i++
+            steps++
         }
         return false
     }
@@ -635,6 +796,7 @@ internal object SmsCandidateDetector {
     private fun isExcludedRange(body: String, start: Int, end: Int): Boolean {
         if (start > 0 && body[start - 1] == '*') return true
         if (end < body.length && body[end] == '*') return true
+        if (nearCardMask(body, start, end)) return true
 
         val after = body.getOrNull(end)
         val before = body.getOrNull(start - 1)
@@ -651,7 +813,7 @@ internal object SmsCandidateDetector {
             return true
         }
 
-        val headStart = (start - 32).coerceAtLeast(0)
+        val headStart = (start - 40).coerceAtLeast(0)
         val head = body.substring(headStart, start)
         if (accountContextPattern.containsMatchIn(head) ||
             cardContextPattern.containsMatchIn(head)
@@ -659,21 +821,21 @@ internal object SmsCandidateDetector {
             return true
         }
 
-        val normalizedHead = head.lowercase(Locale.ROOT)
-        return listOf(
-            "مانده",
-            "موجودی",
-            "پیگیری",
-            "مرجع",
-            "سریال",
-            "شناسه",
-            "reference",
-            "sequence",
-        ).any { phrase -> normalizedHead.contains(phrase) }
+        // Balance/reference numbers — only when the label belongs to this
+        // number (same line, nothing numeric in between), as in SmsParser.
+        return labelBeforePattern.containsMatchIn(head)
     }
 
     private fun normalize(value: String): String = buildString(value.length) {
-        for (character in value) {
+        for ((index, character) in value.withIndex()) {
+            // Arabic comma / decimal separator between digits, as SmsParser.
+            if ((character == '\u060C' || character == '\u066B') &&
+                value.getOrNull(index - 1)?.let { isAnyDigit(it) } == true &&
+                value.getOrNull(index + 1)?.let { isAnyDigit(it) } == true
+            ) {
+                append(if (character == '\u060C') ',' else '.')
+                continue
+            }
             val normalized = when (character.code) {
                 'ي'.code -> 'ی'
                 'ك'.code -> 'ک'
@@ -685,6 +847,9 @@ internal object SmsCandidateDetector {
             append(normalized)
         }
     }
+
+    private fun isAnyDigit(c: Char): Boolean =
+        c in '0'..'9' || c in '\u06F0'..'\u06F9' || c in '\u0660'..'\u0669'
 
     private fun toLatinDigits(value: String): String = buildString(value.length) {
         for (character in value) {
@@ -706,6 +871,82 @@ internal object SmsCandidateDetector {
     }
 }
 
+/**
+ * App-private store for SMS awaiting a notification tap, keyed by a random
+ * token. Only the receiver writes it; MainActivity accepts an
+ * ACTION_OPEN_REVIEW intent only when its token is found here.
+ */
+internal object SmsArrivalPayloads {
+    private const val PREFERENCES = "poolland_sms_arrival_payloads"
+    private const val KEY_REQUEST_CODE = "request_code"
+    private const val KEY_PREFIX = "p:"
+    private const val MAX_PENDING = 50
+
+    data class Payload(val address: String, val body: String, val date: Long)
+
+    private fun preferences(context: Context) =
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+    fun store(context: Context, address: String, body: String, date: Long): String {
+        val token = java.util.UUID.randomUUID().toString()
+        val json = org.json.JSONObject()
+            .put("address", address)
+            .put("body", body)
+            .put("date", date)
+            .put("stored", System.currentTimeMillis())
+        val prefs = preferences(context)
+        val editor = prefs.edit().putString(KEY_PREFIX + token, json.toString())
+        // Keep the store bounded: drop the oldest pending payloads.
+        val pending = prefs.all.keys.filter { it.startsWith(KEY_PREFIX) }
+        if (pending.size >= MAX_PENDING) {
+            pending
+                .sortedBy { key ->
+                    try {
+                        org.json.JSONObject(prefs.getString(key, "{}") ?: "{}")
+                            .optLong("stored", 0L)
+                    } catch (_: Exception) {
+                        0L
+                    }
+                }
+                .take(pending.size - MAX_PENDING + 1)
+                .forEach { editor.remove(it) }
+        }
+        editor.apply()
+        return token
+    }
+
+    fun load(context: Context, token: String?): Payload? {
+        if (token.isNullOrBlank()) return null
+        val raw = preferences(context).getString(KEY_PREFIX + token, null) ?: return null
+        return try {
+            val json = org.json.JSONObject(raw)
+            val body = json.optString("body", "")
+            val date = json.optLong("date", 0L)
+            if (body.isBlank() || date <= 0L) {
+                null
+            } else {
+                Payload(json.optString("address", ""), body, date)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun remove(context: Context, token: String?) {
+        if (token.isNullOrBlank()) return
+        preferences(context).edit().remove(KEY_PREFIX + token).apply()
+    }
+
+    fun nextRequestCode(context: Context): Int {
+        val prefs = preferences(context)
+        val next = (prefs.getInt(KEY_REQUEST_CODE, 0) + 1).let {
+            if (it == Int.MAX_VALUE || it <= 0) 1 else it
+        }
+        prefs.edit().putInt(KEY_REQUEST_CODE, next).apply()
+        return next
+    }
+}
+
 /** Builds a privacy-preserving notification with an explicit Poolland target. */
 internal object SmsArrivalNotifications {
     private const val CHANNEL_ID = "bank_sms_arrival"
@@ -720,17 +961,23 @@ internal object SmsArrivalNotifications {
         }
         ensureChannel(context, notificationManager)
 
+        // The SMS itself stays in app-private storage; the intent carries
+        // only a random one-time token. MainActivity is exported (it is the
+        // launcher), so any app can send it this action — but without a
+        // token we issued, the intent is ignored and nothing is queued.
+        val token = SmsArrivalPayloads.store(context, address, body, receivedAt)
         val reviewIntent = Intent(context, MainActivity::class.java).apply {
             action = SmsArrivalContract.ACTION_OPEN_REVIEW
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(SmsArrivalContract.EXTRA_ADDRESS, address)
-            putExtra(SmsArrivalContract.EXTRA_BODY, body)
-            putExtra(SmsArrivalContract.EXTRA_DATE, receivedAt)
+            putExtra(SmsArrivalContract.EXTRA_TOKEN, token)
         }
-        val notificationTag = "$receivedAt:${address.hashCode()}:${body.hashCode()}"
-        val requestCode = notificationTag.hashCode()
+        val notificationTag = "sms:$token"
+        // A fresh request code per notification (a persisted counter, not a
+        // hash that can collide), so one notification can never replace
+        // another's PendingIntent.
+        val requestCode = SmsArrivalPayloads.nextRequestCode(context)
         val immutableFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_IMMUTABLE
         } else {
@@ -740,7 +987,7 @@ internal object SmsArrivalNotifications {
             context,
             requestCode,
             reviewIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or immutableFlag,
+            immutableFlag,
         )
 
         // Short Persian regardless of system locale: the default resources

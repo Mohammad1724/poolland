@@ -277,12 +277,11 @@ class AppRepository extends ChangeNotifier {
     );
     categories = _readBox('categories', s.loadCategories);
     plans = _readBox('plans', s.loadPlans);
-    final pinState = s.pinAttemptState();
-    _pinFailures = pinState.failures;
-    _pinLockedUntil = pinState.lockedUntil;
+    _loadPinAttemptState(s);
     _recordSalesConsumedIds = s.loadRecordSalesConsumedIds().toSet();
     smsRules = _readBox('sms_rules', s.loadSmsRules);
     smsHistory = _readBox('sms_state_v2', s.loadSmsHistory);
+    _scheduleSmsBodyPrune(s);
     budgets = _readBox('budgets', s.loadBudgets);
     recurringRules = _readBox('recurring', s.loadRecurring);
     quickExpenses = _readBox('quick_expenses', s.loadQuickExpenses);
@@ -2041,18 +2040,138 @@ class AppRepository extends ChangeNotifier {
   // case of killing the app in the same instant is one unrecorded
   // failure, since every earlier failure was already persisted.
   int _pinFailures = 0;
+
+  /// Wall-clock end of the lockout: display and legacy fallback only.
   DateTime? _pinLockedUntil;
+
+  /// Length of the current lockout, in milliseconds.
+  int? _pinLockMs;
+
+  /// Device time-since-boot when the lockout began (Android), so moving
+  /// the date/time forward cannot shorten it, even across restarts.
+  int? _pinLockElapsedStart;
+
+  /// Wall time of the last wrong PIN: a wall clock earlier than this means
+  /// the clock was moved backwards, which restarts the lockout.
+  DateTime? _pinLastFailureAt;
+
+  /// In-process monotonic clock; the lockout start on it for this session.
+  final Stopwatch _procClock = Stopwatch()..start();
+  int? _lockProcStart;
+
+  /// Device elapsed-realtime minus [_procClock] once known.
+  int? _deviceClockOffset;
+
+  int? get _deviceNowMs {
+    final offset = _deviceClockOffset;
+    return offset == null ? null : offset + _procClock.elapsedMilliseconds;
+  }
 
   /// In-memory mirror of the persisted record-sales consumed ids
   /// (loaded in _loadFrom, capped in LocalStore).
   Set<String> _recordSalesConsumedIds = {};
 
+  void _loadPinAttemptState(LocalStore s) {
+    final state = s.pinAttemptState();
+    _pinFailures = state.failures;
+    _pinLockedUntil = state.lockedUntil;
+    _pinLockMs = state.lockMs;
+    _pinLockElapsedStart = state.lockElapsedStart;
+    _pinLastFailureAt = state.lastFailureAt;
+    _lockProcStart = null;
+    final lockMs = _pinLockMs;
+    if (lockMs != null && lockMs > 0) {
+      final now = DateTime.now();
+      final last = _pinLastFailureAt;
+      if (last != null && now.isBefore(last)) {
+        // The wall clock was moved back since the last wrong PIN: serve
+        // the whole lockout again rather than trust either reading.
+        _lockProcStart = _procClock.elapsedMilliseconds;
+      } else {
+        final until = _pinLockedUntil;
+        final wallRemaining = until == null
+            ? 0
+            : until.difference(now).inMilliseconds.clamp(0, lockMs);
+        if (wallRemaining > 0) {
+          _lockProcStart =
+              _procClock.elapsedMilliseconds - (lockMs - wallRemaining);
+        }
+      }
+    }
+    unawaited(refreshPinClock());
+  }
+
+  /// Learn (or refresh) the device's monotonic clock (Android) and
+  /// reconcile a pending lockout with it: a lockout that began before a
+  /// reboot starts over, and one that the wall clock "expired" early is
+  /// restored. Refreshed by the lock screen's countdown, because the
+  /// in-process clock it extrapolates from pauses while the phone sleeps.
+  Future<void> refreshPinClock() async {
+    final device = await MonotonicClock.deviceElapsedMs();
+    if (device == null) return;
+    final before = pinLockedUntil != null;
+    final proc = _procClock.elapsedMilliseconds;
+    _deviceClockOffset = device - proc;
+    final lockMs = _pinLockMs;
+    if (lockMs != null && lockMs > 0) {
+      final start = _pinLockElapsedStart;
+      if (start == null) {
+        final procStart = _lockProcStart;
+        if (procStart != null) {
+          _pinLockElapsedStart = _deviceClockOffset! + procStart;
+          _persistPinAttempts();
+        }
+      } else if (device < start) {
+        // Rebooted since the lockout began: serve it again in full.
+        _pinLockElapsedStart = device;
+        _lockProcStart = proc;
+        _pinLockedUntil = DateTime.now().add(Duration(milliseconds: lockMs));
+        _persistPinAttempts();
+      }
+    }
+    if ((pinLockedUntil != null) != before) notifyListeners();
+  }
+
+  /// Lockout time still to serve, judged by the monotonic clocks where
+  /// available and by the wall clock only as a fallback.
+  Duration _pinLockRemainingNow() {
+    final lockMs = _pinLockMs;
+    final now = DateTime.now();
+    if (lockMs == null || lockMs <= 0) {
+      // Legacy state (only a wall-clock deadline was stored).
+      final until = _pinLockedUntil;
+      if (until == null || !until.isAfter(now)) return Duration.zero;
+      return until.difference(now);
+    }
+    int remaining;
+    final device = _deviceNowMs;
+    final deviceStart = _pinLockElapsedStart;
+    final procStart = _lockProcStart;
+    if (device != null && deviceStart != null) {
+      remaining = device < deviceStart
+          ? lockMs
+          : lockMs - (device - deviceStart);
+    } else if (procStart != null) {
+      remaining = lockMs - (_procClock.elapsedMilliseconds - procStart);
+    } else {
+      final last = _pinLastFailureAt;
+      final until = _pinLockedUntil;
+      if (last != null && now.isBefore(last)) {
+        remaining = lockMs;
+      } else {
+        remaining = until == null ? 0 : until.difference(now).inMilliseconds;
+      }
+    }
+    if (remaining <= 0) return Duration.zero;
+    return Duration(milliseconds: remaining.clamp(0, lockMs));
+  }
+
   /// When PIN entry unlocks again after too many wrong attempts, or
   /// null when entry is currently allowed.
   DateTime? get pinLockedUntil {
-    final until = _pinLockedUntil;
-    if (until == null || !until.isAfter(DateTime.now())) return null;
-    return until;
+    final remaining = _pinLockRemainingNow();
+    if (remaining <= Duration.zero) return null;
+    return DateTime.now().add(remaining);
   }
 
   Future<void> _pinPersistFuture = Future<void>.value();
@@ -2067,6 +2186,9 @@ class AppRepository extends ChangeNotifier {
           .savePinAttemptState(
             failures: _pinFailures,
             lockedUntil: _pinLockedUntil,
+            lockMs: _pinLockMs,
+            lockElapsedStart: _pinLockElapsedStart,
+            lastFailureAt: _pinLastFailureAt,
           )
           .catchError((_) {}),
     );
@@ -2079,12 +2201,22 @@ class AppRepository extends ChangeNotifier {
   Future<void> flushPinAttempts() => _pinPersistFuture;
 
   /// Remaining lockout, rounded up to whole seconds for display.
-  Duration get pinLockRemaining {
-    final until = pinLockedUntil;
-    if (until == null) return Duration.zero;
-    final remaining = until.difference(DateTime.now());
-    return remaining.isNegative ? Duration.zero : remaining;
+  Duration get pinLockRemaining => _pinLockRemainingNow();
+
+  void _resetPinThrottleInMemory() {
+    _pinFailures = 0;
+    _pinLockedUntil = null;
+    _pinLockMs = null;
+    _pinLockElapsedStart = null;
+    _pinLastFailureAt = null;
+    _lockProcStart = null;
   }
+
+  bool get _pinThrottleClear =>
+      _pinFailures == 0 &&
+      _pinLockedUntil == null &&
+      _pinLockMs == null &&
+      _pinLastFailureAt == null;
 
   /// One PIN entry attempt, throttled per [AppLock.lockoutFor].
   ///
@@ -2092,25 +2224,44 @@ class AppRepository extends ChangeNotifier {
   /// so killing/restarting the app or restoring a backup does not
   /// reset it. A correct PIN clears the count; attempts made during a
   /// lockout are refused without checking the PIN at all, so the
-  /// lockout cannot be used as an oracle for the right guess.
+  /// lockout cannot be used as an oracle for the right guess. The
+  /// lockout runs on a monotonic clock, so changing the phone's date or
+  /// time does not end it.
   Future<PinAttemptResult> attemptPin(String pin) async {
     if (!hasAppLock) return PinAttemptResult.wrong;
+    if (_pinLockMs != null) await refreshPinClock();
     if (pinLockedUntil != null) return PinAttemptResult.lockedOut;
+    final now = DateTime.now();
+    final last = _pinLastFailureAt;
+    if (last != null && now.isBefore(last) && _pinFailures >=
+        AppLock.maxFreeFailures) {
+      // Clock moved back while throttled: restart the lockout.
+      _startPinLockout(AppLock.lockoutFor(_pinFailures), now);
+      _persistPinAttempts();
+      notifyListeners();
+      return PinAttemptResult.lockedOut;
+    }
     if (verifyPin(pin)) {
       // Skip the disk write when there is nothing to clear: the common
       // unlock path stays free of Hive IO entirely.
-      if (_pinFailures != 0 || _pinLockedUntil != null) {
-        _pinFailures = 0;
-        _pinLockedUntil = null;
+      if (!_pinThrottleClear) {
+        _resetPinThrottleInMemory();
         _persistPinAttempts();
       }
+      _upgradePinHashIfNeeded(pin);
       return PinAttemptResult.success;
     }
     _pinFailures += 1;
+    _pinLastFailureAt = now;
     final lockout = AppLock.lockoutFor(_pinFailures);
-    _pinLockedUntil = lockout == Duration.zero
-        ? null
-        : DateTime.now().add(lockout);
+    if (lockout == Duration.zero) {
+      _pinLockedUntil = null;
+      _pinLockMs = null;
+      _pinLockElapsedStart = null;
+      _lockProcStart = null;
+    } else {
+      _startPinLockout(lockout, now);
+    }
     _persistPinAttempts();
     notifyListeners();
     return lockout == Duration.zero
@@ -2118,23 +2269,47 @@ class AppRepository extends ChangeNotifier {
         : PinAttemptResult.lockedOut;
   }
 
+  void _startPinLockout(Duration lockout, DateTime now) {
+    _pinLockMs = lockout.inMilliseconds;
+    _pinLockedUntil = now.add(lockout);
+    _lockProcStart = _procClock.elapsedMilliseconds;
+    _pinLockElapsedStart = _deviceNowMs;
+  }
+
+  /// Replace a legacy (single SHA-256) PIN hash with the current PBKDF2
+  /// one, using the PIN the user just entered correctly. Fire-and-forget
+  /// like the throttle write, so unlocking never waits on disk.
+  void _upgradePinHashIfNeeded(String pin) {
+    if (!AppLock.needsRehash(settings.pinHash)) return;
+    final upgraded = AppLock.hash(pin);
+    unawaited(
+      Zone.root.run(
+        () => updateSettings(
+          settings.copyWith(pinHash: upgraded),
+        ).catchError((_) {}),
+      ),
+    );
+  }
+
   /// Clear the wrong-PIN count after a successful biometric unlock:
   /// the owner proved themselves, so the throttle has done its job.
   Future<void> clearPinAttempts() async {
-    if (_pinFailures == 0 && _pinLockedUntil == null) return;
-    _pinFailures = 0;
-    _pinLockedUntil = null;
+    if (_pinThrottleClear) return;
+    _resetPinThrottleInMemory();
     _persistPinAttempts();
   }
 
-  /// Turn the lock on, or change an existing PIN.
+  /// Turn the lock on, or change an existing PIN. A new PIN must not be
+  /// one of the first guesses anyone would try ([AppLock.isTrivialPin]).
   Future<void> setPin(String pin) async {
     if (!AppLock.isValidPin(pin)) {
       throw ArgumentError.value(pin, 'pin', 'A PIN must be 4-8 digits');
     }
+    if (AppLock.isTrivialPin(pin)) {
+      throw ArgumentError.value(pin, 'pin', 'This PIN is too easy to guess');
+    }
     await updateSettings(settings.copyWith(pinHash: AppLock.hash(pin)));
-    _pinFailures = 0;
-    _pinLockedUntil = null;
+    _resetPinThrottleInMemory();
     await store.savePinAttemptState(failures: 0);
   }
 
@@ -2142,8 +2317,7 @@ class AppRepository extends ChangeNotifier {
   /// existed as a shortcut past the PIN.
   Future<void> clearPin() async {
     await updateSettings(settings.copyWith(clearPin: true));
-    _pinFailures = 0;
-    _pinLockedUntil = null;
+    _resetPinThrottleInMemory();
     await store.savePinAttemptState(failures: 0);
   }
 
@@ -2225,8 +2399,12 @@ class AppRepository extends ChangeNotifier {
                 disabledRuleIds: disabledRuleIds,
               );
               // A pasted message the user already queued must survive a rule
-              // toggle even when no bank matched it.
-              return sms.manual ? parsed.asManual() : parsed;
+              // toggle even when no bank matched it, and a duplicate the
+              // user restored stays restored.
+              return parsed.copyWith(
+                manual: sms.manual,
+                restored: sms.restored,
+              );
             })
             .where((sms) => sms.isTransaction || sms.manual)
             .toList()
@@ -2319,6 +2497,25 @@ class AppRepository extends ChangeNotifier {
           .where((entry) => entry.message.address.isEmpty)
           .map((entry) => SmsParser.normalize(entry.message.body).trim()),
     };
+    // The same SMS seen by the arrival receiver and by an inbox sync can
+    // carry different timestamps (network/SMSC time vs. device receive
+    // time), so its time-based key differs. Match it on sender + text
+    // within a day instead.
+    final seenContent = <String, List<DateTime>>{};
+    void addContent(SmsMessage m) {
+      if (m.body.trim().isEmpty) return;
+      seenContent.putIfAbsent(_smsContentKey(m), () => []).add(m.date);
+    }
+    for (final sms in smsSuggestions) {
+      addContent(sms.message);
+    }
+    for (final entry in smsHistory) {
+      addContent(entry.message);
+    }
+    bool seenSameContent(SmsMessage m) =>
+        (seenContent[_smsContentKey(m)] ?? const <DateTime>[]).any(
+          (d) => d.difference(m.date).abs() <= sameSmsWindow,
+        );
     final additions = <ParsedSms>[];
     // Twin index over queue + additions, extended as additions land:
     // scanning both lists for every inbox message made sync quadratic
@@ -2329,10 +2526,7 @@ class AppRepository extends ChangeNotifier {
     }
     bool queuedTwinOf(ParsedSms parsed) =>
         (queuedTwins[_twinKey(parsed)] ?? const <ParsedSms>[]).any(
-          (other) =>
-              other.key != parsed.key &&
-              other.message.date.difference(parsed.message.date).abs() <=
-                  twinWindow,
+          (other) => isTwinSms(other, parsed),
         );
     final newestFirst = messages.toList()
       ..sort((a, b) => b.date.compareTo(a.date));
@@ -2343,6 +2537,7 @@ class AppRepository extends ChangeNotifier {
       if (normalizedBody.isEmpty || manualBodies.contains(normalizedBody)) {
         continue;
       }
+      if (seenSameContent(message)) continue;
 
       final parsed = SmsParser.parse(
         message,
@@ -2352,13 +2547,16 @@ class AppRepository extends ChangeNotifier {
       if (!parsed.isTransaction) continue;
 
       // Banks sometimes send a second confirmation for the same payment.
-      // Keep only one suggestion within the existing two-minute twin
-      // window — including against already-reviewed messages, whose twin
-      // would otherwise be queued as a fresh payment in a later sync.
+      // Keep only one suggestion when the two provably describe the same
+      // event (same reference, same balance or the same text) — including
+      // against already-reviewed messages, whose twin would otherwise be
+      // queued as a fresh payment in a later sync. Same-amount messages
+      // that cannot be told apart are both kept and flagged instead.
       if (queuedTwinOf(parsed) || _isTwinOfHistory(parsed)) {
         continue;
       }
       additions.add(parsed);
+      addContent(message);
       queuedTwins.putIfAbsent(_twinKey(parsed), () => []).add(parsed);
     }
 
@@ -2392,12 +2590,20 @@ class AppRepository extends ChangeNotifier {
   }
 
   /// Match an SMS to a customer using their bank identifiers.
+  ///
+  /// Nothing is preselected when the message did not come from a trusted
+  /// bank sender, or when more than one customer matches.
   Customer? matchCustomerForSms(ParsedSms sms) {
+    if (!sms.senderTrusted) return null;
+    Customer? found;
     for (final c in activeCustomers) {
       if (c.bankIdentifiers.isEmpty) continue;
-      if (SmsParser.matchesIdentifiers(sms, c.bankIdentifiers)) return c;
+      if (SmsParser.matchesIdentifiers(sms, c.bankIdentifiers)) {
+        if (found != null) return null;
+        found = c;
+      }
     }
-    return null;
+    return found;
   }
 
   /// SMS approvals currently being written, by message key. A second
@@ -2485,7 +2691,10 @@ class AppRepository extends ChangeNotifier {
       }
       return null;
     }
-    if (priorStatus == SmsHistoryEntry.rejectedStatus) return null;
+    if (priorStatus == SmsHistoryEntry.rejectedStatus ||
+        priorStatus == SmsHistoryEntry.duplicateStatus) {
+      return null;
+    }
 
     final cust = scope == TxnScope.business
         ? (customer ?? matchCustomerForSms(sms))
@@ -2682,17 +2891,23 @@ class AppRepository extends ChangeNotifier {
     if (store.loadSmsState()[entry.key] == SmsHistoryEntry.approvedStatus) {
       return;
     }
+    // A record whose text was removed by the retention limit cannot be
+    // reviewed again.
+    if (entry.message.body.trim().isEmpty) return;
     await store.deleteSmsState(entry.key);
     final parsed = SmsParser.parse(
       entry.message,
       extraRules: smsRules,
       disabledRuleIds: settings.disabledSmsRuleIds.toSet(),
     );
-    final queued = parsed.isTransaction ? parsed : parsed.asManual();
-    // Its twin may already be queued (restoring a collapsed duplicate);
-    // one card for the event is enough.
+    var queued = parsed.isTransaction ? parsed : parsed.asManual();
+    // A message the app set aside as a duplicate comes back because the
+    // user says it is a payment of its own: never collapse it again.
+    if (entry.wasDuplicate) queued = queued.copyWith(restored: true);
+    // A rejected message's twin may already be queued; one card for the
+    // event is enough.
     if (!smsSuggestions.any((s) => s.key == queued.key) &&
-        !smsSuggestions.any(isTwinSmsOf(queued))) {
+        (entry.wasDuplicate || !smsSuggestions.any(isTwinSmsOf(queued)))) {
       smsSuggestions = [queued, ...smsSuggestions]
         ..sort((a, b) => b.message.date.compareTo(a.message.date));
     }
@@ -2724,7 +2939,27 @@ class AppRepository extends ChangeNotifier {
   /// the transaction SMS (charge notice, balance echo…). Both parse into
   /// suggestions for the *same* real-world event, so recording one left its
   /// twin sitting in the review queue forever.
+  ///
+  /// Amount + sender + time alone is not enough to call two messages the
+  /// same event: a VPN seller routinely receives the same plan price from
+  /// two customers within a minute. Messages are collapsed only when they
+  /// also share the bank's reference number or the reported balance, or
+  /// are word-for-word identical; a different reference or balance proves
+  /// two separate payments. Anything in between is kept and flagged as a
+  /// possible duplicate for the user to decide.
   static const Duration twinWindow = Duration(minutes: 2);
+
+  /// How far apart the same SMS text from the same sender may be dated
+  /// (receiver vs. inbox timestamps) and still be treated as one message.
+  static const Duration sameSmsWindow = Duration(hours: 24);
+
+  static String _smsContentKey(SmsMessage m) {
+    final sender = m.address.toUpperCase().replaceAll(
+      RegExp(r'[\s\-+()]'),
+      '',
+    );
+    return '$sender|${SmsParser.normalize(m.body).trim()}';
+  }
 
   static String _twinKeyOf(
     String address,
@@ -2747,13 +2982,78 @@ class AppRepository extends ChangeNotifier {
   static String _historyTwinKey(SmsHistoryEntry e) =>
       _twinKeyOf(e.message.address, e.direction, e.amount, e.currency);
 
-  /// Whether two suggestions describe the same real-world event (same
-  /// sender, direction and amount within [twinWindow]) while being distinct
-  /// messages — the signature of a duplicate confirmation SMS.
+  static final Map<String, ({String? reference, String? balance})>
+  _discriminatorCache = {};
+
+  static ({String? reference, String? balance}) _discriminatorsOf(
+    SmsMessage m,
+  ) {
+    if (_discriminatorCache.length > 4000) _discriminatorCache.clear();
+    return _discriminatorCache.putIfAbsent(
+      m.key,
+      () => SmsParser.discriminatorsOf(m.body),
+    );
+  }
+
+  /// How two messages with the same sender/direction/amount key, close in
+  /// time, relate: provably the same event, provably different, or unknown.
+  static _TwinRelation _relation(SmsMessage a, SmsMessage b) {
+    if (a.key == b.key) return _TwinRelation.distinct;
+    if (a.date.difference(b.date).abs() > twinWindow) {
+      return _TwinRelation.distinct;
+    }
+    final da = _discriminatorsOf(a);
+    final db = _discriminatorsOf(b);
+    if (da.reference != null && db.reference != null) {
+      return da.reference == db.reference
+          ? _TwinRelation.same
+          : _TwinRelation.distinct;
+    }
+    if (da.balance != null && db.balance != null) {
+      return da.balance == db.balance
+          ? _TwinRelation.same
+          : _TwinRelation.distinct;
+    }
+    final bodyA = SmsParser.normalize(a.body).trim();
+    if (bodyA.isNotEmpty && bodyA == SmsParser.normalize(b.body).trim()) {
+      return _TwinRelation.same;
+    }
+    return _TwinRelation.possible;
+  }
+
+  static _TwinRelation _relationOf(ParsedSms a, ParsedSms b) {
+    if (a.restored || b.restored) return _TwinRelation.distinct;
+    if (_twinKey(a) != _twinKey(b)) return _TwinRelation.distinct;
+    return _relation(a.message, b.message);
+  }
+
+  /// Whether two suggestions provably describe the same real-world event
+  /// (same sender, direction and amount within [twinWindow], plus the same
+  /// reference, balance or text) while being distinct messages — the
+  /// signature of a duplicate confirmation SMS.
   static bool isTwinSms(ParsedSms a, ParsedSms b) =>
-      a.key != b.key &&
-      _twinKey(a) == _twinKey(b) &&
-      a.message.date.difference(b.message.date).abs() <= twinWindow;
+      _relationOf(a, b) == _TwinRelation.same;
+
+  /// Whether [s] looks like it could repeat another queued or reviewed
+  /// message (same sender, direction and amount within [twinWindow]) but
+  /// nothing proves it either way. Shown as a "possible duplicate" badge;
+  /// never acted on automatically.
+  bool isPossibleDuplicateSms(ParsedSms s) {
+    if (s.restored) return false;
+    final key = _twinKey(s);
+    for (final other in smsSuggestions) {
+      if (_twinKey(other) != key) continue;
+      if (_relationOf(s, other) == _TwinRelation.possible) return true;
+    }
+    _ensureTwinHistoryIndex();
+    for (final e in _twinHistoryIndex[key] ?? const <SmsHistoryEntry>[]) {
+      if (e.message.body.trim().isEmpty) continue;
+      if (_relation(s.message, e.message) == _TwinRelation.possible) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// Whether [s] is the twin of an already-reviewed message. Checking only
   /// the live queue — the old behaviour — left a hole: once the first
@@ -2766,36 +3066,36 @@ class AppRepository extends ChangeNotifier {
   List<SmsHistoryEntry>? _twinHistorySource;
   Map<String, List<SmsHistoryEntry>> _twinHistoryIndex = const {};
 
-  bool _isTwinOfHistory(ParsedSms s) {
-    if (!identical(_twinHistorySource, smsHistory)) {
-      _twinHistorySource = smsHistory;
-      final index = <String, List<SmsHistoryEntry>>{};
-      for (final e in smsHistory) {
-        index.putIfAbsent(_historyTwinKey(e), () => []).add(e);
-      }
-      _twinHistoryIndex = index;
+  void _ensureTwinHistoryIndex() {
+    if (identical(_twinHistorySource, smsHistory)) return;
+    _twinHistorySource = smsHistory;
+    final index = <String, List<SmsHistoryEntry>>{};
+    for (final e in smsHistory) {
+      index.putIfAbsent(_historyTwinKey(e), () => []).add(e);
     }
+    _twinHistoryIndex = index;
+  }
+
+  bool _isTwinOfHistory(ParsedSms s) {
+    if (s.restored) return false;
+    _ensureTwinHistoryIndex();
     return (_twinHistoryIndex[_twinKey(s)] ?? const <SmsHistoryEntry>[]).any(
       (e) =>
-          e.key != s.key &&
-          e.message.date.difference(s.message.date).abs() <= twinWindow,
+          e.message.body.trim().isNotEmpty &&
+          _relation(s.message, e.message) == _TwinRelation.same,
     );
   }
 
   /// Keeps the first of each twin pair; callers mark the collapsed
-  /// duplicates rejected so later syncs never resurrect them.
+  /// duplicates (as [SmsHistoryEntry.duplicateStatus]) so later syncs never
+  /// resurrect them, while the user can still find and restore them.
   static List<ParsedSms> collapseTwins(List<ParsedSms> list) {
     final kept = <ParsedSms>[];
     final keptByTwinKey = <String, List<ParsedSms>>{};
     for (final s in list) {
       final twinKey = _twinKey(s);
       final bucket = keptByTwinKey[twinKey] ?? const <ParsedSms>[];
-      final isTwin = bucket.any(
-        (other) =>
-            other.key != s.key &&
-            other.message.date.difference(s.message.date).abs() <= twinWindow,
-      );
-      if (isTwin) continue;
+      if (bucket.any((other) => isTwinSms(other, s))) continue;
       kept.add(s);
       keptByTwinKey.putIfAbsent(twinKey, () => []).add(s);
     }
@@ -2805,20 +3105,25 @@ class AppRepository extends ChangeNotifier {
   static bool Function(ParsedSms) isTwinSmsOf(ParsedSms s) =>
       (other) => isTwinSms(s, other);
 
-  /// Persist [twins] as rejected duplicates and drop them from the queue.
+  /// Persist [twins] as automatic duplicates and drop them from the queue.
   /// Without the persisted mark, the next inbox sync would resurrect a
-  /// twin whose original has already been reviewed.
+  /// twin whose original has already been reviewed. They are recorded as
+  /// [SmsHistoryEntry.duplicateStatus], not as a rejection the user made,
+  /// and can be returned to the queue from the review history.
   Future<void> _rejectTwins(Iterable<ParsedSms> twins) async {
     final list = twins.toList();
     if (list.isEmpty) return;
+    final states = store.loadSmsState();
     for (final twin in list) {
-      if (store.loadSmsState()[twin.key] == SmsHistoryEntry.approvedStatus) {
+      final prior = states[twin.key];
+      if (prior == SmsHistoryEntry.approvedStatus ||
+          prior == SmsHistoryEntry.rejectedStatus) {
         continue;
       }
       await store.setSmsState(
         twin.key,
-        SmsHistoryEntry.rejectedStatus,
-        history: _smsHistoryEntry(twin, SmsHistoryEntry.rejectedStatus),
+        SmsHistoryEntry.duplicateStatus,
+        history: _smsHistoryEntry(twin, SmsHistoryEntry.duplicateStatus),
       );
     }
     final keys = {for (final t in list) t.key};
@@ -2829,9 +3134,43 @@ class AppRepository extends ChangeNotifier {
   }
 
   /// After [sms] is reviewed, its queued twins describe the same event:
-  /// reject them so they cannot be recorded as a second payment.
+  /// set them aside so they cannot be recorded as a second payment.
   Future<void> _rejectQueuedTwinsOf(ParsedSms sms) =>
       _rejectTwins(smsSuggestions.where(isTwinSmsOf(sms)));
+
+  // ---------------------------------------------------------
+  // SMS text retention
+  // ---------------------------------------------------------
+
+  /// Days the text of reviewed bank SMS is kept on this device (0 =
+  /// forever). Review status, amounts and recorded transactions stay.
+  int get smsBodyRetentionDays => _store?.smsBodyRetentionDays() ??
+      LocalStore.defaultSmsBodyRetentionDays;
+
+  Future<void> setSmsBodyRetentionDays(int days) async {
+    await store.setSmsBodyRetentionDays(days);
+    final pruned = await store.pruneSmsBodies();
+    if (pruned > 0) smsHistory = store.loadSmsHistory();
+    notifyListeners();
+  }
+
+  void _scheduleSmsBodyPrune(LocalStore s) {
+    // Root zone, like the PIN throttle write: a Hive write started in a
+    // widget test's fake async zone would never complete.
+    unawaited(
+      Zone.root.run(() async {
+        try {
+          final pruned = await s.pruneSmsBodies();
+          if (pruned > 0 && identical(_store, s)) {
+            smsHistory = s.loadSmsHistory();
+            notifyListeners();
+          }
+        } catch (_) {
+          // Retention is housekeeping; it must never break loading.
+        }
+      }),
+    );
+  }
 
   /// Clear the review history so the queue starts empty.
   Future<void> resetSmsState() async {
@@ -3179,3 +3518,6 @@ class DateTimeRangeOfMonth {
     required this.month,
   });
 }
+
+/// How two same-sender, same-amount SMS relate (see AppRepository.twinWindow).
+enum _TwinRelation { same, distinct, possible }
