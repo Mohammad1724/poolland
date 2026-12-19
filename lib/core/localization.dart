@@ -1347,6 +1347,23 @@ class AppLocalization {
     'Next SMS': 'پیامک بعدی',
     'Suggested: Debt settlement': 'پیشنهاد: دریافت بدهی',
     'Suggested: Subscription renewal': 'پیشنهاد: تمدید اشتراک',
+    // UI fixes (fix/ui): progress, validation, unsaved-changes guard.
+    'Creating PDF report…': 'در حال ساخت گزارش PDF…',
+    'Enter a whole number from {min} to {max}':
+        'یک عدد صحیح از {min} تا {max} وارد کنید',
+    'The base currency is {base}. Enter each currency’s rate in {base} to convert reports automatically.':
+        'ارز پایه {base} است. نرخ هر ارز را به {base} وارد کنید تا گزارش‌ها خودکار تبدیل شوند.',
+    '{currency} exchange rate in {base}': 'نرخ تبدیل {currency} به {base}',
+    'Rate in {base}': 'نرخ به {base}',
+    'Show more ({count})': 'نمایش بیشتر ({count})',
+    'Discard changes?': 'تغییرات دور ریخته شود؟',
+    'Your changes have not been saved. Leave and lose them?':
+        'تغییرات شما ذخیره نشده است. خارج می‌شوید و تغییرات از بین برود؟',
+    'Discard': 'دور ریختن',
+    'Keep editing': 'ادامهٔ ویرایش',
+    'More than the amount': 'بیشتر از مبلغ',
+    'The extra {amount} will stay on the contact balance as credit. Record it anyway?':
+        'مازاد {amount} به‌عنوان بستانکاری در حساب این طرف حساب می‌ماند. با این حال ثبت شود؟',
   };
 
   static String text(String source, {String? languageCode}) =>
