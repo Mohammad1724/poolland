@@ -154,51 +154,61 @@ class _CustomersPageState extends State<CustomersPage> {
                     normalizedPhone.contains(queryDigits));
           }).toList();
 
-    final debtorCustomers = matchingCustomers
-        .where((c) => (balances[c.id] ?? 0) > 0.5)
-        .toList();
-    final creditorCustomers = matchingCustomers
-        .where((c) => (balances[c.id] ?? 0) < -0.5)
-        .toList();
-    final totalDebt = debtorCustomers.fold<double>(
-      0,
-      (sum, c) => sum + (balances[c.id] ?? 0),
-    );
-    final totalCredit = creditorCustomers.fold<double>(
-      0,
-      (sum, c) => sum + (balances[c.id] ?? 0).abs(),
-    );
-
-    int? daysLeftOf(Customer c) {
+    // One pass precomputes everything the sort comparator and the
+    // «امروز» line need. The comparator used to recompute days-left,
+    // urgency rank and promise-due for both sides of every comparison
+    // (O(n log n) subscription lookups per build).
+    final debtorCustomers = <Customer>[];
+    final creditorCustomers = <Customer>[];
+    var totalDebt = 0.0;
+    var totalCredit = 0.0;
+    final daysLeftById = <String, int?>{};
+    final rankById = <String, int>{};
+    final promiseDueIds = <String>{};
+    var duePromises = 0;
+    var expiringToday = 0;
+    for (final c in matchingCustomers) {
+      final balance = balances[c.id] ?? 0;
+      if (balance > 0.5) {
+        debtorCustomers.add(c);
+        totalDebt += balance;
+      } else if (balance < -0.5) {
+        creditorCustomers.add(c);
+        totalCredit += balance.abs();
+      }
       final subs = repo.subsOfCustomer(c.id);
-      return subs.isEmpty ? null : Ledger.daysLeft(subs.first);
+      final daysLeft = subs.isEmpty ? null : Ledger.daysLeft(subs.first);
+      daysLeftById[c.id] = daysLeft;
+      rankById[c.id] = Ledger.urgencyRank(
+        balance: balance,
+        daysLeft: daysLeft,
+        reminderDays: repo.settings.reminderDays,
+      );
+      if (balance > 0.5 &&
+          c.paymentPromiseDate != null &&
+          !J.dateOnly(c.paymentPromiseDate!).isAfter(J.today)) {
+        promiseDueIds.add(c.id);
+        duePromises++;
+      }
+      if (daysLeft != null &&
+          daysLeft >= 0 &&
+          daysLeft <= repo.settings.reminderDays) {
+        expiringToday++;
+      }
     }
 
-    bool promiseDue(Customer c) =>
-        (balances[c.id] ?? 0) > 0.5 &&
-        c.paymentPromiseDate != null &&
-        !J.dateOnly(c.paymentPromiseDate!).isAfter(J.today);
-
     int urgencyCompare(Customer a, Customer b) {
-      final rankA = Ledger.urgencyRank(
-        balance: balances[a.id] ?? 0,
-        daysLeft: daysLeftOf(a),
-        reminderDays: repo.settings.reminderDays,
-      );
-      final rankB = Ledger.urgencyRank(
-        balance: balances[b.id] ?? 0,
-        daysLeft: daysLeftOf(b),
-        reminderDays: repo.settings.reminderDays,
-      );
+      final rankA = rankById[a.id]!, rankB = rankById[b.id]!;
       if (rankA != rankB) return rankA.compareTo(rankB);
       // A promise that came due jumps its own rank.
-      final dueA = promiseDue(a), dueB = promiseDue(b);
+      final dueA = promiseDueIds.contains(a.id);
+      final dueB = promiseDueIds.contains(b.id);
       if (dueA != dueB) return dueA ? -1 : 1;
       if (rankA <= 1) {
         final byDebt = (balances[b.id] ?? 0).compareTo(balances[a.id] ?? 0);
         if (byDebt != 0) return byDebt;
       }
-      final daysA = daysLeftOf(a), daysB = daysLeftOf(b);
+      final daysA = daysLeftById[a.id], daysB = daysLeftById[b.id];
       if (daysA != null && daysB != null && daysA != daysB) {
         return daysA.compareTo(daysB);
       }
@@ -222,7 +232,7 @@ class _CustomersPageState extends State<CustomersPage> {
         );
       case _CustomerSort.nearestExpiry:
         list.sort((a, b) {
-          final daysA = daysLeftOf(a), daysB = daysLeftOf(b);
+          final daysA = daysLeftById[a.id], daysB = daysLeftById[b.id];
           if (daysA == null && daysB == null) {
             return a.name.compareTo(b.name);
           }
@@ -232,14 +242,8 @@ class _CustomersPageState extends State<CustomersPage> {
         });
     }
 
-    // «امروز» line: only when something actually needs attention today.
-    // Same scope as the search results below, not all customers:
-    // the line must not promise attention the list cannot show.
-    final duePromises = matchingCustomers.where(promiseDue).length;
-    final expiringToday = matchingCustomers.where((c) {
-      final days = daysLeftOf(c);
-      return days != null && days >= 0 && days <= repo.settings.reminderDays;
-    }).length;
+    // «امروز» line counts (duePromises/expiringToday) come from the
+    // same single pass above, over the same search scope as the list.
 
     final isInitialEmpty = _q.isEmpty && _filter == _Filter.all;
     final noSavedCustomers = repo.customers.isEmpty;

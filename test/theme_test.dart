@@ -5,6 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/ui/theme.dart';
 
 void main() {
+  test('themes are cached instances, not rebuilt per call', () {
+    expect(identical(AppTheme.light(), AppTheme.light()), isTrue);
+    expect(identical(AppTheme.dark(), AppTheme.dark()), isTrue);
+  });
+
   test('Chip and list-tile text have readable contrast in both themes', () {
     for (final theme in [AppTheme.light(), AppTheme.dark()]) {
       final chips = theme.chipTheme;

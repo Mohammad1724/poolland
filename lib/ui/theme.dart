@@ -11,21 +11,21 @@ class AppTheme {
   // Semantic role colors live in [SemanticColors] (light/dark AA pairs);
   // the seed is only the Material color-scheme generator + filled primary.
 
-  static ThemeData light() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: Brightness.light,
-    );
-    return _base(scheme, SemanticColors.light);
-  }
+  // Built once: MaterialApp rebuilds on every repository change and
+  // used to regenerate both color schemes and the whole theme tree
+  // each time, although neither theme ever changes at runtime.
+  static final ThemeData _light = _base(
+    ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light),
+    SemanticColors.light,
+  );
+  static final ThemeData _dark = _base(
+    ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
+    SemanticColors.dark,
+  );
 
-  static ThemeData dark() {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: Brightness.dark,
-    );
-    return _base(scheme, SemanticColors.dark);
-  }
+  static ThemeData light() => _light;
+
+  static ThemeData dark() => _dark;
 
   static ThemeData _base(ColorScheme scheme, SemanticColors semantic) {
     final bg = semantic.background;

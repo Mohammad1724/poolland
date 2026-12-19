@@ -39,6 +39,21 @@ class _TransactionsPageState extends State<TransactionsPage> {
   bool _filtersOpen = false;
   bool _searchAllMonths = true;
 
+  // Derived-list cache. Every build used to re-filter, re-sort and
+  // re-group the whole ledger (plus a full paid-by-subscription scan
+  // and a linear SMS-history lookup per searched row), even for
+  // rebuilds that changed nothing here — a parent rebuild, a theme
+  // flip, returning to the tab. Repository lists are only ever
+  // replaced, never mutated in place, so identity + the page's own
+  // filter state is a sound cache key.
+  List<Txn>? _cacheTxns;
+  List<Customer>? _cacheCustomers;
+  List<Category>? _cacheCategories;
+  List<dynamic>? _cacheSmsHistory;
+  String? _cacheKey;
+  List<MapEntry<String, List<Txn>>>? _cachedGroups;
+  Map<String, double>? _cachedPaidBySubscription;
+
   @override
   void dispose() {
     _searchDebouncer.dispose();
@@ -216,71 +231,102 @@ class _TransactionsPageState extends State<TransactionsPage> {
       scope: repo.scopeFilter,
     );
 
-    final startBound = J.startOfDay(monthStart);
-    final endBound = J.endOfDay(monthEnd);
-    final q = _q.isEmpty ? null : Fmt.normalizeDigits(_q.toLowerCase());
+    final cacheKey =
+        '${repo.scopeFilter}|$_filter|$_q|$_monthOffset|'
+        '$_searchAllMonths|${repo.settings.languageCode}|'
+        '${monthStart.year}-${monthStart.month}';
+    final cacheHit =
+        identical(_cacheTxns, repo.transactions) &&
+        identical(_cacheCustomers, repo.customers) &&
+        identical(_cacheCategories, repo.categories) &&
+        identical(_cacheSmsHistory, repo.smsHistory) &&
+        _cacheKey == cacheKey &&
+        _cachedGroups != null;
+    if (!cacheHit) {
+      _cacheTxns = repo.transactions;
+      _cacheCustomers = repo.customers;
+      _cacheCategories = repo.categories;
+      _cacheSmsHistory = repo.smsHistory;
+      _cacheKey = cacheKey;
 
-    final list = repo.scopeTxns(repo.scopeFilter).where((t) {
-      final enforceMonthBounds = q == null || !_searchAllMonths;
-      if (enforceMonthBounds &&
-          (t.date.isBefore(startBound) || t.date.isAfter(endBound))) {
-        return false;
-      }
-      if (!_matchesFilter(t)) return false;
-      if (q != null) {
-        final matchNote =
-            Fmt.normalizeDigits(t.note.toLowerCase()).contains(q) ||
-            Fmt.normalizeDigits(t.note.tr.toLowerCase()).contains(q);
-        final matchCustomer = Fmt.normalizeDigits(
-          repo.customerName(t.customerId).toLowerCase(),
-        ).contains(q);
-        final matchCategory = Fmt.normalizeDigits(
-          repo.categoryName(t.categoryId).toLowerCase(),
-        ).contains(q);
-        final matchKind =
-            Fmt.normalizeDigits(t.kind.label.toLowerCase()).contains(q) ||
-            Fmt.normalizeDigits(t.kind.shortLabel.toLowerCase()).contains(q);
-        final matchAmount = t.amount.toStringAsFixed(0).contains(q);
-        final smsBank = repo.smsHistoryForTxn(t.id)?.bankName ?? '';
-        final matchBank =
-            smsBank.isNotEmpty &&
-            (Fmt.normalizeDigits(smsBank.toLowerCase()).contains(q) ||
-                Fmt.normalizeDigits(smsBank.tr.toLowerCase()).contains(q));
-        if (!matchNote &&
-            !matchCustomer &&
-            !matchCategory &&
-            !matchKind &&
-            !matchAmount &&
-            !matchBank) {
+      final startBound = J.startOfDay(monthStart);
+      final endBound = J.endOfDay(monthEnd);
+      final q = _q.isEmpty ? null : Fmt.normalizeDigits(_q.toLowerCase());
+      // Bank name per transaction, indexed once instead of a linear
+      // history scan for every searched row.
+      final bankByTxnId = q == null
+          ? const <String, String>{}
+          : {
+              for (final e in repo.smsHistory)
+                if (e.transactionId != null && (e.bankName ?? '').isNotEmpty)
+                  e.transactionId!: e.bankName!,
+            };
+
+      final list = repo.scopeTxns(repo.scopeFilter).where((t) {
+        final enforceMonthBounds = q == null || !_searchAllMonths;
+        if (enforceMonthBounds &&
+            (t.date.isBefore(startBound) || t.date.isAfter(endBound))) {
           return false;
         }
-      }
-      return true;
-    }).toList()
-      // Newest first, always — the order the user reads the month in.
-      ..sort((a, b) {
-        final byDate = b.date.compareTo(a.date);
-        return byDate != 0 ? byDate : b.createdAt.compareTo(a.createdAt);
-      });
+        if (!_matchesFilter(t)) return false;
+        if (q != null) {
+          final matchNote =
+              Fmt.normalizeDigits(t.note.toLowerCase()).contains(q) ||
+              Fmt.normalizeDigits(t.note.tr.toLowerCase()).contains(q);
+          final matchCustomer = Fmt.normalizeDigits(
+            repo.customerName(t.customerId).toLowerCase(),
+          ).contains(q);
+          final matchCategory = Fmt.normalizeDigits(
+            repo.categoryName(t.categoryId).toLowerCase(),
+          ).contains(q);
+          final matchKind =
+              Fmt.normalizeDigits(t.kind.label.toLowerCase()).contains(q) ||
+              Fmt.normalizeDigits(t.kind.shortLabel.toLowerCase()).contains(q);
+          final matchAmount = t.amount.toStringAsFixed(0).contains(q);
+          final smsBank = bankByTxnId[t.id] ?? '';
+          final matchBank =
+              smsBank.isNotEmpty &&
+              (Fmt.normalizeDigits(smsBank.toLowerCase()).contains(q) ||
+                  Fmt.normalizeDigits(smsBank.tr.toLowerCase()).contains(q));
+          if (!matchNote &&
+              !matchCustomer &&
+              !matchCategory &&
+              !matchKind &&
+              !matchAmount &&
+              !matchBank) {
+            return false;
+          }
+        }
+        return true;
+      }).toList()
+        // Newest first, always — the order the user reads the month in.
+        ..sort((a, b) {
+          final byDate = b.date.compareTo(a.date);
+          return byDate != 0 ? byDate : b.createdAt.compareTo(a.createdAt);
+        });
 
-    // Group by day, newest day first (list is already sorted).
-    final groups = <String, List<Txn>>{};
-    for (final t in list) {
-      groups.putIfAbsent(J.d(t.date), () => []).add(t);
+      // Group by day, newest day first (list is already sorted).
+      final groups = <String, List<Txn>>{};
+      for (final t in list) {
+        groups.putIfAbsent(J.d(t.date), () => []).add(t);
+      }
+      _cachedGroups = groups.entries.toList(growable: false);
+
+      // Paid-so-far per subscription, so a sale row can say honestly
+      // «۳۵٬۰۰۰ پرداخت • ۱۵۵٬۰۰۰ بدهی» instead of looking like cash in.
+      final paidBySubscription = <String, double>{};
+      for (final t in repo.transactions) {
+        if (t.kind == TxnKind.receive && t.subscriptionId != null) {
+          paidBySubscription[t.subscriptionId!] =
+              (paidBySubscription[t.subscriptionId!] ?? 0) +
+              t.amount * t.rateToBase;
+        }
+      }
+      _cachedPaidBySubscription = paidBySubscription;
     }
-    final groupList = groups.entries.toList(growable: false);
+    final groupList = _cachedGroups!;
+    final paidBySubscription = _cachedPaidBySubscription!;
     final hasActiveFilters = _q.isNotEmpty || _activeFilterCount > 0;
-
-    // Paid-so-far per subscription, so a sale row can say honestly
-    // «۳۵٬۰۰۰ پرداخت • ۱۵۵٬۰۰۰ بدهی» instead of looking like cash in.
-    final paidBySubscription = <String, double>{};
-    for (final t in repo.transactions) {
-      if (t.kind == TxnKind.receive && t.subscriptionId != null) {
-        paidBySubscription[t.subscriptionId!] =
-            (paidBySubscription[t.subscriptionId!] ?? 0) +
-            t.amount * t.rateToBase;
-      }
-    }
 
     return Column(
       children: [

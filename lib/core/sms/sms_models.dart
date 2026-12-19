@@ -41,7 +41,7 @@ class SmsMessage {
   final String body;
   final DateTime date;
 
-  const SmsMessage({
+  SmsMessage({
     required this.id,
     required this.address,
     required this.body,
@@ -53,11 +53,11 @@ class SmsMessage {
   /// Important: this key is based on message content, not its SMS ID,
   /// because a message may be received twice (once from the receiver and once from the inbox)
   /// with different IDs.
-  String get key {
-    final minuteBucket = date.millisecondsSinceEpoch ~/ 60000;
-    final rawKey = '${address.trim()}|$minuteBucket|$body';
-    return smsKeyDigest(rawKey);
-  }
+  // Computed once: sync/dedupe paths read the key many times per
+  // message, and each read used to re-run SHA-256 over the body.
+  late final String key = smsKeyDigest(
+    '${address.trim()}|${date.millisecondsSinceEpoch ~/ 60000}|$body',
+  );
 
   factory SmsMessage.fromMap(Map<dynamic, dynamic> map) => SmsMessage(
     id: '${map['id'] ?? ''}',
@@ -183,7 +183,7 @@ class ParsedSms {
   /// the user, not a guess by the parser.
   final bool manual;
 
-  const ParsedSms({
+  ParsedSms({
     required this.message,
     this.bankName,
     this.amount = 0,

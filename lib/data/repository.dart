@@ -137,6 +137,7 @@ class AppRepository extends ChangeNotifier {
   TxnScope? scopeFilter = TxnScope.business;
 
   void setScopeFilter(TxnScope? scope) {
+    if (scopeFilter == scope) return;
     scopeFilter = scope;
     notifyListeners();
   }
@@ -2319,6 +2320,20 @@ class AppRepository extends ChangeNotifier {
           .map((entry) => SmsParser.normalize(entry.message.body).trim()),
     };
     final additions = <ParsedSms>[];
+    // Twin index over queue + additions, extended as additions land:
+    // scanning both lists for every inbox message made sync quadratic
+    // in queue size, with a regex sender-normalize per comparison.
+    final queuedTwins = <String, List<ParsedSms>>{};
+    for (final sms in smsSuggestions) {
+      queuedTwins.putIfAbsent(_twinKey(sms), () => []).add(sms);
+    }
+    bool queuedTwinOf(ParsedSms parsed) =>
+        (queuedTwins[_twinKey(parsed)] ?? const <ParsedSms>[]).any(
+          (other) =>
+              other.key != parsed.key &&
+              other.message.date.difference(parsed.message.date).abs() <=
+                  twinWindow,
+        );
     final newestFirst = messages.toList()
       ..sort((a, b) => b.date.compareTo(a.date));
 
@@ -2340,12 +2355,11 @@ class AppRepository extends ChangeNotifier {
       // Keep only one suggestion within the existing two-minute twin
       // window — including against already-reviewed messages, whose twin
       // would otherwise be queued as a fresh payment in a later sync.
-      if (smsSuggestions.any(isTwinSmsOf(parsed)) ||
-          additions.any(isTwinSmsOf(parsed)) ||
-          _isTwinOfHistory(parsed)) {
+      if (queuedTwinOf(parsed) || _isTwinOfHistory(parsed)) {
         continue;
       }
       additions.add(parsed);
+      queuedTwins.putIfAbsent(_twinKey(parsed), () => []).add(parsed);
     }
 
     if (additions.isEmpty) return 0;
@@ -2357,16 +2371,23 @@ class AppRepository extends ChangeNotifier {
 
   /// Quiet probe of the notification permission (no system dialog).
   Future<bool> refreshNotificationPermission() async {
+    bool granted;
     try {
       // Bounded: a wedged plugin call must never hang startup or a
       // settings screen waiting on this probe.
-      notificationPermissionGranted = await _notificationPermissionProbe()
-          .timeout(_notificationProbeTimeout);
+      granted = await _notificationPermissionProbe().timeout(
+        _notificationProbeTimeout,
+      );
     } catch (_) {
       // A platform without the plugin must never break startup or tests.
-      notificationPermissionGranted = false;
+      granted = false;
     }
-    notifyListeners();
+    // The deferred startup probe usually confirms the current value;
+    // notifying anyway rebuilt the whole app for no change.
+    if (granted != notificationPermissionGranted) {
+      notificationPermissionGranted = granted;
+      notifyListeners();
+    }
     return notificationPermissionGranted;
   }
 
@@ -2739,20 +2760,44 @@ class AppRepository extends ChangeNotifier {
   /// message was approved and left the queue, its confirmation twin
   /// arriving in a later sync matched nothing and was queued (and could
   /// be recorded) as a second payment.
-  bool _isTwinOfHistory(ParsedSms s) => smsHistory.any(
-    (e) =>
-        e.key != s.key &&
-        _historyTwinKey(e) == _twinKey(s) &&
-        e.message.date.difference(s.message.date).abs() <= twinWindow,
-  );
+  // History only ever changes by list replacement, so identity is a
+  // sound cache key; the index turns each twin check from a full
+  // history scan (with a regex per entry) into one bucket lookup.
+  List<SmsHistoryEntry>? _twinHistorySource;
+  Map<String, List<SmsHistoryEntry>> _twinHistoryIndex = const {};
+
+  bool _isTwinOfHistory(ParsedSms s) {
+    if (!identical(_twinHistorySource, smsHistory)) {
+      _twinHistorySource = smsHistory;
+      final index = <String, List<SmsHistoryEntry>>{};
+      for (final e in smsHistory) {
+        index.putIfAbsent(_historyTwinKey(e), () => []).add(e);
+      }
+      _twinHistoryIndex = index;
+    }
+    return (_twinHistoryIndex[_twinKey(s)] ?? const <SmsHistoryEntry>[]).any(
+      (e) =>
+          e.key != s.key &&
+          e.message.date.difference(s.message.date).abs() <= twinWindow,
+    );
+  }
 
   /// Keeps the first of each twin pair; callers mark the collapsed
   /// duplicates rejected so later syncs never resurrect them.
   static List<ParsedSms> collapseTwins(List<ParsedSms> list) {
     final kept = <ParsedSms>[];
+    final keptByTwinKey = <String, List<ParsedSms>>{};
     for (final s in list) {
-      if (kept.any(isTwinSmsOf(s))) continue;
+      final twinKey = _twinKey(s);
+      final bucket = keptByTwinKey[twinKey] ?? const <ParsedSms>[];
+      final isTwin = bucket.any(
+        (other) =>
+            other.key != s.key &&
+            other.message.date.difference(s.message.date).abs() <= twinWindow,
+      );
+      if (isTwin) continue;
       kept.add(s);
+      keptByTwinKey.putIfAbsent(twinKey, () => []).add(s);
     }
     return kept;
   }

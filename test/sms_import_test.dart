@@ -32,6 +32,36 @@ void main() {
       'واریز مبلغ 1,500,000 ریال\n'
       'کارت 6104********1234';
 
+  test('sms key is stable and collapseTwins keeps the first twin', () {
+    ParsedSms sms(String id, DateTime date, {double amount = 150000}) =>
+        ParsedSms(
+          message: SmsMessage(
+            id: id,
+            address: 'BANKMELAT',
+            body: 'body-$id',
+            date: date,
+          ),
+          bankName: 'Mellat Bank',
+          amount: amount,
+          direction: SmsDirection.deposit,
+          confident: true,
+        );
+    final base = DateTime(2026, 10, 17, 12);
+    final first = sms('a', base);
+    expect(first.key, first.message.key);
+    expect(
+      sms('b', base.add(const Duration(seconds: 30))).key,
+      isNot(first.key),
+    );
+    final collapsed = AppRepository.collapseTwins([
+      first,
+      sms('twin', base.add(const Duration(minutes: 1))),
+      sms('later', base.add(const Duration(minutes: 5))),
+      sms('other-amount', base, amount: 200000),
+    ]);
+    expect(collapsed.map((s) => s.message.id), ['a', 'later', 'other-amount']);
+  });
+
   test('a pasted bank SMS enters the review queue', () {
     expect(repo.importSmsText(bankSms), SmsImportResult.added);
     expect(repo.smsSuggestions, hasLength(1));
