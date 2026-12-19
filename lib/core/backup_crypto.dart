@@ -230,8 +230,13 @@ abstract final class BackupCrypto {
     var offset = 0;
     var counter = 0;
     while (offset < input.length) {
-      final counterBytes = Uint8List(8)
-        ..buffer.asByteData().setUint64(0, counter, Endian.big);
+      // Big-endian 64-bit counter written as two 32-bit halves:
+      // ByteData.setUint64 throws UnsupportedError under dart2js (web).
+      // Same bytes on every platform, so existing backups still decrypt.
+      final counterBytes = Uint8List(8);
+      final view = counterBytes.buffer.asByteData();
+      view.setUint32(0, (counter ~/ 0x100000000) & 0xFFFFFFFF, Endian.big);
+      view.setUint32(4, counter & 0xFFFFFFFF, Endian.big);
       final block = hmac.convert([...nonce, ...counterBytes]).bytes;
       final take = min(block.length, input.length - offset);
       for (var i = 0; i < take; i++) {

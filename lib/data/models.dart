@@ -182,17 +182,50 @@ class AppSettings {
     ),
   ];
 
-  CurrencyDef currency(String code) => currencies.firstWhere(
-    (c) => c.code == code,
-    orElse: () => currencies.isNotEmpty
+  /// Display lookup. An unknown [code] keeps its own code as name and
+  /// symbol (labelling €100 as "100 Toman" hid the problem), but its rate
+  /// is a placeholder: **never snapshot a write from this** — use
+  /// [currencyOrNull] and refuse unknown codes.
+  CurrencyDef currency(String code) {
+    final found = currencyOrNull(code);
+    if (found != null) return found;
+    final fallback = currencies.isNotEmpty
         ? currencies.first
         : const CurrencyDef(
             code: 'IRT',
             name: 'Toman',
             symbol: 'Toman',
             rateToBase: 1,
-          ),
-  );
+          );
+    if (code.trim().isEmpty) return fallback;
+    return CurrencyDef(
+      code: code,
+      name: code,
+      symbol: code,
+      rateToBase: fallback.rateToBase,
+      decimals: 2,
+    );
+  }
+
+  /// The definition of [code], or null when the currency is not in the
+  /// table. Writes must use this (or [hasCurrency]) instead of
+  /// [currency]: the display fallback below would otherwise snapshot an
+  /// unknown currency at the first currency's rate (normally Toman at
+  /// 1), so €100 would silently be booked as 100 Toman.
+  CurrencyDef? currencyOrNull(String code) {
+    for (final c in currencies) {
+      if (c.code == code) return c;
+    }
+    return null;
+  }
+
+  bool hasCurrency(String code) => currencyOrNull(code) != null;
+
+  /// Current rate of every defined currency, code → rate to base. Used to
+  /// revalue foreign-currency contact balances at today's rate.
+  Map<String, double> get currentRates => {
+    for (final c in currencies) c.code: c.rateToBase,
+  };
 
   CurrencyDef get base => currency(baseCurrency);
 
@@ -582,7 +615,9 @@ class Subscription {
     return used / limit;
   }
 
-  int get durationDays => endDate.difference(startDate).inDays + 1;
+  /// Inclusive calendar days. Calendar arithmetic (not `Duration`) so a
+  /// DST change inside the period cannot drop a day.
+  int get durationDays => J.daysBetween(startDate, endDate) + 1;
 
   Subscription copyWith({
     String? customerId,
@@ -702,6 +737,12 @@ class Plan {
   int get durationDays =>
       durationUnit == PlanDurationUnit.day ? durationValue : durationValue * 30;
 
+  /// Inclusive days this plan really covers when started on [start]:
+  /// Jalali months are 29–31 days long, so a month plan is not always
+  /// [durationDays] (which assumes 30-day months) long.
+  int calendarDaysFrom(DateTime start) =>
+      J.daysBetween(J.dateOnly(start), J.dateOnly(endFrom(start))) + 1;
+
   /// The unit word is translated on its own: the assembled phrase
   /// ("3 months") can never be a key, so translating the whole string
   /// used to silently render in English.
@@ -716,7 +757,9 @@ class Plan {
   DateTime endFrom(DateTime start) {
     final s = DateTime(start.year, start.month, start.day);
     if (durationUnit == PlanDurationUnit.day) {
-      final end = s.add(Duration(days: durationValue - 1));
+      // Calendar days, not `Duration(days:)`: across a DST fall-back a
+      // 24h Duration lands on the previous day and the period ends early.
+      final end = J.addDays(s, durationValue - 1);
       return DateTime(end.year, end.month, end.day, 23, 59);
     }
     final e = J.addDays(J.addMonths(s, durationValue), -1);
@@ -1106,6 +1149,8 @@ class RecurringRule {
     bool clearEndDate = false,
     DateTime? lastPosted,
     bool clearLastPosted = false,
+    bool clearCategory = false,
+    bool clearCustomer = false,
   }) => RecurringRule(
     id: id,
     title: title ?? this.title,
@@ -1113,8 +1158,8 @@ class RecurringRule {
     amount: amount ?? this.amount,
     scope: scope ?? this.scope,
     currency: currency ?? this.currency,
-    categoryId: categoryId ?? this.categoryId,
-    customerId: customerId ?? this.customerId,
+    categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+    customerId: clearCustomer ? null : (customerId ?? this.customerId),
     note: note ?? this.note,
     period: period ?? this.period,
     dayOfMonth: dayOfMonth ?? this.dayOfMonth,
@@ -1168,14 +1213,51 @@ class RecurringRule {
     return candidate.isBefore(start) ? _advance(start) : candidate;
   }
 
-  /// All occurrences of this rule from the start date through [to].
-  List<DateTime> occurrencesUpTo(DateTime to, {int limit = 600}) {
+  /// First occurrence on or after [from] (never before the rule's own
+  /// first occurrence).
+  ///
+  /// Jumps straight to [from] instead of walking every period since the
+  /// start date: walking with a fixed guard meant a daily rule older than
+  /// the guard (600 days) produced only already-posted dates and stopped
+  /// posting for good. Daily and weekly rules align by calendar-day
+  /// arithmetic (DST-safe), monthly rules by the Jalali month of [from].
+  DateTime _firstOnOrAfter(DateTime from) {
+    final first = _firstOccurrence;
+    final target = _dateOnly(from);
+    if (!target.isAfter(first)) return first;
+    switch (period) {
+      case RecurringPeriod.daily:
+        return target;
+      case RecurringPeriod.weekly:
+        final days = J.daysBetween(first, target);
+        final weeks = (days + 6) ~/ 7;
+        return _dateOnly(
+          DateTime(first.year, first.month, first.day + weeks * 7),
+        );
+      case RecurringPeriod.monthly:
+        final j = Jalali.fromDateTime(target);
+        final candidate = Jalali(
+          j.year,
+          j.month,
+          _dayIn(j.year, j.month),
+        ).toDateTime();
+        return candidate.isBefore(target) ? _advance(candidate) : candidate;
+    }
+  }
+
+  /// Occurrences of this rule from [from] (default: the start date)
+  /// through [to]. [limit] caps how many dates are *returned*, never how
+  /// far the rule may have progressed since its start date.
+  List<DateTime> occurrencesUpTo(
+    DateTime to, {
+    DateTime? from,
+    int limit = 600,
+  }) {
     final out = <DateTime>[];
     final end = _dateOnly(to);
     final stop = endDate == null ? null : _dateOnly(endDate!);
-    var cur = _firstOccurrence;
-    var guard = 0;
-    while (!cur.isAfter(end) && guard++ < limit) {
+    var cur = from == null ? _firstOccurrence : _firstOnOrAfter(from);
+    while (!cur.isAfter(end) && out.length < limit) {
       if (stop != null && cur.isAfter(stop)) break;
       out.add(cur);
       cur = _advance(cur);
@@ -1183,22 +1265,29 @@ class RecurringRule {
     return out;
   }
 
+  /// The day after [lastPosted] (or the start date): occurrences before
+  /// it are already posted.
+  DateTime get _pendingFrom {
+    final last = lastPosted;
+    if (last == null) return _dateOnly(startDate);
+    return _dateOnly(DateTime(last.year, last.month, last.day + 1));
+  }
+
   /// Due occurrences that have not yet been posted.
+  ///
+  /// A monthly rule posts at most once per Jalali month: moving its day
+  /// of month (1 → 15) after the 1st was posted must not post the 15th
+  /// of the same month again.
   List<DateTime> pendingDues(DateTime now) {
     if (!enabled) return const [];
-    final first = _dateOnly(startDate);
-    final from = lastPosted == null
-        ? first
-        : Jalali.fromDateTime(
-            _dateOnly(
-              DateTime(
-                lastPosted!.year,
-                lastPosted!.month,
-                lastPosted!.day + 1,
-              ),
-            ),
-          ).toDateTime();
-    return occurrencesUpTo(now).where((d) => !d.isBefore(from)).toList();
+    final dues = occurrencesUpTo(now, from: _pendingFrom);
+    final last = lastPosted;
+    if (period != RecurringPeriod.monthly || last == null) return dues;
+    final lastMonth = Jalali.fromDateTime(last);
+    return dues.where((d) {
+      final j = Jalali.fromDateTime(d);
+      return !(j.year == lastMonth.year && j.month == lastMonth.month);
+    }).toList();
   }
 
   /// Next due date for display in the UI.
@@ -1208,18 +1297,23 @@ class RecurringRule {
   /// today that has not been posted yet is reported as due today.
   DateTime? nextDue(DateTime now) {
     if (!enabled) return null;
-    final first = _dateOnly(startDate);
-    final from = lastPosted == null
-        ? first
-        : _dateOnly(DateTime(lastPosted!.year, lastPosted!.month, lastPosted!.day + 1));
+    var from = _pendingFrom;
+    final last = lastPosted;
+    if (period == RecurringPeriod.monthly && last != null) {
+      // Same once-per-month rule as [pendingDues].
+      final j = Jalali.fromDateTime(last);
+      final nextMonth = j.month == 12
+          ? Jalali(j.year + 1, 1, 1)
+          : Jalali(j.year, j.month + 1, 1);
+      final monthStart = nextMonth.toDateTime();
+      if (monthStart.isAfter(from)) from = monthStart;
+    }
     final list = occurrencesUpTo(
       DateTime(now.year, now.month + 1, now.day),
-      limit: 60,
+      from: from,
+      limit: 1,
     );
-    for (final d in list) {
-      if (!d.isBefore(from)) return d;
-    }
-    return null;
+    return list.isEmpty ? null : list.first;
   }
 
   Map<String, dynamic> toMap() => {
@@ -1313,13 +1407,14 @@ class QuickExpense {
     String? categoryId,
     int? iconCodePoint,
     int? sortOrder,
+    bool clearCategory = false,
   }) => QuickExpense(
     id: id,
     label: label ?? this.label,
     amount: amount ?? this.amount,
     kind: kind ?? this.kind,
     scope: scope ?? this.scope,
-    categoryId: categoryId ?? this.categoryId,
+    categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
     iconCodePoint: iconCodePoint ?? this.iconCodePoint,
     sortOrder: sortOrder ?? this.sortOrder,
   );
