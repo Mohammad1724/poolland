@@ -890,7 +890,9 @@ class _TabPaneState extends State<_TabPane>
   Widget build(BuildContext context) {
     final pane = TickerMode(
       enabled: widget.active,
-      child: RepaintBoundary(child: widget.child),
+      child: RepaintBoundary(
+        child: HiddenTabRepoGate(active: widget.active, child: widget.child),
+      ),
     );
     if (!Motion.motionEnabled ||
         (MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
@@ -1207,6 +1209,83 @@ class _SpeedDialLayerState extends State<_SpeedDialLayer>
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Re-provides the [AppRepository] to one tab of the [IndexedStack] so a
+/// hidden tab stops rebuilding on every repository change.
+///
+/// Every visited tab stays mounted (scroll position, expanded cards), and
+/// each one watches the repository. Without this gate a transaction save
+/// rebuilt all of them, including the hidden Reports and Dashboard
+/// aggregates. While [active] is false, changes are only remembered; the
+/// tab catches up with a single rebuild when it is shown again. The
+/// provider type and tree shape never change, so no tab state is lost.
+class HiddenTabRepoGate extends StatefulWidget {
+  const HiddenTabRepoGate({
+    super.key,
+    required this.active,
+    required this.child,
+  });
+
+  final bool active;
+  final Widget child;
+
+  @override
+  State<HiddenTabRepoGate> createState() => _HiddenTabRepoGateState();
+}
+
+class _HiddenTabRepoGateState extends State<HiddenTabRepoGate> {
+  late final AppRepository _repo = Provider.of<AppRepository>(
+    context,
+    listen: false,
+  );
+
+  /// Bumped whenever the dependents of this gate must rebuild.
+  int _revision = 0;
+  bool _stale = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _repo.addListener(_onRepositoryChanged);
+  }
+
+  @override
+  void dispose() {
+    _repo.removeListener(_onRepositoryChanged);
+    super.dispose();
+  }
+
+  void _onRepositoryChanged() {
+    if (!mounted) return;
+    if (widget.active) {
+      setState(() => _revision++);
+    } else {
+      _stale = true;
+    }
+  }
+
+  @override
+  void didUpdateWidget(HiddenTabRepoGate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && _stale) {
+      _stale = false;
+      _revision++;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // The previous build's callback decides whether this update
+    // notifies, so it compares the revision it was built with against
+    // the current one.
+    final builtRevision = _revision;
+    return InheritedProvider<AppRepository>.value(
+      value: _repo,
+      updateShouldNotify: (_, _) => _revision != builtRevision,
+      child: widget.child,
     );
   }
 }
