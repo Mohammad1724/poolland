@@ -765,8 +765,8 @@ void main() {
 
     testWidgets('card swipe switches expenses/incomes, taps still work',
         (tester) async {
-      // RTL like the phone: expenses toggle sits right, incomes left,
-      // so swiping left on the card lands on incomes.
+      // RTL like the phone: swipe pulls the content with the finger,
+      // so swiping right on the card lands on incomes.
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -806,11 +806,11 @@ void main() {
       expect(glowHue(), greaterThan(320));
       expect(find.text('Total incomes'), findsNothing);
 
-      // Deliberate swipe left starting on a legend row: incomes,
+      // Deliberate swipe right starting on a legend row: incomes,
       // green glow, and the legend tap does not also fire.
       await tester.timedDrag(
         find.byKey(const ValueKey('donut_legend_0')),
-        const Offset(-90, 0),
+        const Offset(90, 0),
         const Duration(milliseconds: 300),
       );
       await tester.pump(const Duration(milliseconds: 100));
@@ -818,20 +818,20 @@ void main() {
       expect(glowHue(), inInclusiveRange(100, 180));
       expect(centerAmount(tester), '500');
 
-      // Swipe right returns to expenses with the red glow.
+      // Swipe left returns to expenses with the red glow.
       await tester.timedDrag(
         find.byKey(const ValueKey('donut_glow_panel')),
-        const Offset(90, 0),
+        const Offset(-90, 0),
         const Duration(milliseconds: 300),
       );
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Total expenses'), findsOneWidget);
       expect(glowHue(), greaterThan(320));
 
-      // Swiping further right at the expenses end is a no-op.
+      // Swiping further left at the expenses end is a no-op.
       await tester.timedDrag(
         find.byKey(const ValueKey('donut_glow_panel')),
-        const Offset(90, 0),
+        const Offset(-90, 0),
         const Duration(milliseconds: 300),
       );
       await tester.pump(const Duration(milliseconds: 100));

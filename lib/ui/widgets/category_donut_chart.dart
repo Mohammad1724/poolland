@@ -276,9 +276,10 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   /// at least 28dp of travel, or a fast fling with real travel — so
   /// taps on slices,
   /// legend rows and the toggle, and vertical page scrolling, are
-  /// never hijacked. Direction follows the toggle order: in RTL
-  /// expenses sit right and incomes left, so swiping left lands on
-  /// incomes and swiping right returns to expenses; LTR mirrors it.
+  /// never hijacked. Direction pulls the page content with the
+  /// finger (user, 2026-12-19: the old mapping felt reversed):
+  /// in RTL swiping right lands on incomes and swiping left
+  /// returns to expenses; LTR mirrors it.
   /// At the already-selected end _setKind is a no-op (no haptic).
   void _onKindDragStart(DragStartDetails details) => _kindDragDx = 0;
 
@@ -295,7 +296,7 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
     _kindDragDx = 0;
     if (direction == 0) return;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final toIncomes = isRtl ? direction < 0 : direction > 0;
+    final toIncomes = isRtl ? direction > 0 : direction < 0;
     _setKind(toIncomes ? _DonutKind.incomes : _DonutKind.expenses);
   }
 
