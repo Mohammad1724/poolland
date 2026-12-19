@@ -40,3 +40,11 @@
 # Kotlin runtime metadata used by reflection-based plugin code.
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlin.**
+
+# The Flutter embedding's deferred-components support
+# (PlayStoreDeferredComponentManager, FlutterPlayStoreSplitApplication)
+# references Play Core split-install classes. This app does not use deferred
+# components or ship Play Core, so R8 must not fail on those references.
+# (The former Play Billing / Error Prone / Checker Framework -dontwarn lines
+# were leftovers: R8 reports no other missing classes without them.)
+-dontwarn com.google.android.play.core.**
