@@ -72,6 +72,24 @@ class _DashboardPageState extends State<DashboardPage>
   double _dragDir = 0.0;
   double _signedDir = 1.0;
 
+  /// Bumped on every [build]; a cached scope page built in an older
+  /// generation is stale for the visible scope.
+  int _buildGeneration = 0;
+
+  /// The last scope page built for each scope, with its generation.
+  /// The hidden scope keeps its last instance (so its state survives
+  /// and Flutter skips rebuilding an identical widget) until a drag
+  /// or snap brings it into view.
+  final Map<TxnScope, (int, Widget)> _scopePages = {};
+
+  /// Customer counts, memoised on the lists they read: the repository
+  /// replaces these lists on every change, so identity is the key.
+  CustomerStats? _customerStats;
+  List<Customer>? _customerStatsCustomers;
+  List<Subscription>? _customerStatsSubs;
+  int? _customerStatsReminderDays;
+  int? _customerStatsMinute;
+
   _DashboardPeriod _period = _DashboardPeriod.thisMonth;
   DateTime? _customFrom;
   DateTime? _customTo;
@@ -511,6 +529,7 @@ class _DashboardPageState extends State<DashboardPage>
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
+    _buildGeneration++;
     return Stack(
       children: [
         const Positioned(
@@ -665,16 +684,10 @@ class _DashboardPageState extends State<DashboardPage>
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width - 32;
 
-        // Pre-build and keep both scope pages mounted inside RepaintBoundaries
-        // and Offstage so finger dragging and magnetic snapping translate GPU
-        // layers at 60–120 FPS with zero widget tree teardown or rebuilds.
-        final personalChild = RepaintBoundary(
-          child: _buildScopeContent(context, repo, TxnScope.personal),
-        );
-        final businessChild = RepaintBoundary(
-          child: _buildScopeContent(context, repo, TxnScope.business),
-        );
-
+        // Only the visible scope is built while the switcher rests; the
+        // other one is built once a drag or snap brings it into view and
+        // then reused for every animation frame of that generation, so
+        // dragging still only translates layers.
         return ClipRect(
           child: AnimatedBuilder(
             animation: _pos,
@@ -683,6 +696,18 @@ class _DashboardPageState extends State<DashboardPage>
               final isPurePersonal = p <= 0.001;
               final isPureBusiness = p >= 0.999;
               final isMoving = !isPurePersonal && !isPureBusiness;
+              final personalChild = _scopePage(
+                context,
+                repo,
+                TxnScope.personal,
+                visible: !isPureBusiness,
+              );
+              final businessChild = _scopePage(
+                context,
+                repo,
+                TxnScope.business,
+                visible: !isPurePersonal,
+              );
               final tab0Dx = isPurePersonal ? 0.0 : _signedDir * width * p;
               final tab1Dx = isPureBusiness
                   ? 0.0
@@ -717,6 +742,51 @@ class _DashboardPageState extends State<DashboardPage>
           ),
         );
       },
+    );
+  }
+
+  /// The scope page for [scope]: rebuilt once per [build] while
+  /// [visible]; while hidden, the last built instance (or nothing, if it
+  /// was never shown) so its sections are neither recomputed nor laid out
+  /// again.
+  Widget _scopePage(
+    BuildContext context,
+    AppRepository repo,
+    TxnScope scope, {
+    required bool visible,
+  }) {
+    final cached = _scopePages[scope];
+    if (cached != null && (!visible || cached.$1 == _buildGeneration)) {
+      return cached.$2;
+    }
+    if (!visible) return const SizedBox.shrink();
+    final page = RepaintBoundary(
+      key: ValueKey('dashboard_scope_${scope.name}'),
+      child: _buildScopeContent(context, repo, scope),
+    );
+    _scopePages[scope] = (_buildGeneration, page);
+    return page;
+  }
+
+  CustomerStats _customerStatsFor(AppRepository repo) {
+    final minute = DateTime.now().millisecondsSinceEpoch ~/ 60000;
+    final reminderDays = repo.settings.reminderDays;
+    final cached = _customerStats;
+    if (cached != null &&
+        identical(_customerStatsCustomers, repo.customers) &&
+        identical(_customerStatsSubs, repo.subscriptions) &&
+        _customerStatsReminderDays == reminderDays &&
+        _customerStatsMinute == minute) {
+      return cached;
+    }
+    _customerStatsCustomers = repo.customers;
+    _customerStatsSubs = repo.subscriptions;
+    _customerStatsReminderDays = reminderDays;
+    _customerStatsMinute = minute;
+    return _customerStats = Ledger.customerStats(
+      repo.customers,
+      repo.subscriptions,
+      reminderDays: reminderDays,
     );
   }
 
@@ -849,8 +919,10 @@ class _DashboardPageState extends State<DashboardPage>
                         shrinkWrap: true,
                         buildDefaultDragHandles: false,
                         itemCount: layout.order.length,
-                        onReorder: (oldIndex, newIndex) =>
-                            apply(layout.moved(oldIndex, newIndex)),
+                        // onReorderItem already reports the final index;
+                        // movedTo maps it back to moved()'s slot index.
+                        onReorderItem: (oldIndex, newIndex) =>
+                            apply(layout.movedTo(oldIndex, newIndex)),
                         itemBuilder: (ctx, index) {
                           final section = layout.order[index];
                           final shown = layout.visible.contains(section);
@@ -1322,11 +1394,7 @@ class _DashboardPageState extends State<DashboardPage>
   /// volume limit. Near-limit is volume-based only; subscriptions
   /// without recorded volume are footnoted, never guessed.
   Widget _customersSection(BuildContext context, AppRepository repo) {
-    final stats = Ledger.customerStats(
-      repo.customers,
-      repo.subscriptions,
-      reminderDays: repo.settings.reminderDays,
-    );
+    final stats = _customerStatsFor(repo);
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final semantic = SemanticColors.of(context);
     // Aligned 2x2 grid: both cells in a row stretch to the same
@@ -2148,10 +2216,11 @@ class _DashboardPageState extends State<DashboardPage>
                   Center(child: event.trailing),
                 ] else
                   Center(
+                    // chevron_right_rounded mirrors itself in RTL
+                    // (matchTextDirection); picking chevron_left by hand
+                    // flipped it twice.
                     child: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.chevron_left_rounded
-                          : Icons.chevron_right_rounded,
+                      Icons.chevron_right_rounded,
                       size: 18,
                       color: SemanticColors.of(context).muted,
                     ),

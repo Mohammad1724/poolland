@@ -11,6 +11,7 @@ import '../../data/repository.dart';
 import '../widgets/widgets.dart';
 
 import '../../core/localization.dart';
+import 'form_guards.dart';
 
 /// Manage saved sales plans
 class PlansPage extends StatelessWidget {
@@ -135,7 +136,8 @@ class PlanEditPage extends StatefulWidget {
   State<PlanEditPage> createState() => _PlanEditPageState();
 }
 
-class _PlanEditPageState extends State<PlanEditPage> {
+class _PlanEditPageState extends State<PlanEditPage>
+    with UnsavedChangesGuard {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _price = TextEditingController();
@@ -171,7 +173,21 @@ class _PlanEditPageState extends State<PlanEditPage> {
       _note.text = p.note;
       _archived = p.archived;
     }
+    markFormPristine();
+    watchFormFields([_name, _price, _dataLimit, _note]);
   }
+
+  @override
+  List<Object?> formSnapshot() => [
+    _name.text.trim(),
+    _price.text.trim(),
+    _dataLimit.text.trim(),
+    _note.text.trim(),
+    _currency,
+    _duration,
+    _unit,
+    _archived,
+  ];
 
   @override
   void dispose() {
@@ -217,7 +233,7 @@ class _PlanEditPageState extends State<PlanEditPage> {
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<AppRepository>();
-    return Scaffold(
+    return guardUnsavedChanges(child: Scaffold(
       appBar: AppBar(
         title: Text((isEdit ? 'Edit plan' : 'New plan').tr),
         actions: [
@@ -399,6 +415,6 @@ class _PlanEditPageState extends State<PlanEditPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

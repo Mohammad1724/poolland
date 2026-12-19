@@ -899,10 +899,14 @@ void main() {
 
       // Search narrows the list; no match leaves only create-new.
       await tester.enterText(find.byType(TextField).first, 'rezaei');
+      // The chooser filters after the search debounce.
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(find.text('Ali Rezaei'), findsOneWidget);
       expect(find.text('Sara Karimi'), findsNothing);
       await tester.enterText(find.byType(TextField).first, 'zzz');
+      // The chooser filters after the search debounce.
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       expect(find.text('Ali Rezaei'), findsNothing);
       expect(
@@ -910,6 +914,8 @@ void main() {
         findsOneWidget,
       );
       await tester.enterText(find.byType(TextField).first, '');
+      // The chooser filters after the search debounce.
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();

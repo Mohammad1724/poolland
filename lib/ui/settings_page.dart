@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:provider/provider.dart';
 
 import '../core/app_info.dart';
@@ -14,6 +15,7 @@ import '../core/localization.dart';
 import '../core/money.dart';
 import '../core/notifications/notification_sound_picker.dart';
 import '../core/notifications/notify.dart';
+import '../core/persian_text.dart';
 import '../core/platform_info.dart';
 import '../core/sms/sms_access.dart';
 import '../data/models.dart';
@@ -28,6 +30,7 @@ import 'lock/pin_setup_page.dart';
 import 'motion_kit.dart';
 import 'sms_page.dart';
 import 'sms_rules_page.dart';
+import 'widgets/progress_dialog.dart';
 import 'widgets/widgets.dart';
 
 enum _NotificationSoundAction { systemDefault, phoneSound, audioFile }
@@ -42,6 +45,32 @@ Future<void> _syncSmsArrivalRuleHints(AppRepository repo) {
 
 /// The "Save" action of a small input dialog, disabled while the field holds
 /// nothing usable.
+/// A non-negative amount typed into a settings dialog, or null when the
+/// text is empty, not a number, or negative.
+@visibleForTesting
+double? validSettingsAmount(String text) {
+  final parsed = tryParseAmount(text);
+  if (parsed == null || parsed < 0 || !parsed.isFinite) return null;
+  return parsed;
+}
+
+@visibleForTesting
+const int settingsIntMin = 0;
+@visibleForTesting
+const int settingsIntMax = 60;
+
+/// A whole number of days in [settingsIntMin]..[settingsIntMax], or null.
+@visibleForTesting
+int? validSettingsInt(String text) {
+  final normalized = Fmt.normalizeDigits(text.trim());
+  if (!RegExp(r'^[0-9]+$').hasMatch(normalized)) return null;
+  final value = int.tryParse(normalized);
+  if (value == null || value < settingsIntMin || value > settingsIntMax) {
+    return null;
+  }
+  return value;
+}
+
 Widget _saveWhen(
   TextEditingController controller,
   bool Function(String) valid,
@@ -1022,10 +1051,12 @@ class SettingsPage extends StatelessWidget {
           if (t.date.isBefore(from)) from = t.date;
         }
       }
-      final bytes = await PdfService.buildReport(
-        repo: repo,
-        from: from,
-        to: now,
+      // The report is laid out on the UI isolate (it reads the live
+      // repository), so show a progress dialog before the work starts.
+      final bytes = await runWithProgressDialog(
+        context,
+        'Creating PDF report…',
+        () => PdfService.buildReport(repo: repo, from: from, to: now),
       );
       await Backup.shareBytes(
         fileName:
@@ -1392,20 +1423,24 @@ class _AmountPromptDialogState extends State<_AmountPromptDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title.tr),
-      content: TextField(
+      // AmountField: digits and separators only (no letters, no sign),
+      // suffixed with the configured base currency.
+      content: AmountField(
         controller: _ctrl,
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(suffixText: 'Toman'.tr),
+        autofocus: true,
+        livePreview: false,
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text('Cancel'.tr),
         ),
+        // Unparseable input used to save as 0 and overwrite the real
+        // value; Save stays disabled until the amount is valid.
         _saveWhen(
           _ctrl,
-          (v) => v.trim().isNotEmpty,
-          () => Navigator.pop(context, parseAmount(_ctrl.text)),
+          (v) => validSettingsAmount(v) != null,
+          () => Navigator.pop(context, validSettingsAmount(_ctrl.text)),
         ),
       ],
     );
@@ -1441,10 +1476,30 @@ class _IntPromptDialogState extends State<_IntPromptDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title.tr),
-      content: TextField(
-        controller: _ctrl,
-        keyboardType: TextInputType.number,
-        decoration: InputDecoration(suffixText: 'day'.tr),
+      content: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _ctrl,
+        builder: (context, value, _) => TextField(
+          controller: _ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(
+              RegExp(r'[0-9\u06F0-\u06F9\u0660-\u0669]'),
+            ),
+          ],
+          decoration: InputDecoration(
+            suffixText: 'day'.tr,
+            // Out-of-range values used to be clamped silently.
+            errorText:
+                value.text.trim().isNotEmpty &&
+                    validSettingsInt(value.text) == null
+                ? 'Enter a whole number from {min} to {max}'.trArgs({
+                    'min': Fmt.number(settingsIntMin),
+                    'max': Fmt.number(settingsIntMax),
+                  })
+                : null,
+          ),
+        ),
       ),
       actions: [
         TextButton(
@@ -1453,11 +1508,8 @@ class _IntPromptDialogState extends State<_IntPromptDialog> {
         ),
         _saveWhen(
           _ctrl,
-          (v) => v.trim().isNotEmpty,
-          () => Navigator.pop(
-            context,
-            parseAmount(_ctrl.text).toInt().clamp(0, 60),
-          ),
+          (v) => validSettingsInt(v) != null,
+          () => Navigator.pop(context, validSettingsInt(_ctrl.text)),
         ),
       ],
     );
@@ -1491,8 +1543,8 @@ class RatesPage extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'The base currency is Toman. Enter each currency’s rate in Toman to convert reports automatically.'
-                          .tr,
+                      'The base currency is {base}. Enter each currency’s rate in {base} to convert reports automatically.'
+                          .trArgs({'base': Money.def(s.baseCurrency).name.tr}),
                       style: TextStyle(
                         fontSize: FontSizes.caption,
                         height: 1.8,
@@ -1663,14 +1715,17 @@ class _RatePromptDialogState extends State<_RatePromptDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        '{currency} exchange rate in Toman'.trArgs({
+        '{currency} exchange rate in {base}'.trArgs({
           'currency': widget.currency.name.tr,
+          'base': Money.def(Money.baseCurrency).name.tr,
         }),
       ),
       content: TextField(
         controller: _ctrl,
         keyboardType: TextInputType.number,
-        decoration: InputDecoration(suffixText: 'Toman'.tr),
+        decoration: InputDecoration(
+          suffixText: Money.symbol(Money.baseCurrency),
+        ),
       ),
       actions: [
         TextButton(
@@ -1739,8 +1794,10 @@ class _AddCurrencyDialogState extends State<_AddCurrencyDialog> {
               controller: _rate,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
-                labelText: 'Rate in Toman'.tr,
-                suffixText: 'Toman'.tr,
+                labelText: 'Rate in {base}'.trArgs({
+                  'base': Money.def(Money.baseCurrency).name.tr,
+                }),
+                suffixText: Money.symbol(Money.baseCurrency),
               ),
             ),
             const SizedBox(height: 14),
@@ -2219,7 +2276,7 @@ class ArchivedCustomersPage extends StatelessWidget {
     final repo = context.watch<AppRepository>();
     final balances = repo.balancesMap();
     final archived = repo.customers.where((c) => c.archived).toList()
-      ..sort((a, b) => a.name.compareTo(b.name));
+      ..sort((a, b) => PersianText.compare(a.name, b.name));
 
     return Scaffold(
       resizeToAvoidBottomInset: false,

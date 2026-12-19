@@ -164,6 +164,13 @@ class DashboardLayout {
     return copyWith(order: next);
   }
 
+  /// `onReorderItem` semantics: [newIndex] is the item's final position,
+  /// already adjusted for its removal at [oldIndex]. [moved] expects the
+  /// pre-removal slot (it subtracts one when moving down), so translate
+  /// back instead of passing the index straight through.
+  DashboardLayout movedTo(int oldIndex, int newIndex) =>
+      moved(oldIndex, newIndex > oldIndex ? newIndex + 1 : newIndex);
+
   /// One-step move for the accessible up/down buttons.
   DashboardLayout shifted(DashboardSection section, int delta) {
     final index = order.indexOf(section);

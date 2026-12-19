@@ -10,6 +10,7 @@ import '../../data/repository.dart';
 import '../widgets/widgets.dart';
 
 import '../../core/localization.dart';
+import 'form_guards.dart';
 
 /// Add or edit a customer or supplier
 class ContactEditPage extends StatefulWidget {
@@ -33,7 +34,8 @@ class ContactEditPage extends StatefulWidget {
   State<ContactEditPage> createState() => _ContactEditPageState();
 }
 
-class _ContactEditPageState extends State<ContactEditPage> {
+class _ContactEditPageState extends State<ContactEditPage>
+    with UnsavedChangesGuard {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _phone = TextEditingController();
@@ -68,7 +70,21 @@ class _ContactEditPageState extends State<ContactEditPage> {
         _telegram.text = widget.initialTelegram!;
       }
     }
+    markFormPristine();
+    watchFormFields([_name, _phone, _telegram, _note, _opening, _identifiers]);
   }
+
+  @override
+  List<Object?> formSnapshot() => [
+    _name.text.trim(),
+    _phone.text.trim(),
+    _telegram.text.trim(),
+    _note.text.trim(),
+    _opening.text.trim(),
+    _identifiers.text.trim(),
+    _openingIsDebt,
+    _archived,
+  ];
 
   @override
   void dispose() {
@@ -129,7 +145,7 @@ class _ContactEditPageState extends State<ContactEditPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return guardUnsavedChanges(child: Scaffold(
       appBar: AppBar(
         title: Text((isEdit ? 'Edit contact' : 'New contact').tr),
         actions: [
@@ -280,6 +296,6 @@ class _ContactEditPageState extends State<ContactEditPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }

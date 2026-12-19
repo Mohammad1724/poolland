@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/debounce.dart';
-import '../core/format_utils.dart';
 import '../core/jalali_utils.dart';
 import '../core/money.dart';
+import '../core/persian_text.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
 import 'design.dart';
@@ -251,7 +251,10 @@ class _TransactionsPageState extends State<TransactionsPage> {
 
       final startBound = J.startOfDay(monthStart);
       final endBound = J.endOfDay(monthEnd);
-      final q = _q.isEmpty ? null : Fmt.normalizeDigits(_q.toLowerCase());
+      // Persian-folded on both sides: Arabic ي/ك, ZWNJ and digit variants
+      // used to miss.
+      final folded = PersianText.fold(_q);
+      final q = folded.isEmpty ? null : folded;
       // Bank name per transaction, indexed once instead of a linear
       // history scan for every searched row.
       final bankByTxnId = q == null
@@ -271,23 +274,23 @@ class _TransactionsPageState extends State<TransactionsPage> {
         if (!_matchesFilter(t)) return false;
         if (q != null) {
           final matchNote =
-              Fmt.normalizeDigits(t.note.toLowerCase()).contains(q) ||
-              Fmt.normalizeDigits(t.note.tr.toLowerCase()).contains(q);
-          final matchCustomer = Fmt.normalizeDigits(
-            repo.customerName(t.customerId).toLowerCase(),
+              PersianText.fold(t.note).contains(q) ||
+              PersianText.fold(t.note.tr).contains(q);
+          final matchCustomer = PersianText.fold(
+            repo.customerName(t.customerId),
           ).contains(q);
-          final matchCategory = Fmt.normalizeDigits(
-            repo.categoryName(t.categoryId).toLowerCase(),
+          final matchCategory = PersianText.fold(
+            repo.categoryName(t.categoryId),
           ).contains(q);
           final matchKind =
-              Fmt.normalizeDigits(t.kind.label.toLowerCase()).contains(q) ||
-              Fmt.normalizeDigits(t.kind.shortLabel.toLowerCase()).contains(q);
+              PersianText.fold(t.kind.label).contains(q) ||
+              PersianText.fold(t.kind.shortLabel).contains(q);
           final matchAmount = t.amount.toStringAsFixed(0).contains(q);
           final smsBank = bankByTxnId[t.id] ?? '';
           final matchBank =
               smsBank.isNotEmpty &&
-              (Fmt.normalizeDigits(smsBank.toLowerCase()).contains(q) ||
-                  Fmt.normalizeDigits(smsBank.tr.toLowerCase()).contains(q));
+              (PersianText.fold(smsBank).contains(q) ||
+                  PersianText.fold(smsBank.tr).contains(q));
           if (!matchNote &&
               !matchCustomer &&
               !matchCategory &&
@@ -372,6 +375,22 @@ class _TransactionsPageState extends State<TransactionsPage> {
             ],
           ),
         ),
+        // Searching all months: the list spans every month, but these
+        // boxes only ever summed the current one, so the two disagreed.
+        // Say what the list shows instead of showing month totals.
+        if (_q.trim().isNotEmpty && _searchAllMonths)
+          Padding(
+            key: const ValueKey('txn_all_months_note'),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: Text(
+              'Showing results across all months'.tr,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                color: SemanticColors.of(context).muted,
+              ),
+            ),
+          )
+        else
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
           child: Row(
