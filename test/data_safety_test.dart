@@ -283,9 +283,10 @@ void main() {
       }, 'zero exchange rate');
       await expectRejected((b) {
         ((b['transactions'] as List).first as Map)['currency'] = 'XXX';
-      }, 'currency not in settings');
+      }, 'unknown currency with no usable exchange rate');
       await expectRejected((b) {
-        ((b['transactions'] as List).first as Map)['date'] = -1;
+        // Before 1900: corruption (dates since 1900 are legitimate).
+        ((b['transactions'] as List).first as Map)['date'] = -3000000000000;
       }, 'implausible transaction date');
       await expectRejected((b) {
         ((b['transactions'] as List).first as Map)['kind'] = 'bogus';
@@ -314,47 +315,88 @@ void main() {
       }, 'base currency missing from currency table');
     });
 
-    test('restore rejects dangling references', () async {
+    test('restore rejects a subscription without its customer', () async {
       await seedSale();
+      final backup = freshBackup();
+      ((backup['subscriptions'] as List).first as Map)['customerId'] = 'ghost';
+      await expectLater(repo.importData(backup), throwsFormatException);
+      expect(repo.customers, hasLength(1));
+    });
 
-      Future<void> expectRejected(
-        void Function(Map<String, dynamic>) corrupt,
-        String reason,
-      ) async {
-        final backup = freshBackup();
-        corrupt(backup);
-        await expectLater(
-          repo.importData(backup),
-          throwsFormatException,
-          reason: reason,
-        );
-        expect(repo.customers, hasLength(1), reason: reason);
-      }
+    test('restore repairs optional dangling references', () async {
+      await seedSale();
+      final backup = freshBackup();
+      final txns = backup['transactions'] as List;
+      (txns[0] as Map)['customerId'] = 'ghost';
+      (txns[1] as Map)['categoryId'] = 'ghost';
+      (txns[1] as Map)['subscriptionId'] = 'ghost';
+      ((backup['subscriptions'] as List).first as Map)['planId'] = 'ghost';
+      (backup['budgets'] as List).add({
+        'id': 'b1',
+        'categoryId': 'ghost',
+        'limit': 1000,
+        'scope': 'personal',
+        'enabled': true,
+      });
+      (backup['recurring'] as List).add(
+        RecurringRule(
+          id: 'r1',
+          title: 'Rent',
+          amount: 10,
+          categoryId: 'ghost',
+          customerId: 'ghost',
+          startDate: DateTime(2026, 1, 1),
+        ).toMap(),
+      );
+      ((backup['categories'] as List).first as Map)['parentId'] = 'ghost';
+      final quick = backup['quickExpenses'] as List;
+      if (quick.isNotEmpty) (quick.first as Map)['categoryId'] = 'ghost';
 
-      await expectRejected((b) {
-        ((b['transactions'] as List).first as Map)['customerId'] = 'ghost';
-      }, 'transaction -> missing customer');
-      await expectRejected((b) {
-        ((b['transactions'] as List).first as Map)['categoryId'] = 'ghost';
-      }, 'transaction -> missing category');
-      await expectRejected((b) {
-        ((b['transactions'] as List).first as Map)['subscriptionId'] = 'ghost';
-      }, 'transaction -> missing subscription');
-      await expectRejected((b) {
-        ((b['subscriptions'] as List).first as Map)['planId'] = 'ghost';
-      }, 'subscription -> missing plan');
-      await expectRejected((b) {
-        (b['budgets'] as List).add({
-          'id': 'b1',
-          'categoryId': 'ghost',
-          'limit': 1000,
-          'scope': 'personal',
-          'enabled': true,
-        });
-      }, 'budget -> missing category');
-      await expectRejected((b) {
-        ((b['categories'] as List).first as Map)['parentId'] = 'ghost';
-      }, 'category -> missing parent');
+      final report = await repo.importData(backup);
+      expect(report.hadRepairs, isTrue);
+      expect(
+        report.repairs.keys,
+        containsAll([
+          'Transaction unlinked from a missing contact',
+          'Transaction unlinked from a missing category',
+          'Transaction unlinked from a missing subscription',
+          'Subscription unlinked from a missing plan',
+          'Budget on a missing category removed',
+          'Recurring rule unlinked from a missing category',
+          'Recurring rule unlinked from a missing contact',
+          'Subcategory moved to the top level',
+        ]),
+      );
+      expect(repo.transactions, hasLength(2));
+      expect(repo.budgets, isEmpty);
+      expect(repo.recurringRules.single.categoryId, isNull);
+      expect(repo.recurringRules.single.customerId, isNull);
+      expect(repo.subscriptions.single.planId, isNull);
+      expect(
+        repo.transactions.where((t) => t.customerId == 'ghost'),
+        isEmpty,
+      );
+      // And the repaired ledger exports a backup that restores cleanly.
+      final again = await repo.importData(freshBackup());
+      expect(again.hadRepairs, isFalse);
+    });
+
+    test('restore re-adds a currency removed after records used it', () async {
+      await seedSale();
+      final backup = freshBackup();
+      final t = (backup['transactions'] as List).first as Map;
+      t['currency'] = 'EUR';
+      t['rateToBase'] = 150000;
+      final settings = backup['settings'] as Map;
+      settings['currencies'] = (settings['currencies'] as List)
+          .where((c) => (c as Map)['code'] != 'EUR')
+          .toList();
+      final report = await repo.importData(backup);
+      expect(
+        report.repairs['Missing currency re-added (check its rate)'],
+        1,
+      );
+      expect(repo.settings.currencyOrNull('EUR')?.rateToBase, 150000);
     });
 
     test('encrypted backup restores end to end', () async {
@@ -518,10 +560,23 @@ void main() {
     });
 
     test('in-use currency cannot be removed; unused can', () async {
-      // USD is seeded but unused.
-      expect(repo.currencyInUse('USD'), isFalse);
-      expect(await repo.removeCurrency('USD'), isTrue);
-      expect(repo.settings.currencies.any((c) => c.code == 'USD'), isFalse);
+      // USDT is seeded but unused.
+      expect(repo.currencyInUse('USDT'), isFalse);
+      expect(await repo.removeCurrency('USDT'), isTrue);
+      expect(repo.settings.currencies.any((c) => c.code == 'USDT'), isFalse);
+
+      // USD and EUR can arrive through bank SMS, so they stay defined:
+      // an SMS approved after removal would be booked at a made-up rate.
+      expect(repo.currencyInUse('USD'), isTrue);
+      expect(await repo.removeCurrency('USD'), isFalse);
+      expect(await repo.removeCurrency('EUR'), isFalse);
+      await repo.updateSettings(
+        repo.settings.copyWith(
+          currencies: repo.settings.currencies
+              .where((c) => c.code != 'USD')
+              .toList(),
+        ),
+      );
 
       // Re-add and put it in use via a plan.
       await repo.upsertCurrency(
