@@ -6,6 +6,11 @@ version: 1.7.53+61
 
 environment:
   sdk: ^3.13.0
+  # Single source of truth for the Flutter version: the CI, release and web
+  # workflows read this exact value (subosito/flutter-action
+  # `flutter-version-file: pubspec.yaml`). Keep it an exact version; pub
+  # treats it as a minimum for local `flutter pub get`.
+  flutter: 3.50.3
 
 dependencies:
   flutter:
