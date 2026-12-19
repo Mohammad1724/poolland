@@ -325,6 +325,8 @@ class Fmt {
   }
 }
 
+final RegExp _dotGrouped = RegExp(r'^[1-9]\d{0,2}(\.\d{3})+$');
+
 /// Parse Latin, Arabic, or Persian digits and separators into a number,
 /// or return null when the input is not a well-formed amount.
 ///
@@ -335,8 +337,13 @@ class Fmt {
 /// * `,` groups thousands only in valid groups (`1,500`, `1,500,000`);
 ///   a single comma that cannot be a thousands group is a decimal comma
 ///   (`1,5` = 1.5, `12,34` = 12.34).
-/// * `.` and `٫` are decimal separators (`20.5`, `۲۰٫۵`); when both `.`
-///   and `,` appear, the last one is the decimal separator and the other
+/// * `.` groups thousands when every dot is followed by exactly three
+///   digits and the first group is 1–3 digits not starting with 0
+///   (`350.000` = 350000, `1.250.000` = 1250000), the same rule as the
+///   comma: a dot-grouped Toman price must not shrink a thousandfold.
+///   `0.500`, `20.5` and `1.25` stay decimals, and `٫` is always decimal.
+/// * `.` and `٫` are otherwise decimal separators (`20.5`, `۲۰٫۵`); when
+///   both `.` and `,` appear, the last one is the decimal separator and the other
 ///   must form valid thousands groups (`1,500.25`, `1.500,25`).
 /// * `٬` and spaces are thousands separators only and must form valid
 ///   groups (`۱٬۵۰۰`, `1 500 000`); `۱٬۵` is invalid, not 15.
@@ -352,6 +359,7 @@ double? tryParseAmount(String input) {
   }
   // ٬ is unambiguously a thousands separator and ٫ unambiguously decimal;
   // keep them distinct from the ambiguous Latin comma.
+  final explicitDecimal = s.contains('٫');
   s = s.replaceAll('٬', '_').replaceAll('٫', '.');
   if (!RegExp(r'^[+-]?[0-9][0-9,. _]*$|^[+-]?\.[0-9]+$').hasMatch(s)) {
     return null;
@@ -400,9 +408,17 @@ double? tryParseAmount(String input) {
     final fracPart = s.substring(at + 1);
     if (fracPart.isEmpty) return null;
     // A valid thousands group (1,500) wins; anything else is decimal.
-    normalized = (fracPart.length == 3 && intPart.length <= 3)
+    // A lone leading zero (0,500) is never a thousands group.
+    normalized = (fracPart.length == 3 && intPart.length <= 3 && intPart != '0')
         ? '$intPart$fracPart'
         : '$intPart.$fracPart';
+  } else if (dots > 0 && !explicitDecimal && _dotGrouped.hasMatch(s)) {
+    // `350.000` / `1.250.000`: many users group thousands with a dot.
+    // Reading a lone `.000` group as a decimal turned 350,000 Toman into
+    // 350. A dot followed by exactly three digits in valid groups (and a
+    // non-zero leading group, so `0.500` stays a half) is grouping, the
+    // same way `350,000` already was.
+    normalized = s.replaceAll('.', '');
   } else if (dots > 1) {
     return null;
   } else {

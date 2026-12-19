@@ -254,14 +254,21 @@ void main() {
       expect(e.endDateFor(today), DateTime(2027, 1, 20));
     });
 
+    test('an expiry at midnight leaves the previous day as the last', () {
+      final e = event(expiryMs: DateTime(2027, 1, 16).millisecondsSinceEpoch);
+      expect(e.endDateFor(today), DateTime(2027, 1, 15));
+      expect(e.effectiveDurationDays(today), 30);
+    });
+
     test('duration is inclusive days from today', () {
       expect(event(duration: 30).endDateFor(today), DateTime(2027, 1, 15));
       expect(event(duration: 1).endDateFor(today), today);
     });
 
     test('effective duration falls back to the expiry span', () {
+      // A panel user made now for 30 days expires now + 30 days.
       final e = event(
-        expiryMs: DateTime(2027, 1, 15, 23).millisecondsSinceEpoch,
+        expiryMs: DateTime(2027, 1, 16, 14).millisecondsSinceEpoch,
       );
       expect(e.effectiveDurationDays(today), 30);
       final past = event(

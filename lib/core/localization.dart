@@ -904,6 +904,8 @@ class AppLocalization {
     'Total credits': 'جمع بستانکار',
     'Current balance (debit)': 'ماندهٔ جاری (بدهکار)',
     'Current balance (credit)': 'ماندهٔ جاری (بستانکار)',
+    'Balance at period end (debit)': 'مانده در پایان دوره (بدهکار)',
+    'Balance at period end (credit)': 'مانده در پایان دوره (بستانکار)',
     'Debit': 'بدهکار',
     'Page {page} of {pages}': 'صفحهٔ {page} از {pages}',
     'Generated with Poolland Ledger — page {page}':
