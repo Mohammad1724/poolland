@@ -361,9 +361,32 @@ class Ledger {
     );
   }
 
+  /// Base-currency value of [t] for **balances**.
+  ///
+  /// Without [rates] this is the snapshot value ([base]). With [rates]
+  /// (code → today's rate, from `AppSettings.currentRates`) a
+  /// foreign-currency row is revalued at today's rate, which is the same
+  /// as keeping each contact's balance per currency and converting that
+  /// at the current rate (the effect is linear in the amount). This is
+  /// what keeps a 10 USD credit sale settled by a 10 USD receipt at 0
+  /// after the dollar moved, instead of a phantom debt or credit equal to
+  /// the rate difference. Base-currency rows are unaffected (rate 1); a
+  /// currency missing from [rates] falls back to its snapshot rate.
+  ///
+  /// Profit and cash ([summarize]) deliberately stay on snapshot values:
+  /// they are cash basis, so a receipt is worth what it was worth the day
+  /// it arrived.
+  static double balanceBase(Txn t, [Map<String, double>? rates]) {
+    if (rates == null) return base(t);
+    final rate = rates[t.currency];
+    if (rate == null || !rate.isFinite || rate <= 0) return base(t);
+    return t.amount * rate;
+  }
+
   /// Effect of a transaction on a contact balance (in the base currency).
-  static double balanceEffect(Txn t) {
-    final v = base(t);
+  /// See [balanceBase] for [rates].
+  static double balanceEffect(Txn t, [Map<String, double>? rates]) {
+    final v = balanceBase(t, rates);
     switch (t.kind) {
       case TxnKind.income:
         return t.credit ? v : 0;
@@ -402,10 +425,14 @@ class Ledger {
         ..sort((a, b) => b.date.compareTo(a.date));
 
   /// Contact balance in the base currency.
-  static double customerBalance(Customer c, Iterable<Txn> allTxns) {
+  static double customerBalance(
+    Customer c,
+    Iterable<Txn> allTxns, {
+    Map<String, double>? rates,
+  }) {
     var bal = c.openingBalance;
     for (final t in allTxns) {
-      if (t.customerId == c.id) bal += balanceEffect(t);
+      if (t.customerId == c.id) bal += balanceEffect(t, rates);
     }
     return bal;
   }
@@ -415,7 +442,11 @@ class Ledger {
   /// is not a debtor, or when the debt predates the records (a positive
   /// opening balance that was never cleared) — the age is then unknown
   /// and must be omitted, never fabricated from the creation date.
-  static DateTime? debtSince(Customer c, Iterable<Txn> allTxns) {
+  static DateTime? debtSince(
+    Customer c,
+    Iterable<Txn> allTxns, {
+    Map<String, double>? rates,
+  }) {
     final txns = forCustomer(allTxns, c.id)
       ..sort((a, b) {
         final byDate = a.date.compareTo(b.date);
@@ -425,7 +456,7 @@ class Ledger {
     DateTime? since;
     for (final t in txns) {
       final before = bal;
-      bal += balanceEffect(t);
+      bal += balanceEffect(t, rates);
       if (before <= 0.5 && bal > 0.5) since = t.date;
       if (bal <= 0.5) since = null;
     }
@@ -462,26 +493,35 @@ class Ledger {
   /// Balance for each contact: customerId → amount (base currency).
   static Map<String, double> balancesByCustomer(
     List<Customer> customers,
-    List<Txn> txns,
-  ) {
+    List<Txn> txns, {
+    Map<String, double>? rates,
+  }) {
     final map = <String, double>{
       for (final c in customers) c.id: c.openingBalance,
     };
     for (final t in txns) {
       final id = t.customerId;
       if (id == null || !map.containsKey(id)) continue;
-      map[id] = (map[id] ?? 0) + balanceEffect(t);
+      map[id] = (map[id] ?? 0) + balanceEffect(t, rates);
     }
     return map;
   }
 
   /// Total receivables and payables.
-  static Balances totals(List<Customer> customers, List<Txn> txns) {
-    final map = balancesByCustomer(customers, txns);
+  ///
+  /// Archived contacts are included: archiving hides a contact from the
+  /// everyday lists, it does not forgive their debt (or ours). Leaving
+  /// them out made a 2M receivable vanish from the dashboard and the PDF
+  /// report the moment the customer was archived.
+  static Balances totals(
+    List<Customer> customers,
+    List<Txn> txns, {
+    Map<String, double>? rates,
+  }) {
+    final map = balancesByCustomer(customers, txns, rates: rates);
     double rec = 0, pay = 0;
     int dc = 0, cc = 0;
     for (final c in customers) {
-      if (c.archived) continue;
       final b = map[c.id] ?? 0;
       if (b > 0.5) {
         rec += b;
@@ -503,10 +543,17 @@ class Ledger {
   ///
   /// Note: the opening balance is also included in the base currency so the per-currency total
   /// matches the displayed overall balance.
+  ///
+  /// Chips are pruned per currency at half of that currency's smallest
+  /// unit ([decimals], code → decimals): a fixed 0.5 threshold hid real
+  /// foreign balances such as $0.40 while still being right for Toman.
+  /// A currency without an entry uses 0 decimals for the base currency
+  /// and 2 otherwise.
   static Map<String, double> customerCurrencyTotals(
     Customer c,
     Iterable<Txn> txns, {
     String baseCurrency = 'IRT',
+    Map<String, int>? decimals,
   }) {
     final map = <String, double>{};
     if (c.openingBalance.abs() > 0.5) {
@@ -528,8 +575,25 @@ class Ledger {
       if (delta != 0) map[t.currency] = (map[t.currency] ?? 0) + delta;
     }
     // Remove zero balances so irrelevant chips are not displayed.
-    map.removeWhere((_, v) => v.abs() < 0.5);
+    map.removeWhere(
+      (code, v) => v.abs() < epsilonFor(code, baseCurrency, decimals),
+    );
     return map;
+  }
+
+  /// Half of the smallest unit of [code]: below this a balance is float
+  /// noise, not money.
+  static double epsilonFor(
+    String code,
+    String baseCurrency, [
+    Map<String, int>? decimals,
+  ]) {
+    final d = decimals?[code] ?? (code == baseCurrency ? 0 : 2);
+    var e = 0.5;
+    for (var i = 0; i < d; i++) {
+      e /= 10;
+    }
+    return e;
   }
 
   /// Monthly series (defaults to the last six Jalali months, including the current month).
