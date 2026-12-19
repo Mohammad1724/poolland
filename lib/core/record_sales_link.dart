@@ -25,7 +25,12 @@ class RecordSalesLinkSource {
   static final List<String> _bufferedLinks = [];
   static bool _handlerRegistered = false;
 
-  bool get supported => isAndroidPlatform;
+  /// Tests only: pretend to be (or not be) on Android so the channel
+  /// handler and the cold-link path can be exercised off-device.
+  @visibleForTesting
+  static bool? debugSupportedOverride;
+
+  bool get supported => debugSupportedOverride ?? isAndroidPlatform;
 
   Stream<String> get links => _links.stream;
 
@@ -91,6 +96,14 @@ class RecordSalesLinkSource {
   /// real ones; only Android's intent delivery is substituted.
   @visibleForTesting
   void injectLinkForTest(String uri) => _deliver(uri);
+
+  /// Tests only: forget buffered links and the installed handler.
+  @visibleForTesting
+  void resetForTest() {
+    _bufferedLinks.clear();
+    if (_handlerRegistered) _channel.setMethodCallHandler(null);
+    _handlerRegistered = false;
+  }
 }
 
 const RecordSalesLinkSource recordSalesLinks = RecordSalesLinkSource();
