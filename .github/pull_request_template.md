@@ -8,6 +8,6 @@
 - [ ] Documentation / UI update
 
 ## Checklist
-- [ ] `flutter analyze` reports no issues
+- [ ] `flutter analyze --no-fatal-infos` reports no errors or warnings
 - [ ] `flutter test` passes
 - [ ] Added tests for new features (especially accounting logic)

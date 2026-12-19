@@ -41,11 +41,10 @@
 -keep class kotlin.Metadata { *; }
 -dontwarn kotlin.**
 
-# Play Billing (transitive via plugins) references Error Prone annotations
-# that are not on the runtime classpath; they are compile-time only.
--dontwarn com.google.errorprone.annotations.**
--dontwarn com.google.j2objc.annotations.**
--dontwarn org.checkerframework.**
--dontwarn org.codehaus.mojo.animal_sniffer.**
--dontwarn org.jspecify.annotations.**
+# The Flutter embedding's deferred-components support
+# (PlayStoreDeferredComponentManager, FlutterPlayStoreSplitApplication)
+# references Play Core split-install classes. This app does not use deferred
+# components or ship Play Core, so R8 must not fail on those references.
+# (The former Play Billing / Error Prone / Checker Framework -dontwarn lines
+# were leftovers: R8 reports no other missing classes without them.)
 -dontwarn com.google.android.play.core.**

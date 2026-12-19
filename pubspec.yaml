@@ -6,6 +6,11 @@ version: 1.7.53+61
 
 environment:
   sdk: ^3.13.0
+  # Single source of truth for the Flutter version: the CI, release and web
+  # workflows read this exact value (subosito/flutter-action
+  # `flutter-version-file: pubspec.yaml`). Keep it an exact version; pub
+  # treats it as a minimum for local `flutter pub get`.
+  flutter: 3.50.3
 
 dependencies:
   flutter:
@@ -52,6 +57,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  # Lets tests swap in a fake biometric platform (already locked as a
+  # transitive dependency of local_auth; same version).
+  local_auth_platform_interface: ^1.1.0
 
 flutter:
   uses-material-design: true

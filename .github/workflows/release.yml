@@ -5,8 +5,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# Least privilege: nothing gets a write token by default. Only the publish
+# job, which runs no project code, may write (to create the release).
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -14,24 +16,55 @@ concurrency:
 
 jobs:
   build:
-    name: Build and publish APKs
+    name: Build and check APKs
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      signing: ${{ steps.signature.outputs.signing }}
+      cert_sha256: ${{ steps.signature.outputs.cert_sha256 }}
+    env:
+      IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
     steps:
-      - uses: actions/checkout@v7
+      # Third-party actions are pinned to a commit SHA (tag in the comment).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v5
+      # Asset names come from the tag, versionCode/versionName from
+      # pubspec.yaml: refuse a tag that does not match, or users get an APK
+      # whose version does not match its name and may not upgrade.
+      - name: Check tag matches pubspec version
+        if: env.IS_TAG == '1'
+        run: |
+          set -euo pipefail
+          PUBSPEC_VERSION="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | tr -d '[:space:]')"
+          PUBSPEC_NAME="${PUBSPEC_VERSION%%+*}"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          TAG_NAME="${TAG_VERSION%%+*}"
+          echo "tag=${GITHUB_REF_NAME} pubspec=${PUBSPEC_VERSION}"
+          if [ -z "$PUBSPEC_NAME" ] || [ "$TAG_NAME" != "$PUBSPEC_NAME" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match pubspec.yaml version ${PUBSPEC_VERSION}. Bump pubspec (name and build number) and re-tag."
+            exit 1
+          fi
+          if [ "$TAG_VERSION" != "$TAG_NAME" ] && [ "$TAG_VERSION" != "$PUBSPEC_VERSION" ]; then
+            echo "::error::Tag build number (${TAG_VERSION}) does not match pubspec.yaml (${PUBSPEC_VERSION})."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: zulu
           java-version: '17'
+          cache: gradle
 
-      - uses: subosito/flutter-action@v2
+      # Flutter version comes from `environment: flutter:` in pubspec.yaml.
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: '3.50.3'
+          flutter-version-file: pubspec.yaml
           cache: true
 
       - name: Prepare Flutter project
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos
@@ -39,25 +72,34 @@ jobs:
       - name: Run tests
         run: flutter test --concurrency=1
 
-      # Release signing is optional but recommended.
-      #
-      # If the ANDROID_KEYSTORE_* secrets exist (Settings → Secrets and
-      # variables → Actions), the APKs are signed with the real release key —
-      # see the "Signing release builds" section in README.md for how to
-      # create one. Without the secrets, Gradle falls back to the debug key
-      # and the release notes say so explicitly: a debug-signed APK installs
-      # fine, but users cannot upgrade over it in place.
+      # Release signing needs all four ANDROID_KEYSTORE_* / ANDROID_KEY_*
+      # secrets (Settings -> Secrets and variables -> Actions); see "Signing
+      # release builds" in README.md. A tag build refuses to continue if any
+      # is missing, and the Gradle build below runs with
+      # POOLLAND_REQUIRE_RELEASE_SIGNING=1 so it can never fall back to the
+      # debug key. A manual (workflow_dispatch) build without the secrets is
+      # still allowed and is debug-signed; it is never published.
       - name: Decode release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          set -euo pipefail
+          MISSING=""
+          [ -n "$KEYSTORE_BASE64" ] || MISSING="$MISSING ANDROID_KEYSTORE_BASE64"
+          [ -n "$KEYSTORE_PASSWORD" ] || MISSING="$MISSING ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || MISSING="$MISSING ANDROID_KEY_ALIAS"
+          [ -n "$KEY_PASSWORD" ] || MISSING="$MISSING ANDROID_KEY_PASSWORD"
+          if [ -z "$MISSING" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/poolland-release.jks"
             echo "POOLLAND_KEYSTORE_PATH=$RUNNER_TEMP/poolland-release.jks" >> "$GITHUB_ENV"
-            echo "SIGNING=release key" >> "$GITHUB_ENV"
+          elif [ "$IS_TAG" = "1" ]; then
+            echo "::error::Release signing secrets missing:${MISSING}. Refusing to publish a debug-signed release."
+            exit 1
           else
-            echo "SIGNING=debug key (add the ANDROID_KEYSTORE_* secrets to ship a real release key)" >> "$GITHUB_ENV"
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set — signing with the debug key."
+            echo "::warning::Release signing secrets missing:${MISSING} — this manual build is debug-signed and will not be published."
           fi
 
       # One build, one app id, one version. READ_SMS supports user-triggered
@@ -68,42 +110,85 @@ jobs:
           POOLLAND_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           POOLLAND_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           POOLLAND_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Tag builds fail in Gradle instead of debug-signing (see
+          # android/app/build.gradle.kts).
+          POOLLAND_REQUIRE_RELEASE_SIGNING: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
         run: |
           flutter build apk --release --split-per-abi
           flutter build apk --release
 
-      - name: Assert release SMS permissions and receiver
+      # Every APK users can download is checked, not only the universal one.
+      - name: Assert release SMS permissions and receiver (all APKs)
         run: |
           set -euo pipefail
-          APK="build/app/outputs/flutter-apk/app-release.apk"
-          test -f "$APK"
           AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
-          "$AAPT2" dump permissions "$APK" | tee /tmp/release-permissions.txt
-          if ! grep -q 'READ_SMS' /tmp/release-permissions.txt; then
-            echo "::error::The release APK is missing READ_SMS, which inbox sync requires."
+          COUNT=0
+          for APK in build/app/outputs/flutter-apk/app-release.apk \
+                     build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
+                     build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk \
+                     build/app/outputs/flutter-apk/app-x86_64-release.apk; do
+            echo "== $APK"
+            if [ ! -f "$APK" ]; then
+              echo "::error::Expected release APK $APK was not built."
+              exit 1
+            fi
+            COUNT=$((COUNT + 1))
+            "$AAPT2" dump permissions "$APK" | tee /tmp/release-permissions.txt
+            if ! grep -q 'READ_SMS' /tmp/release-permissions.txt; then
+              echo "::error::$APK is missing READ_SMS, which inbox sync requires."
+              exit 1
+            fi
+            if ! grep -q 'RECEIVE_SMS' /tmp/release-permissions.txt; then
+              echo "::error::$APK is missing RECEIVE_SMS, which opt-in arrival alerts require."
+              exit 1
+            fi
+            if grep -qE 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE' /tmp/release-permissions.txt; then
+              echo "::error::$APK declares an unused high-risk permission."
+              exit 1
+            fi
+            "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" > /tmp/release-manifest.txt
+            if ! grep -q 'SmsReceivedReceiver' /tmp/release-manifest.txt; then
+              echo "::error::$APK must register the opt-in SmsReceivedReceiver."
+              exit 1
+            fi
+            if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/release-manifest.txt | grep 'android:enabled.*false' > /dev/null; then
+              echo "::error::$APK: the SMS receiver must be disabled by default until opt-in."
+              exit 1
+            fi
+            if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/release-manifest.txt | grep 'BROADCAST_SMS' > /dev/null; then
+              echo "::error::$APK: the SMS receiver must restrict broadcasts to the system."
+              exit 1
+            fi
+          done
+          echo "Checked $COUNT APK(s)."
+
+      # The release notes state what the APKs were actually signed with,
+      # read from the APK itself rather than inferred from secret presence.
+      - name: Read signing certificate
+        id: signature
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | tee /tmp/certs.txt
+          DN="$(sed -n 's/^Signer #1 certificate DN: //p' /tmp/certs.txt | head -n 1)"
+          SHA="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' /tmp/certs.txt | head -n 1)"
+          if [ -z "$SHA" ]; then
+            echo "::error::Could not read the APK signing certificate."
             exit 1
           fi
-          if ! grep -q 'RECEIVE_SMS' /tmp/release-permissions.txt; then
-            echo "::error::The release APK is missing RECEIVE_SMS, which opt-in arrival alerts require."
-            exit 1
+          if echo "$DN" | grep -q 'CN=Android Debug'; then
+            SIGNING="debug key (not upgradable in place; add the four ANDROID_KEYSTORE_* / ANDROID_KEY_* secrets)"
+            if [ "$IS_TAG" = "1" ]; then
+              echo "::error::Tag build produced a debug-signed APK; refusing to publish."
+              exit 1
+            fi
+          else
+            SIGNING="release key"
           fi
-          if grep -qE 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE' /tmp/release-permissions.txt; then
-            echo "::error::The release APK declares an unused high-risk permission."
-            exit 1
-          fi
-          "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" > /tmp/release-manifest.txt
-          if ! grep -q 'SmsReceivedReceiver' /tmp/release-manifest.txt; then
-            echo "::error::The release APK must register the opt-in SmsReceivedReceiver."
-            exit 1
-          fi
-          if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/release-manifest.txt | grep 'android:enabled.*false' > /dev/null; then
-            echo "::error::The release SMS receiver must be disabled by default until opt-in."
-            exit 1
-          fi
-          if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/release-manifest.txt | grep 'BROADCAST_SMS' > /dev/null; then
-            echo "::error::The release SMS receiver must restrict broadcasts to the system."
-            exit 1
-          fi
+          echo "signing=$SIGNING" >> "$GITHUB_OUTPUT"
+          echo "cert_sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "SIGNING=$SIGNING" >> "$GITHUB_ENV"
+          echo "CERT_SHA256=$SHA" >> "$GITHUB_ENV"
 
       - name: Collect and name artifacts
         run: |
@@ -127,17 +212,34 @@ jobs:
             echo ""
             echo "- Version: \`${VERSION}\`"
             echo "- Signing: ${SIGNING}"
+            echo "- Certificate SHA-256: \`${CERT_SHA256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: poolland-apk
           path: artifacts/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    # The only job with a write token. It checks out nothing and runs no
+    # project code: it only attaches the already-checked artifacts.
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: poolland-apk
+          path: artifacts
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: |
             artifacts/*.apk
@@ -147,7 +249,10 @@ jobs:
           body: |
             ### Signing
 
-            These APKs were signed with the **${{ env.SIGNING }}**.
+            These APKs were signed with the **${{ needs.build.outputs.signing }}**.
+
+            Signing certificate SHA-256: `${{ needs.build.outputs.cert_sha256 }}`
+            (check with `apksigner verify --print-certs <apk>`).
 
             | File | SMS access | Play Protect | Best for |
             |---|---|---|---|
