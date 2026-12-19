@@ -184,7 +184,13 @@ void main() {
     await tester.pumpAndSettle();
 
     final amount = tester.widget<TextField>(amountField());
-    expect(parseAmount(amount.controller!.text), target.amount);
+    // Demo amounts can carry a fractional part (and vary by date), while
+    // the field is formatted to the currency's precision. Compare within
+    // half a unit instead of requiring the unrounded source amount.
+    expect(
+      parseAmount(amount.controller!.text),
+      closeTo(target.amount, 0.5),
+    );
 
     // The description sits at the bottom of the lazy list; bring it into
     // view before reading it.
