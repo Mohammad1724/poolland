@@ -15,6 +15,7 @@ import '../motion_kit.dart';
 import '../widgets/date_picker.dart';
 import '../widgets/widgets.dart';
 import 'sms_review_sheet.dart';
+import 'form_guards.dart';
 
 /// Record or edit a transaction (income, expense, receipt, refund, or payment).
 ///
@@ -54,7 +55,7 @@ class TransactionEditPage extends StatefulWidget {
 }
 
 class _TransactionEditPageState extends State<TransactionEditPage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, UnsavedChangesGuard {
   final _formKey = GlobalKey<FormState>();
   final _amount = TextEditingController();
   final _settled = TextEditingController();
@@ -292,6 +293,36 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         if (mounted) _autofocusDone = true;
       });
     }
+    markFormPristine();
+    watchFormFields([_amount, _settled, _note]);
+  }
+
+  @override
+  List<Object?> formSnapshot() => [
+    _amount.text.trim(),
+    _settled.text.trim(),
+    _note.text.trim(),
+    _kind,
+    _scope,
+    _currency,
+    _settleCurrency,
+    _date,
+    _customer?.id,
+    _subscription?.id,
+    _renewSub?.id,
+    _newPlan?.id,
+    _category?.id,
+    _credit,
+  ];
+
+  /// «Cash received/paid now» on a credit entry: empty means nothing yet,
+  /// anything else must be a valid amount (it used to accept anything).
+  String? _validateSettled(String? value) {
+    final text = (value ?? '').trim();
+    if (text.isEmpty) return null;
+    final settled = tryParseAmount(text);
+    if (settled == null || settled < 0) return 'Enter an amount';
+    return null;
   }
 
   @override
@@ -568,6 +599,22 @@ class _TransactionEditPageState extends State<TransactionEditPage>
     }
     final amount = parseAmount(_amount.text);
     final settled = parseAmount(_settled.text);
+    // Settling more than the amount (same currency) used to be recorded
+    // silently. The extra is legitimate customer/contact credit, so ask
+    // instead of refusing it.
+    if (!isEdit &&
+        _needsCategory &&
+        _customer != null &&
+        _credit &&
+        _settleCurrency == _currency &&
+        settled > amount) {
+      final ok = await confirmOverpayment(
+        context,
+        extra: settled - amount,
+        currency: _currency,
+      );
+      if (!ok || !mounted) return;
+    }
 
     if (isEdit) {
       final t = widget.existing!;
@@ -641,10 +688,12 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         note: _note.text.trim(),
         scope: _scope,
       );
-      await repo.addTxn(base);
-
-      if (_needsCategory && _customer != null && _credit && settled > 0) {
-        await repo.addTxn(
+      // A credit entry and the cash settled with it are saved in one
+      // write: a failure between two separate writes left the sale
+      // recorded without its payment.
+      await repo.addTxns([
+        base,
+        if (_needsCategory && _customer != null && _credit && settled > 0)
           repo.buildTxn(
             kind: _kind == TxnKind.income
                 ? TxnKind.receive
@@ -658,8 +707,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
             note: _kind == TxnKind.income ? 'Cash received' : 'Cash paid',
             scope: _scope,
           ),
-        );
-      }
+      ]);
     }
     if (!mounted) return;
     showMessengerSnack(
@@ -683,7 +731,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
         !isEdit && _needsCategory && _customer != null && _credit;
     final recents = isEdit ? const <Txn>[] : repo.recentDistinctTxns(4);
 
-    return Scaffold(
+    return guardUnsavedChanges(child: Scaffold(
       appBar: AppBar(
         title: FittedBox(
           fit: BoxFit.scaleDown,
@@ -928,7 +976,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
           ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildLinkedSmsCard(BuildContext context, dynamic smsEntry) {
@@ -1221,7 +1269,7 @@ class _TransactionEditPageState extends State<TransactionEditPage>
                         : 'Cash paid now',
                     currency: _settleCurrency,
                     textInputAction: TextInputAction.next,
-                    validator: (_) => null,
+                    validator: _validateSettled,
                   ),
                 ),
                 const SizedBox(width: 8),

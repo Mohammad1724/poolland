@@ -17,6 +17,7 @@ import 'plan_edit_page.dart';
 import 'sms_review_sheet.dart';
 
 import '../../core/localization.dart';
+import 'form_guards.dart';
 
 /// Record a new subscription sale, renewal, or edit an existing subscription
 class SellSubscriptionPage extends StatefulWidget {
@@ -44,7 +45,8 @@ class SellSubscriptionPage extends StatefulWidget {
   State<SellSubscriptionPage> createState() => _SellSubscriptionPageState();
 }
 
-class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
+class _SellSubscriptionPageState extends State<SellSubscriptionPage>
+    with UnsavedChangesGuard {
   final _formKey = GlobalKey<FormState>();
   final _title = TextEditingController();
   final _price = TextEditingController();
@@ -262,7 +264,31 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
     if (widget.recordSale == null) {
       _end = editSub?.endDate ?? _computeEnd();
     }
+    markFormPristine();
+    watchFormFields([_title, _price, _received, _dataLimit, _usedVolume, _note]);
   }
+
+  @override
+  List<Object?> formSnapshot() => [
+    _title.text.trim(),
+    _price.text.trim(),
+    _received.text.trim(),
+    _dataLimit.text.trim(),
+    _usedVolume.text.trim(),
+    _note.text.trim(),
+    _contact?.id,
+    _plan?.id,
+    _currency,
+    _receiveCurrency,
+    _start,
+    _end,
+    _durationValue,
+    _unitIsMonth,
+    _manualEnd,
+    _autoRenew,
+    _resetPrevious,
+    _categoryId,
+  ];
 
   @override
   void dispose() {
@@ -393,6 +419,16 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
     final navigator = Navigator.of(context);
     final price = parseAmount(_price.text);
     final received = parseAmount(_received.text);
+    // Receiving more than the price (same currency) used to be saved
+    // without a word; the extra becomes customer credit, so confirm it.
+    if (!isEdit && _currency == _receiveCurrency && received > price) {
+      final ok = await confirmOverpayment(
+        context,
+        extra: received - price,
+        currency: _currency,
+      );
+      if (!ok || !mounted) return;
+    }
     final dataLimit = _dataLimit.text.trim().isEmpty
         ? null
         : tryParseAmount(_dataLimit.text);
@@ -534,7 +570,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
     final repo = context.watch<AppRepository>();
     final currencies = repo.settings.currencies;
 
-    return Scaffold(
+    return guardUnsavedChanges(child: Scaffold(
       appBar: AppBar(
         title: Text(
           (isEdit
@@ -1089,7 +1125,16 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
                               label: 'Received now'.tr,
                               currency: _receiveCurrency,
                               textInputAction: TextInputAction.next,
-                              validator: (_) => null,
+                              // Empty means nothing received yet; anything
+                              // else must parse (it used to save as 0).
+                              validator: (v) {
+                                final text = (v ?? '').trim();
+                                if (text.isEmpty) return null;
+                                final parsed = tryParseAmount(text);
+                                return parsed == null || parsed < 0
+                                    ? 'Enter an amount'
+                                    : null;
+                              },
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1156,7 +1201,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage> {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

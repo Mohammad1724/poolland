@@ -1416,6 +1416,18 @@ class AppRepository extends ChangeNotifier {
     return t;
   }
 
+  /// Records several transactions in one store write and one
+  /// notification, e.g. a credit sale together with the cash received
+  /// with it: either both are saved or neither is.
+  Future<List<Txn>> addTxns(List<Txn> txns) async {
+    if (txns.isEmpty) return txns;
+    await store.transactions.putAll({for (final t in txns) t.id: t.toMap()});
+    transactions = [...transactions, ...txns]
+      ..sort((a, b) => b.date.compareTo(a.date));
+    notifyListeners();
+    return txns;
+  }
+
   Future<void> updateTxn(Txn t) async {
     await store.putTxn(t);
     final idx = transactions.indexWhere((e) => e.id == t.id);
