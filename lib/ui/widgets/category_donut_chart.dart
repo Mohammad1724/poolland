@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 
 import '../../core/format_utils.dart';
@@ -222,8 +223,10 @@ class _CategoryDonutChartState extends State<CategoryDonutChart>
   @override
   void didUpdateWidget(CategoryDonutChart oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.expenseData != widget.expenseData ||
-        oldWidget.incomeData != widget.incomeData) {
+    // By value: parents rebuild with fresh map literals, and an identity
+    // check cleared the selected slice on every unrelated rebuild.
+    if (!mapEquals(oldWidget.expenseData, widget.expenseData) ||
+        !mapEquals(oldWidget.incomeData, widget.incomeData)) {
       _clearSelection();
     }
   }

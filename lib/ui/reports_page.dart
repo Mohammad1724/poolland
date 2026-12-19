@@ -24,6 +24,7 @@ import 'motion_kit.dart';
 import 'widgets/common_charts.dart';
 import 'widgets/date_picker.dart';
 import 'widgets/period_chart.dart';
+import 'widgets/progress_dialog.dart';
 import 'widgets/widgets.dart';
 
 class ReportsPage extends StatefulWidget {
@@ -112,6 +113,45 @@ class _ReportsPageState extends State<ReportsPage> {
   bool _busy = false;
   bool _showAllDebtors = false;
 
+  // Full-ledger aggregates (chart series, category and source stats,
+  // insights) memoised per period/scope/tab. Cleared whenever the
+  // repository notifies, so a local toggle (debtors, chart chip) reuses
+  // them instead of re-walking every transaction.
+  AppRepository? _memoRepo;
+  final Map<String, Object?> _memo = {};
+
+  void _clearMemo() => _memo.clear();
+
+  T _memoized<T>(String key, T Function() compute) {
+    if (_memo.containsKey(key)) return _memo[key] as T;
+    // Paging through many periods must not grow the memo forever.
+    if (_memo.length >= 48) _memo.clear();
+    final value = compute();
+    _memo[key] = value;
+    return value;
+  }
+
+  String _memoKey(String what, DateTime from, DateTime to, TxnScope? scope) =>
+      '$what|${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}|'
+      '${scope?.name ?? '-'}';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final repo = Provider.of<AppRepository>(context, listen: false);
+    if (!identical(repo, _memoRepo)) {
+      _memoRepo?.removeListener(_clearMemo);
+      _memoRepo = repo..addListener(_clearMemo);
+      _memo.clear();
+    }
+  }
+
+  @override
+  void dispose() {
+    _memoRepo?.removeListener(_clearMemo);
+    super.dispose();
+  }
+
   int get _effectiveChartMode {
     if (_chartModeOverride != null) return _chartModeOverride!;
     return switch (_range) {
@@ -175,11 +215,12 @@ class _ReportsPageState extends State<ReportsPage> {
     return (prevFrom, prevTo);
   }
 
-  List<_CategoryStat> _computeCategoryStats(
+  /// Expense and income category stats in a single ledger pass.
+  ({List<_CategoryStat> expense, List<_CategoryStat> income})
+  _computeCategoryStats(
     AppRepository repo, {
     required DateTime from,
     required DateTime to,
-    required TxnKind kind,
     required TxnScope? scope,
   }) {
     final byId = {for (final c in repo.categories) c.id: c};
@@ -187,11 +228,10 @@ class _ReportsPageState extends State<ReportsPage> {
       for (final c in repo.categories)
         if (c.parentId != null) c.parentId!,
     };
-    final amounts = <String, double>{};
-    final counts = <String, int>{};
-    final names = <String, String>{};
-    final subcats = <String, Map<String, double>>{};
-    final txnsByCat = <String, List<Txn>>{};
+    final acc = {
+      TxnKind.expense: _CategoryAccumulator(),
+      TxnKind.income: _CategoryAccumulator(),
+    };
 
     for (final t in Ledger.filter(
       repo.transactions,
@@ -199,10 +239,15 @@ class _ReportsPageState extends State<ReportsPage> {
       to: to,
       scope: scope,
     )) {
-      final include = kind == TxnKind.income
-          ? Ledger.isRecognizedIncome(t)
-          : Ledger.isRecordedExpense(t);
-      if (!include) continue;
+      final TxnKind kind;
+      if (Ledger.isRecognizedIncome(t)) {
+        kind = TxnKind.income;
+      } else if (Ledger.isRecordedExpense(t)) {
+        kind = TxnKind.expense;
+      } else {
+        continue;
+      }
+      final a = acc[kind]!;
 
       final rawCat = t.categoryId == null ? null : byId[t.categoryId!];
       final parentCat = rawCat?.parentId == null
@@ -213,16 +258,16 @@ class _ReportsPageState extends State<ReportsPage> {
       final rootName = rootCat?.name ?? 'Uncategorized';
       final v = Ledger.base(t);
 
-      amounts[rootKey] = (amounts[rootKey] ?? 0) + v;
-      counts[rootKey] = (counts[rootKey] ?? 0) + 1;
-      names[rootKey] = rootName;
-      (txnsByCat[rootKey] ??= <Txn>[]).add(t);
+      a.amounts[rootKey] = (a.amounts[rootKey] ?? 0) + v;
+      a.counts[rootKey] = (a.counts[rootKey] ?? 0) + 1;
+      a.names[rootKey] = rootName;
+      (a.txnsByCat[rootKey] ??= <Txn>[]).add(t);
 
       if (parentCat != null && rawCat != null) {
-        final map = subcats[rootKey] ??= <String, double>{};
+        final map = a.subcats[rootKey] ??= <String, double>{};
         map[rawCat.name] = (map[rawCat.name] ?? 0) + v;
       } else if (rootCat != null && parentsWithChildren.contains(rootCat.id)) {
-        final map = subcats[rootKey] ??= <String, double>{};
+        final map = a.subcats[rootKey] ??= <String, double>{};
         final generalLabel = 'General ({name})'.trArgs({
           'name': rootCat.name.tr,
         });
@@ -230,20 +275,24 @@ class _ReportsPageState extends State<ReportsPage> {
       }
     }
 
-    final list = <_CategoryStat>[
-      for (final entry in amounts.entries)
-        _CategoryStat(
-          id: entry.key,
-          name: names[entry.key] ?? 'Uncategorized',
-          kind: kind,
-          amount: entry.value,
-          txnCount: counts[entry.key] ?? 0,
-          subcategories: subcats[entry.key] ?? const {},
-          transactions: (txnsByCat[entry.key] ?? const <Txn>[])
-            ..sort((a, b) => b.date.compareTo(a.date)),
-        ),
-    ]..sort((a, b) => b.amount.compareTo(a.amount));
-    return list;
+    List<_CategoryStat> build(TxnKind kind) {
+      final a = acc[kind]!;
+      return <_CategoryStat>[
+        for (final entry in a.amounts.entries)
+          _CategoryStat(
+            id: entry.key,
+            name: a.names[entry.key] ?? 'Uncategorized',
+            kind: kind,
+            amount: entry.value,
+            txnCount: a.counts[entry.key] ?? 0,
+            subcategories: a.subcats[entry.key] ?? const {},
+            transactions: (a.txnsByCat[entry.key] ?? const <Txn>[])
+              ..sort((x, y) => y.date.compareTo(x.date)),
+          ),
+      ]..sort((x, y) => y.amount.compareTo(x.amount));
+    }
+
+    return (expense: build(TxnKind.expense), income: build(TxnKind.income));
   }
 
   static final RegExp _cardMaskRe = RegExp(
@@ -282,9 +331,7 @@ class _ReportsPageState extends State<ReportsPage> {
         );
       }
       final noteLower = t.note.toLowerCase();
-      if (noteLower.contains('بلوبانک') ||
-          noteLower.contains('بلو') ||
-          noteLower.contains('blu')) {
+      if (noteMentionsBluBank(noteLower)) {
         return (
           'bank:Blu Bank',
           'Blu Bank'.tr,
@@ -554,66 +601,81 @@ class _ReportsPageState extends State<ReportsPage> {
         ? 7
         : daysSpan.clamp(7, 30);
     final dailyPoints = (_tab == _ReportTab.stats && chartMode == 0)
-        ? Ledger.dailySeries(
-            scopedTxns,
-            days: dailyChartDays,
-            endDay: to,
-            scope: scope,
+        ? _memoized(
+            _memoKey('daily$dailyChartDays', from, to, scope),
+            () => Ledger.dailySeries(
+              scopedTxns,
+              days: dailyChartDays,
+              endDay: to,
+              scope: scope,
+            ),
           )
         : const <DayPoint>[];
     final weeklyChartWeeks =
         (_range == _Range.weekly ? 8 : (daysSpan / 7).ceil()).clamp(4, 12);
     final weeklyPoints = (_tab == _ReportTab.stats && chartMode == 1)
-        ? Ledger.weeklySeries(
-            scopedTxns,
-            weeks: weeklyChartWeeks,
-            endDay: to,
-            scope: scope,
+        ? _memoized(
+            _memoKey('weekly$weeklyChartWeeks', from, to, scope),
+            () => Ledger.weeklySeries(
+              scopedTxns,
+              weeks: weeklyChartWeeks,
+              endDay: to,
+              scope: scope,
+            ),
           )
         : const <DayPoint>[];
+    final monthlyMonths = math.max(monthsSpan, 6);
     final monthlyPoints = (_tab == _ReportTab.stats && chartMode == 2)
-        ? Ledger.monthlySeries(
-            scopedTxns,
-            months: math.max(monthsSpan, 6),
-            endMonth: to,
-            scope: scope,
+        ? _memoized(
+            _memoKey('monthly$monthlyMonths', from, to, scope),
+            () => Ledger.monthlySeries(
+              scopedTxns,
+              months: monthlyMonths,
+              endMonth: to,
+              scope: scope,
+            ),
           )
         : const <MonthPoint>[];
 
-    final expenseStats = _tab == _ReportTab.categories
-        ? _computeCategoryStats(
-            repo,
-            from: from,
-            to: to,
-            kind: TxnKind.expense,
-            scope: scope,
+    final categoryStats = _tab == _ReportTab.categories
+        ? _memoized(
+            _memoKey('categories', from, to, scope),
+            () => _computeCategoryStats(repo, from: from, to: to, scope: scope),
           )
-        : const <_CategoryStat>[];
-    final incomeStats = _tab == _ReportTab.categories
-        ? _computeCategoryStats(
-            repo,
-            from: from,
-            to: to,
-            kind: TxnKind.income,
-            scope: scope,
-          )
-        : const <_CategoryStat>[];
+        : null;
+    final expenseStats = categoryStats?.expense ?? const <_CategoryStat>[];
+    final incomeStats = categoryStats?.income ?? const <_CategoryStat>[];
 
-    final expenseCatsMap = <String, double>{
-      for (final c in expenseStats) c.name: c.amount,
-    };
-    final incomeCatsMap = <String, double>{
-      for (final c in incomeStats) c.name: c.amount,
-    };
+    // Memoised too: a fresh map literal on every build made the donut
+    // chart treat each rebuild as new data and drop the selected slice.
+    final expenseCatsMap = categoryStats == null
+        ? const <String, double>{}
+        : _memoized(
+            _memoKey('expenseMap', from, to, scope),
+            () => <String, double>{
+              for (final c in expenseStats) c.name: c.amount,
+            },
+          );
+    final incomeCatsMap = categoryStats == null
+        ? const <String, double>{}
+        : _memoized(
+            _memoKey('incomeMap', from, to, scope),
+            () => <String, double>{
+              for (final c in incomeStats) c.name: c.amount,
+            },
+          );
 
     final top = _tab == _ReportTab.sources
-        ? Ledger.topCustomers(
-            repo.customers,
-            scopedTxns,
-            from: from,
-            to: to,
-            limit: 5,
-            scope: scope,
+        ? _memoized(
+            _memoKey('top', from, to, scope),
+            () => Ledger.topCustomers(
+              repo.customers,
+              scopedTxns,
+              from: from,
+              to: to,
+              limit: 5,
+              scope: scope,
+            ),
           )
         : const <MapEntry<Customer, double>>[];
     final debtors = _tab == _ReportTab.sources
@@ -1918,7 +1980,12 @@ class _ReportsPageState extends State<ReportsPage> {
     required TxnScope? scope,
   }) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final sources = _computeSourceStats(repo, from: from, to: to, scope: scope);
+    // Source colours come from the theme, so the brightness is part of
+    // the key.
+    final sources = _memoized(
+      _memoKey('sources${Theme.of(context).brightness.name}', from, to, scope),
+      () => _computeSourceStats(repo, from: from, to: to, scope: scope),
+    );
 
     if (sources.isEmpty) {
       return _emptyCard(
@@ -2472,7 +2539,10 @@ class _ReportsPageState extends State<ReportsPage> {
                 Divider(color: Theme.of(ctx).dividerColor),
                 Flexible(
                   child: ListView.separated(
-                    shrinkWrap: true,
+                    // Short lists hug their content; a long category
+                    // fills the sheet's max height and stays lazy
+                    // instead of laying out every row.
+                    shrinkWrap: filteredTxns.length <= 12,
                     itemCount: filteredTxns.length,
                     separatorBuilder: (_, _) =>
                         Divider(height: 1, color: Theme.of(ctx).dividerColor),
@@ -2592,12 +2662,15 @@ class _ReportsPageState extends State<ReportsPage> {
     required int daysSpan,
   }) {
     final onSurface = Theme.of(context).colorScheme.onSurface;
-    final periodTxns = Ledger.filter(
-      repo.transactions,
-      from: from,
-      to: to,
-      scope: scope,
-    ).toList();
+    final periodTxns = _memoized(
+      _memoKey('periodTxns', from, to, scope),
+      () => Ledger.filter(
+        repo.transactions,
+        from: from,
+        to: to,
+        scope: scope,
+      ).toList(),
+    );
 
     Txn? largestExpenseTxn;
     final weekdayExpense = List<double>.filled(7, 0);
@@ -2974,11 +3047,17 @@ class _ReportsPageState extends State<ReportsPage> {
     DateTime to,
   ) async {
     await _run(() async {
-      final bytes = await PdfService.buildReport(
-        repo: repo,
-        from: from,
-        to: to,
-        scope: _scope,
+      // Laid out on the UI isolate (the report reads the live repository),
+      // so put a progress dialog on screen before the work starts.
+      final bytes = await runWithProgressDialog(
+        context,
+        'Creating PDF report…',
+        () => PdfService.buildReport(
+          repo: repo,
+          from: from,
+          to: to,
+          scope: _scope,
+        ),
       );
       await Backup.shareBytes(
         fileName: CsvExport.reportFileName(
@@ -3311,3 +3390,23 @@ class _MiniCategoryDonutCard extends StatelessWidget {
     );
   }
 }
+
+class _CategoryAccumulator {
+  final amounts = <String, double>{};
+  final counts = <String, int>{};
+  final names = <String, String>{};
+  final subcats = <String, Map<String, double>>{};
+  final txnsByCat = <String, List<Txn>>{};
+}
+
+/// Whole-word «بلوبانک» / «بلو بانک» / "blu bank" / "blubank" only: a bare
+/// «بلو» / "blu" also matched «تابلو», «بلوک», «بلوز» and "blue", sending
+/// unrelated notes to Blu Bank in the sources report.
+final RegExp _bluBankRe = RegExp(
+  r'(^|[^\p{L}\p{N}])(بلو\s?بانک|blu\s?bank)(?![\p{L}\p{N}])',
+  unicode: true,
+);
+
+@visibleForTesting
+bool noteMentionsBluBank(String note) =>
+    _bluBankRe.hasMatch(note.toLowerCase().replaceAll('\u200c', ''));
