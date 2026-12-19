@@ -430,7 +430,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
                   ),
                 ],
               ),
-              if (q != null) ...[
+              if (_q.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -504,7 +504,7 @@ class _TransactionsPageState extends State<TransactionsPage> {
         ),
         const SizedBox(height: 8),
         Expanded(
-          child: list.isEmpty
+          child: groupList.isEmpty
               ? EmptyState(
                   onRefresh: () => repo.refreshAll(),
                   icon: Icons.receipt_long_outlined,
