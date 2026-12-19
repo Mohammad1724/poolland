@@ -1023,6 +1023,35 @@ class AppLocalization {
         'جهت تراکنش قابل تشخیص نبود',
     'Non-transaction message (password, code, or notification)':
         'پیام غیرتراکنشی (رمز، کد یا اعلان)',
+    // Bank SMS review safety (SMS/security review fixes).
+    'Not from a bank sender — verify in your bank app':
+        'از فرستندهٔ بانکی نیامده — در اپ بانک بررسی کنید',
+    'Amount assumed to be in Tomans (bank rule)':
+        'مبلغ بر اساس قانون بانک تومان فرض شد',
+    'No currency unit in the SMS; assumed Rials — check it':
+        'واحد مبلغ در پیامک نیامده؛ ریال فرض شد — بررسی کنید',
+    'This SMS came from a personal number ({sender}), not a bank. Check the deposit in your bank app before recording.':
+        'این پیامک از شمارهٔ شخصی ({sender}) آمده، نه از بانک. پیش از ثبت، واریز را در اپ بانک بررسی کنید.',
+    'Same amount as another bank SMS a moment apart. Record it only if it is a separate payment.':
+        'مبلغ این پیامک با پیامک بانکی دیگری در چند دقیقه یکی است. فقط اگر پرداختی جداگانه است ثبت کنید.',
+    'The SMS did not say the unit. Its number is in:':
+        'واحد مبلغ در پیامک نیامده. عدد آن به:',
+    'Set aside as duplicate': 'تکراری؛ کنار گذاشته شد',
+    'Message text removed after the retention period':
+        'متن پیامک پس از مدت نگهداری حذف شد',
+    'Forever': 'برای همیشه',
+    '1 year': '۱ سال',
+    'Keep the text of reviewed SMS for':
+        'مدت نگهداری متن پیامک‌های بررسی‌شده',
+    'After this, only the amount and review result are kept; recorded transactions are not affected.':
+        'پس از این مدت فقط مبلغ و نتیجهٔ بررسی می‌ماند؛ تراکنش‌های ثبت‌شده تغییری نمی‌کنند.',
+    'Not from a bank sender': 'فرستندهٔ غیربانکی',
+    'Possible duplicate': 'احتمالاً تکراری',
+    'Check the unit': 'واحد را بررسی کنید',
+    'Read limit reached; some older bank messages were not read.':
+        'به سقف خواندن رسیدیم؛ برخی پیامک‌های بانکی قدیمی‌تر خوانده نشدند.',
+    'This PIN is too easy to guess. Choose another.':
+        'این رمز به‌راحتی حدس زده می‌شود. رمز دیگری انتخاب کنید.',
     'Have you recorded today’s expenses and income?':
         'هزینه‌ها و درآمدهای امروزت را ثبت کرده‌ای؟',
     'Reminder to record daily expenses and income':
