@@ -530,7 +530,14 @@ void main() {
       );
       await tester.pumpWidget(wrap(const SettingsPage()));
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('Opening cash balance'));
+      // Open the dialog in the real zone too: _editAmount awaits the
+      // dialog and then the Hive save, so the whole chain must start
+      // outside FakeAsync or the write strands and tearDown hangs.
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Opening cash balance'));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
       final dialog = find.byType(AlertDialog);
@@ -550,8 +557,22 @@ void main() {
       );
       await tester.pump();
       expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
-      await tester.tap(save);
+      // Tap Save in the real zone: the handler writes settings to
+      // Hive, and a write started from the FakeAsync zone strands
+      // its continuations there and hangs store.close() in tearDown
+      // (same trap record_sales_test's tapReal documents).
+      await tester.runAsync(() async {
+        await tester.tap(save);
+        for (var i = 0; i < 100 && repo.settings.openingCash != -400000; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      });
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      // Flush the settings write in the real zone so tearDown's
+      // store.close() does not wait on it forever.
+      await tester.runAsync(() => store.meta.flush());
+      await tester.pump();
       expect(find.byType(AlertDialog), findsNothing);
       expect(repo.settings.openingCash, -400000);
       expect(tester.takeException(), isNull);
