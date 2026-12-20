@@ -33,6 +33,21 @@ void main() {
     return homeContext;
   }
 
+  // Bounded pumping only: the dialog's spinner animates forever, so
+  // pumpAndSettle would hang, and awaiting a fake-zone future directly
+  // can stall once its completion microtask has already been flushed
+  // by a pump. Poll a completion flag with fixed pumps instead.
+  Future<void> pumpUntil(
+    WidgetTester tester,
+    bool Function() done, {
+    int maxPumps = 20,
+  }) async {
+    for (var i = 0; i < maxPumps && !done(); i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(done(), isTrue, reason: 'condition not met after bounded pumps');
+  }
+
   testWidgets('closes itself when the task succeeds', (tester) async {
     final context = await pumpHome(tester);
     final task = Completer<int>();
@@ -44,9 +59,12 @@ void main() {
     await tester.pump();
     expect(dialog, findsOneWidget);
 
+    int? value;
+    unawaited(result.then((v) => value = v));
     task.complete(42);
+    await pumpUntil(tester, () => value != null);
     await tester.pump(const Duration(milliseconds: 300));
-    expect(await result, 42);
+    expect(value, 42);
     expect(dialog, findsNothing);
     expect(find.text('home'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -60,9 +78,12 @@ void main() {
       () async => throw StateError('boom'),
     );
     // Attach before pumping so the task's error is never unhandled.
-    final expectation = expectLater(result, throwsStateError);
-    await tester.pump();
-    await expectation;
+    Object? error;
+    unawaited(
+      result.then<void>((_) {}, onError: (Object e) => error = e),
+    );
+    await pumpUntil(tester, () => error != null);
+    expect(error, isStateError);
     await tester.pump(const Duration(milliseconds: 300));
     expect(dialog, findsNothing);
     expect(find.text('home'), findsOneWidget);
@@ -90,15 +111,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('over'), findsOneWidget);
 
+    var finished = false;
+    unawaited(result.then((_) => finished = true));
     task.complete();
+    await pumpUntil(tester, () => finished);
     await tester.pump(const Duration(milliseconds: 300));
-    await result;
     // The dialog removed itself from beneath; the covering route and
     // the page under it are untouched.
     expect(dialog, findsNothing);
     expect(find.text('over'), findsOneWidget);
 
     Navigator.of(context, rootNavigator: true).pop();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('home'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -131,9 +155,11 @@ void main() {
     expect(dialog, findsNothing);
     expect(find.text('page'), findsOneWidget);
 
+    var finished = false;
+    unawaited(result.then((_) => finished = true));
     task.complete();
+    await pumpUntil(tester, () => finished);
     await tester.pump(const Duration(milliseconds: 300));
-    await result;
     // The blind pop used to take 'page' with it here.
     expect(find.text('page'), findsOneWidget);
     expect(tester.takeException(), isNull);
