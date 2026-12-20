@@ -78,7 +78,9 @@ if (!hasReleaseSigning) {
 
 android {
     namespace = "com.poolland.app"
-    compileSdk = 36
+    // Follow the Flutter SDK's default so plugins that move to a newer
+    // compileSdk don't drift from a hard-coded value.
+    compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

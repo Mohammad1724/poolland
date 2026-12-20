@@ -11,18 +11,25 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Read-only token for every job: CI never writes to the repository.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Analyze and test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Third-party actions are pinned to a commit SHA (tag in the comment)
+      # so a moved tag cannot change what runs. The Flutter version comes
+      # from `environment: flutter:` in pubspec.yaml (single source).
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: '3.50.3'
+          flutter-version-file: pubspec.yaml
           cache: true
-      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
       - name: Run flutter analyze
         run: |
           if ! flutter analyze --no-fatal-infos >  /tmp/analyze.log 2>&1; then
@@ -31,6 +38,14 @@ jobs:
             exit 1
           fi
           cat /tmp/analyze.log
+          # --no-fatal-infos keeps infos (mostly the material.dart ->
+          # material_ui deprecation wave) from failing CI; surface their
+          # count so they stay visible instead of silently accumulating.
+          INFOS="$(grep -cE '^\s*info ' /tmp/analyze.log || true)"
+          echo "flutter analyze: ${INFOS} info-level issue(s), 0 errors/warnings" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${INFOS}" != "0" ]; then
+            echo "::notice::flutter analyze reports ${INFOS} info-level issue(s) (not fatal)."
+          fi
       - name: Run flutter test
         run: |
           if ! timeout 360s flutter test --concurrency=1 > /tmp/test.log 2>&1; then
@@ -45,18 +60,22 @@ jobs:
     name: Build APK and check it stays installable
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: zulu
           java-version: '17'
-      - uses: subosito/flutter-action@v2
+          cache: gradle
+      # Third-party actions are pinned to a commit SHA (tag in the comment)
+      # so a moved tag cannot change what runs. The Flutter version comes
+      # from `environment: flutter:` in pubspec.yaml (single source).
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           channel: stable
-          flutter-version: '3.50.3'
+          flutter-version-file: pubspec.yaml
           cache: true
       - name: Prepare Flutter project
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
       # Compiles the APK end-to-end and checks the actual merged manifest:
       # inbox sync uses READ_SMS, and optional arrival alerts use RECEIVE_SMS
       # through the app's explicitly enabled, transaction-filtering receiver.
@@ -78,41 +97,60 @@ jobs:
             exit 1
           fi
           cat /tmp/build.log
+      # The release build type runs R8 (minify + resource shrinking) with
+      # android/app/proguard-rules.pro, which the debug build never does.
+      # Building one ABI here catches missing keep/-dontwarn rules on every
+      # PR instead of at tag time. No signing secrets exist in PRs, so it is
+      # debug-signed; it is only checked, never uploaded.
+      - name: Build a release (R8) APK
+        run: |
+          if ! flutter build apk --release --target-platform android-arm64 > /tmp/build-release.log 2>&1; then
+            {
+              echo "::error::Release (R8) APK build failed"
+              grep -E "^e: |Missing class|ERROR:|R8" /tmp/build-release.log | head -12 | sed 's/^/::error::/'
+              tail -6 /tmp/build-release.log | sed 's/^/::error::/'
+            }
+            tail -60 /tmp/build-release.log >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          tail -20 /tmp/build-release.log
       - name: Assert opt-in SMS permissions and receiver
         run: |
           set -euo pipefail
-          APK="build/app/outputs/flutter-apk/app-debug.apk"
-          test -f "$APK"
           AAPT2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
           echo "Using $AAPT2"
-          "$AAPT2" dump permissions "$APK" | tee /tmp/apk-permissions.txt
-          if ! grep -q 'READ_SMS' /tmp/apk-permissions.txt; then
-            echo "::error::The APK is missing READ_SMS, which inbox sync requires."
-            exit 1
-          fi
-          if ! grep -q 'RECEIVE_SMS' /tmp/apk-permissions.txt; then
-            echo "::error::The APK is missing RECEIVE_SMS, which opt-in arrival alerts require."
-            exit 1
-          fi
-          if grep -qE 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE' /tmp/apk-permissions.txt; then
-            echo "::error::The APK declares an unused high-risk permission."
-            exit 1
-          fi
-          "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" > /tmp/apk-manifest.txt
-          if ! grep -q 'SmsReceivedReceiver' /tmp/apk-manifest.txt; then
-            echo "::error::The APK must register the opt-in SmsReceivedReceiver."
-            exit 1
-          fi
-          if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/apk-manifest.txt | grep 'android:enabled.*false' > /dev/null; then
-            echo "::error::The SMS receiver must be disabled by default until opt-in."
-            exit 1
-          fi
-          if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/apk-manifest.txt | grep 'BROADCAST_SMS' > /dev/null; then
-            echo "::error::The SMS receiver must restrict broadcasts to the system."
-            exit 1
-          fi
+          for APK in build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/app-release.apk; do
+            echo "== $APK"
+            test -f "$APK"
+            "$AAPT2" dump permissions "$APK" | tee /tmp/apk-permissions.txt
+            if ! grep -q 'READ_SMS' /tmp/apk-permissions.txt; then
+              echo "::error::$APK is missing READ_SMS, which inbox sync requires."
+              exit 1
+            fi
+            if ! grep -q 'RECEIVE_SMS' /tmp/apk-permissions.txt; then
+              echo "::error::$APK is missing RECEIVE_SMS, which opt-in arrival alerts require."
+              exit 1
+            fi
+            if grep -qE 'BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE' /tmp/apk-permissions.txt; then
+              echo "::error::$APK declares an unused high-risk permission."
+              exit 1
+            fi
+            "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" > /tmp/apk-manifest.txt
+            if ! grep -q 'SmsReceivedReceiver' /tmp/apk-manifest.txt; then
+              echo "::error::$APK must register the opt-in SmsReceivedReceiver."
+              exit 1
+            fi
+            if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/apk-manifest.txt | grep 'android:enabled.*false' > /dev/null; then
+              echo "::error::$APK: the SMS receiver must be disabled by default until opt-in."
+              exit 1
+            fi
+            if ! grep -B5 -A8 'SmsReceivedReceiver' /tmp/apk-manifest.txt | grep 'BROADCAST_SMS' > /dev/null; then
+              echo "::error::$APK: the SMS receiver must restrict broadcasts to the system."
+              exit 1
+            fi
+          done
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: poolland-debug-apk-${{ github.sha }}
           path: build/app/outputs/flutter-apk/app-debug.apk
