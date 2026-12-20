@@ -486,6 +486,12 @@ class LocalStore {
     'categories': loadCategories().map((e) => e.toMap()).toList(),
     'plans': loadPlans().map((e) => e.toMap()).toList(),
     'smsRules': loadSmsRules().map((e) => e.toMap()).toList(),
+    // The user's SMS-text retention choice (0 = keep forever). It is
+    // a preference, not review state: carrying it in the backup is
+    // what stops a restore from silently resetting "keep forever"
+    // to a deleting default on the new phone. Optional on restore,
+    // so older backups without it still import.
+    'smsBodyRetentionDays': smsBodyRetentionDays(),
     'budgets': loadBudgets().map((e) => e.toMap()).toList(),
     'recurring': loadRecurring().map((e) => e.toMap()).toList(),
     'quickExpenses': loadQuickExpenses().map((e) => e.toMap()).toList(),
@@ -514,7 +520,11 @@ class LocalStore {
   ///    biometrics, failed-attempt throttle) and the SMS review state
   ///    belong to this phone, not the backup: restoring must neither
   ///    unlock the phone nor resurrect already-reviewed bank SMS as
-  ///    fresh suggestions that could be recorded twice. The in-memory
+  ///    fresh suggestions that could be recorded twice. The SMS-text
+  ///    retention choice is the exception that travels with the
+  ///    backup when the file carries it (older files preserve the
+  ///    local choice), so a restore never silently re-enables
+  ///    irreversible text deletion. The in-memory
   ///    review *queue* is cleared by the repository instead, since its
   ///    entries were parsed against the pre-restore rules/customers.
   ///
@@ -667,6 +677,27 @@ class LocalStore {
     // survive a restore: the sales they deduplicate may be in the
     // backup, and re-queueing them would invite recording them twice.
     final localRecordSalesConsumed = loadRecordSalesConsumedIds();
+    // The local SMS-text retention choice, for backups taken before
+    // the choice was carried in the file: restoring one must not
+    // reset "keep forever" (or any explicit choice) to a default.
+    final localSmsBodyRetention = meta.get(_smsBodyRetentionKey);
+    // A backup that carries the choice wins over the local one —
+    // that is the point of carrying it. Validate before touching
+    // disk, like everything else in the file.
+    final retentionRaw = data['smsBodyRetentionDays'];
+    int? restoredSmsBodyRetention;
+    if (retentionRaw != null) {
+      if (retentionRaw is! num ||
+          !retentionRaw.isFinite ||
+          retentionRaw < 0 ||
+          retentionRaw > 36500 ||
+          retentionRaw != retentionRaw.roundToDouble()) {
+        throw const FormatException(
+          'Invalid SMS retention days in backup.',
+        );
+      }
+      restoredSmsBodyRetention = retentionRaw.toInt();
+    }
 
     final settingsRaw = data['settings'];
     if (settingsRaw is! Map) {
@@ -1010,6 +1041,10 @@ class LocalStore {
         'createdAt': ?localCreatedAt,
         if (localRecordSalesConsumed.isNotEmpty)
           _recordSalesConsumedKey: localRecordSalesConsumed,
+        if (restoredSmsBodyRetention != null)
+          _smsBodyRetentionKey: restoredSmsBodyRetention
+        else if (localSmsBodyRetention != null)
+          _smsBodyRetentionKey: localSmsBodyRetention,
         // The restored category set is authoritative: without these
         // flags ensureSeeded would resurrect personal categories the
         // user had deleted before taking the backup. An empty set is
@@ -1352,16 +1387,21 @@ class LocalStore {
 
   Future<void> deleteSmsState(String key) => smsState.delete(key);
 
-  // ---------- SMS body retention (device-local) ----------
+  // ---------- SMS body retention ----------
   static const _smsBodyRetentionKey = 'smsBodyRetentionDays';
 
-  /// Default retention for the text of reviewed bank SMS. The review status,
-  /// amount and link to the recorded transaction are kept; only the
-  /// message text (a copy of the user's bank statement) is dropped.
-  static const int defaultSmsBodyRetentionDays = 90;
+  /// Default retention for the text of reviewed bank SMS: keep it
+  /// forever. Deleting the text is irreversible — a pruned message
+  /// can never be reviewed or restored again — so it is opt-in only:
+  /// the user must explicitly pick a retention period in the SMS
+  /// page before anything is dropped. (An explicit earlier choice
+  /// stored in `meta` is untouched by this default.)
+  static const int defaultSmsBodyRetentionDays = 0;
 
   /// Days to keep the text of reviewed SMS; 0 keeps it forever. Stored in
-  /// `meta`, so it stays on this device and out of backups.
+  /// `meta`, and carried in backups (see [exportAll]) so a restore
+  /// cannot silently reset the choice; a backup without it preserves
+  /// the local choice instead.
   int smsBodyRetentionDays() {
     final v = (meta.get(_smsBodyRetentionKey) as num?)?.toInt();
     if (v == null || v < 0) return defaultSmsBodyRetentionDays;

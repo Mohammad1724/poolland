@@ -27,6 +27,7 @@ void main() {
 
   tearDown(() async {
     await repo.flushPinAttempts();
+    await repo.flushSmsDuplicates();
     await store.close();
     await tmp.delete(recursive: true);
   });
@@ -108,12 +109,69 @@ void main() {
   });
 
   group('Receiver vs inbox key (finding 12)', () {
-    test('the same SMS with a different timestamp is not queued twice', () {
+    test('the same SMS with a different timestamp is not queued twice',
+        () async {
       const body = 'واریز مبلغ 1,500,000 ریال\nمانده 10,000,000';
       expect(repo.importInboxSms([msg('receiver', body)]), 1);
       // Inbox copy dated by the device, several minutes off the SMSC time.
+      // It is not queued a second time, but it is not silently deleted
+      // either: identical text is also what a second real deposit
+      // looks like, so the copy is set aside as a duplicate the user
+      // can find and restore.
       expect(repo.importInboxSms([msg('inbox-77', body, seconds: 300)]), 0);
       expect(repo.smsSuggestions, hasLength(1));
+      final dup = repo.smsHistory.single;
+      expect(dup.wasDuplicate, isTrue);
+      expect(dup.message.body, body);
+      await repo.flushSmsDuplicates();
+      expect(store.loadSmsState()[dup.key], SmsHistoryEntry.duplicateStatus);
+
+      await repo.restoreRejectedSms(dup);
+      expect(repo.smsSuggestions, hasLength(2));
+      expect(
+        repo.smsSuggestions.where((s) => s.restored).single.key,
+        dup.key,
+      );
+    });
+
+    test(
+        'a second identical deposit hours later is set aside, not deleted, '
+        'and can be recorded', () async {
+      // No balance or reference in the text: two customers paying the
+      // same plan price produce word-for-word identical SMS.
+      const body = 'واریز مبلغ 1,500,000 ریال';
+      expect(repo.importInboxSms([msg('first', body)]), 1);
+      await repo.approveSms(
+        repo.smsSuggestions.single,
+        scope: TxnScope.business,
+      );
+      expect(repo.transactions, hasLength(1));
+
+      // Three hours later, the same text again: a plausible second
+      // deposit. It must survive somewhere the user can act on it.
+      expect(
+        repo.importInboxSms([msg('second', body, seconds: 3 * 3600)]),
+        0,
+      );
+      expect(repo.smsSuggestions, isEmpty);
+      final dup = repo.smsHistory.firstWhere((e) => e.wasDuplicate);
+      expect(dup.message.body, body);
+      await repo.flushSmsDuplicates();
+      expect(store.loadSmsState()[dup.key], SmsHistoryEntry.duplicateStatus);
+
+      // A third identical deposit a day after the first is not
+      // suppressed by the set-aside second one: duplicates the app
+      // set aside must not chain and swallow every later deposit.
+      expect(
+        repo.importInboxSms([msg('third', body, seconds: 25 * 3600)]),
+        1,
+      );
+
+      // The user confirms the second was real: restore and record it.
+      await repo.restoreRejectedSms(dup);
+      final restored = repo.smsSuggestions.firstWhere((s) => s.restored);
+      await repo.approveSms(restored, scope: TxnScope.business);
+      expect(repo.transactions, hasLength(2));
     });
   });
 
@@ -147,8 +205,19 @@ void main() {
       final m = msg('a', 'واریز مبلغ 1,500,000 ریال\nمانده 10,000,000');
       expect(repo.importInboxSms([m]), 1);
       await repo.rejectSms(repo.smsSuggestions.single);
-      expect(repo.smsBodyRetentionDays, 90, reason: 'conservative default');
+      // Deletion is irreversible, so the default keeps text forever;
+      // nothing is pruned until the user opts in to a period.
+      expect(repo.smsBodyRetentionDays, 0, reason: 'default is keep forever');
+      expect(
+        await store.pruneSmsBodies(
+          now: DateTime.now().add(const Duration(days: 3650)),
+        ),
+        0,
+        reason: 'no pruning without an explicit retention choice',
+      );
+      expect(store.loadSmsHistory().single.message.body, isNotEmpty);
 
+      await repo.setSmsBodyRetentionDays(90);
       final pruned = await store.pruneSmsBodies(
         now: DateTime.now().add(const Duration(days: 91)),
       );
@@ -175,6 +244,42 @@ void main() {
         ),
         0,
       );
+    });
+
+    test('the retention choice survives backup and restore', () async {
+      // "Keep forever" chosen explicitly, then a backup is taken.
+      await repo.setSmsBodyRetentionDays(0);
+      final backup = store.exportAll();
+      expect(backup['smsBodyRetentionDays'], 0);
+
+      // Restoring it must not reset the choice to a deleting period.
+      await repo.setSmsBodyRetentionDays(90);
+      await store.importAll(backup);
+      expect(
+        store.smsBodyRetentionDays(),
+        0,
+        reason: 'forever choice restored from the backup',
+      );
+
+      // A backup from before the choice was carried in the file
+      // preserves the local choice instead of resetting it.
+      final oldBackup = Map<String, dynamic>.from(backup)
+        ..remove('smsBodyRetentionDays');
+      await store.setSmsBodyRetentionDays(365);
+      await store.importAll(oldBackup);
+      expect(
+        store.smsBodyRetentionDays(),
+        365,
+        reason: 'local choice preserved for an old backup',
+      );
+
+      // A corrupt retention value rejects the file before anything
+      // is replaced.
+      await expectLater(
+        store.importAll({...backup, 'smsBodyRetentionDays': -1}),
+        throwsFormatException,
+      );
+      expect(store.smsBodyRetentionDays(), 365);
     });
   });
 
@@ -227,6 +332,79 @@ void main() {
       );
       await repo.reload();
       expect(repo.pinLockedUntil, isNotNull);
+      expect(await repo.attemptPin('2468'), PinAttemptResult.lockedOut);
+      // Served once and re-anchored: the persisted wall-clock fields
+      // no longer point into the future, so a restart cannot re-arm
+      // the same lockout again.
+      await repo.flushPinAttempts();
+      final state = store.pinAttemptState();
+      expect(state.lastFailureAt!.isAfter(now.add(const Duration(minutes: 1))),
+          isFalse);
+      expect(
+        state.lockedUntil!.isAfter(now.add(const Duration(minutes: 16))),
+        isFalse,
+      );
+      expect(repo.pinLockRemaining, lessThanOrEqualTo(AppLock.maxLockout));
+    });
+
+    test('a clock set far back cannot re-arm the lockout forever', () async {
+      await repo.setPin('2468');
+      final now = DateTime.now();
+      // Lockout already tripped, then the clock was set a year back:
+      // the last failure is far in the wall-clock future. The lockout
+      // is served once (here, a short one), after which the correct
+      // PIN must be checkable even though the wall clock is still
+      // behind the last failure.
+      await store.savePinAttemptState(
+        failures: 10,
+        lockedUntil: now.subtract(const Duration(minutes: 1)),
+        lockMs: 30,
+        lastFailureAt: now.add(const Duration(days: 365)),
+      );
+      await repo.reload();
+      expect(repo.pinLockedUntil, isNotNull, reason: 'served once');
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(
+        await repo.attemptPin('2468'),
+        PinAttemptResult.success,
+        reason: 'correct PIN is checked, not refused until the '
+            'wall clock catches up',
+      );
+      await repo.flushPinAttempts();
+      expect(store.pinAttemptState().failures, 0);
+
+      // Brute-force protection is unchanged: a wrong PIN after the
+      // served lockout still counts and starts the next lockout.
+      await store.savePinAttemptState(
+        failures: 10,
+        lockedUntil: now.subtract(const Duration(minutes: 1)),
+        lockMs: 30,
+        lastFailureAt: now.add(const Duration(days: 365)),
+      );
+      await repo.reload();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(await repo.attemptPin('0000'), PinAttemptResult.lockedOut);
+      expect(repo.pinLockedUntil, isNotNull);
+      expect(repo.pinLockRemaining, lessThanOrEqualTo(AppLock.maxLockout));
+      await repo.flushPinAttempts();
+      expect(store.pinAttemptState().failures, 11);
+    });
+
+    test('a legacy wall-clock-only lockout is bounded', () async {
+      await repo.setPin('2468');
+      // State as an older version stored it: only a deadline, here a
+      // year out because the clock was moved back after it was set.
+      await store.savePinAttemptState(
+        failures: 10,
+        lockedUntil: DateTime.now().add(const Duration(days: 365)),
+      );
+      await repo.reload();
+      expect(repo.pinLockedUntil, isNotNull);
+      expect(
+        repo.pinLockRemaining,
+        lessThanOrEqualTo(AppLock.maxLockout),
+        reason: 'one maximum lockout, not a year',
+      );
       expect(await repo.attemptPin('2468'), PinAttemptResult.lockedOut);
     });
 

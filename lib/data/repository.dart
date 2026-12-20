@@ -2052,7 +2052,11 @@ class AppRepository extends ChangeNotifier {
   int? _pinLockElapsedStart;
 
   /// Wall time of the last wrong PIN: a wall clock earlier than this means
-  /// the clock was moved backwards, which restarts the lockout.
+  /// the clock was moved backwards. That is handled once, at load, by
+  /// serving the lockout a single time and re-anchoring the wall-clock
+  /// fields (see [_loadPinAttemptState]); it must never re-arm the
+  /// lockout on every attempt, or a clock set far back would lock the
+  /// owner out until the wall clock caught up.
   DateTime? _pinLastFailureAt;
 
   /// In-process monotonic clock; the lockout start on it for this session.
@@ -2079,22 +2083,59 @@ class AppRepository extends ChangeNotifier {
     _pinLockElapsedStart = state.lockElapsedStart;
     _pinLastFailureAt = state.lastFailureAt;
     _lockProcStart = null;
-    final lockMs = _pinLockMs;
+    final now = DateTime.now();
+    final until = _pinLockedUntil;
+    var lockMs = _pinLockMs;
+    if ((lockMs == null || lockMs <= 0) &&
+        until != null &&
+        until.isAfter(now)) {
+      // Legacy state (only a wall-clock deadline was stored): convert
+      // it to a bounded lockout. A deadline further out than the
+      // longest lockout means the clock was moved back after it was
+      // set; serving the raw wall difference would lock the owner out
+      // until the clock caught up.
+      lockMs = until
+          .difference(now)
+          .inMilliseconds
+          .clamp(0, AppLock.maxLockout.inMilliseconds);
+      _pinLockMs = lockMs;
+    }
+    if (lockMs != null && lockMs > AppLock.maxLockout.inMilliseconds) {
+      // No legitimate lockout is longer than the cap; clamp corrupt
+      // or clock-shifted state to one maximum lockout.
+      lockMs = AppLock.maxLockout.inMilliseconds;
+      _pinLockMs = lockMs;
+    }
     if (lockMs != null && lockMs > 0) {
-      final now = DateTime.now();
       final last = _pinLastFailureAt;
-      if (last != null && now.isBefore(last)) {
-        // The wall clock was moved back since the last wrong PIN: serve
-        // the whole lockout again rather than trust either reading.
+      final clockMovedBack =
+          (last != null && now.isBefore(last)) ||
+          (until != null &&
+              until.isAfter(now.add(Duration(milliseconds: lockMs))));
+      if (clockMovedBack) {
+        // The wall clock was moved back since the last wrong PIN:
+        // serve the whole lockout once rather than trust either
+        // reading, and re-anchor the wall-clock fields to now (and
+        // persist them) so neither a later attempt nor an app restart
+        // re-arms it. The device elapsed-realtime anchor is kept:
+        // where that clock exists it stays the authority and may
+        // show the lockout already served in real time.
         _lockProcStart = _procClock.elapsedMilliseconds;
+        _pinLastFailureAt = now;
+        _pinLockedUntil = now.add(Duration(milliseconds: lockMs));
+        _persistPinAttempts();
       } else {
-        final until = _pinLockedUntil;
         final wallRemaining = until == null
             ? 0
             : until.difference(now).inMilliseconds.clamp(0, lockMs);
         if (wallRemaining > 0) {
           _lockProcStart =
               _procClock.elapsedMilliseconds - (lockMs - wallRemaining);
+        }
+        if (state.lockMs != lockMs) {
+          // Persist the legacy conversion / clamp so the bounded
+          // form is what the next load sees.
+          _persistPinAttempts();
         }
       }
     }
@@ -2138,10 +2179,15 @@ class AppRepository extends ChangeNotifier {
     final lockMs = _pinLockMs;
     final now = DateTime.now();
     if (lockMs == null || lockMs <= 0) {
-      // Legacy state (only a wall-clock deadline was stored).
+      // Legacy state (only a wall-clock deadline was stored); load
+      // converts it to a bounded lockout, and the clamp keeps even
+      // an unconverted deadline within one maximum lockout.
       final until = _pinLockedUntil;
       if (until == null || !until.isAfter(now)) return Duration.zero;
-      return until.difference(now);
+      final remaining = until.difference(now);
+      return remaining > AppLock.maxLockout
+          ? AppLock.maxLockout
+          : remaining;
     }
     int remaining;
     final device = _deviceNowMs;
@@ -2157,7 +2203,13 @@ class AppRepository extends ChangeNotifier {
       final last = _pinLastFailureAt;
       final until = _pinLockedUntil;
       if (last != null && now.isBefore(last)) {
-        remaining = lockMs;
+        // Clock moved back and no monotonic anchor yet (load normally
+        // anchors this): anchor once, here, so the lockout counts
+        // down from this observation instead of reporting the full
+        // lockout forever.
+        _lockProcStart ??= _procClock.elapsedMilliseconds;
+        remaining =
+            lockMs - (_procClock.elapsedMilliseconds - _lockProcStart!);
       } else {
         remaining = until == null ? 0 : until.difference(now).inMilliseconds;
       }
@@ -2232,15 +2284,13 @@ class AppRepository extends ChangeNotifier {
     if (_pinLockMs != null) await refreshPinClock();
     if (pinLockedUntil != null) return PinAttemptResult.lockedOut;
     final now = DateTime.now();
-    final last = _pinLastFailureAt;
-    if (last != null && now.isBefore(last) && _pinFailures >=
-        AppLock.maxFreeFailures) {
-      // Clock moved back while throttled: restart the lockout.
-      _startPinLockout(AppLock.lockoutFor(_pinFailures), now);
-      _persistPinAttempts();
-      notifyListeners();
-      return PinAttemptResult.lockedOut;
-    }
+    // A wall clock earlier than the last failure does NOT re-arm the
+    // lockout here. The monotonic lockout above has been served, so
+    // the PIN is checked: re-arming on every attempt would refuse
+    // even the correct PIN until the wall clock caught up with the
+    // last failure, however far back it was set. Brute-force
+    // protection is unchanged — a wrong PIN below still increments
+    // the persisted failure count and starts the next lockout.
     if (verifyPin(pin)) {
       // Skip the disk write when there is nothing to clear: the common
       // unlock path stays free of Hive IO entirely.
@@ -2477,7 +2527,14 @@ class AppRepository extends ChangeNotifier {
   /// Unlike pasted text, received inbox messages must match an enabled bank
   /// rule.
   /// Unknown senders, OTPs, and other non-transaction messages are ignored.
-  /// Duplicates already queued or reviewed are not resurrected.
+  /// A message whose exact key is already queued or reviewed is not
+  /// resurrected. A message that merely *looks* like a repeat — identical
+  /// sender and text within [sameSmsWindow], or a twin of a queued or
+  /// reviewed message — is never silently dropped: identical text is
+  /// also what a second, real deposit of the same amount looks like
+  /// when the bank sends no balance or reference. Such messages are
+  /// set aside with [SmsHistoryEntry.duplicateStatus], listed with the
+  /// rejected messages, and restorable to the queue by the user.
   int importInboxSms(Iterable<SmsMessage> messages) {
     final seenKeys = <String>{};
     final currentStore = _store;
@@ -2494,13 +2551,18 @@ class AppRepository extends ChangeNotifier {
           .where((sms) => sms.message.address.isEmpty)
           .map((sms) => SmsParser.normalize(sms.message.body).trim()),
       ...smsHistory
-          .where((entry) => entry.message.address.isEmpty)
+          .where(
+            (entry) => entry.message.address.isEmpty && !entry.wasDuplicate,
+          )
           .map((entry) => SmsParser.normalize(entry.message.body).trim()),
     };
     // The same SMS seen by the arrival receiver and by an inbox sync can
     // carry different timestamps (network/SMSC time vs. device receive
     // time), so its time-based key differs. Match it on sender + text
-    // within a day instead.
+    // within a day instead. Messages the app itself set aside as
+    // duplicates do not count as "seen" here: otherwise a daily
+    // identical deposit would chain — each day's message within a day
+    // of yesterday's set-aside one — and never reach the queue again.
     final seenContent = <String, List<DateTime>>{};
     void addContent(SmsMessage m) {
       if (m.body.trim().isEmpty) return;
@@ -2510,7 +2572,7 @@ class AppRepository extends ChangeNotifier {
       addContent(sms.message);
     }
     for (final entry in smsHistory) {
-      addContent(entry.message);
+      if (!entry.wasDuplicate) addContent(entry.message);
     }
     bool seenSameContent(SmsMessage m) =>
         (seenContent[_smsContentKey(m)] ?? const <DateTime>[]).any(
@@ -2530,14 +2592,16 @@ class AppRepository extends ChangeNotifier {
         );
     final newestFirst = messages.toList()
       ..sort((a, b) => b.date.compareTo(a.date));
+    // Repeat-looking messages, set aside recoverably below instead of
+    // being dropped: a receiver/inbox copy and a second real deposit
+    // with identical text cannot be told apart here, and only the
+    // user can say which one this is.
+    final duplicateSuspects = <ParsedSms>[];
 
     for (final message in newestFirst) {
       if (message.body.trim().isEmpty || !seenKeys.add(message.key)) continue;
       final normalizedBody = SmsParser.normalize(message.body).trim();
-      if (normalizedBody.isEmpty || manualBodies.contains(normalizedBody)) {
-        continue;
-      }
-      if (seenSameContent(message)) continue;
+      if (normalizedBody.isEmpty) continue;
 
       final parsed = SmsParser.parse(
         message,
@@ -2546,13 +2610,22 @@ class AppRepository extends ChangeNotifier {
       );
       if (!parsed.isTransaction) continue;
 
-      // Banks sometimes send a second confirmation for the same payment.
-      // Keep only one suggestion when the two provably describe the same
-      // event (same reference, same balance or the same text) — including
-      // against already-reviewed messages, whose twin would otherwise be
-      // queued as a fresh payment in a later sync. Same-amount messages
-      // that cannot be told apart are both kept and flagged instead.
-      if (queuedTwinOf(parsed) || _isTwinOfHistory(parsed)) {
+      // Banks sometimes send a second confirmation for the same payment,
+      // and the receiver and an inbox sync can both deliver one SMS
+      // under different timestamps. Keep only one suggestion when the
+      // two provably describe the same event (same reference, same
+      // balance or the same text) — including against already-reviewed
+      // messages, whose twin would otherwise be queued as a fresh
+      // payment in a later sync. Same-amount messages that cannot be
+      // told apart are both kept and flagged instead. The set-aside
+      // copy is recorded as a duplicate (visible, restorable), never
+      // silently deleted: identical text within a day is also exactly
+      // what a second real deposit of the same amount looks like.
+      if (manualBodies.contains(normalizedBody) ||
+          seenSameContent(message) ||
+          queuedTwinOf(parsed) ||
+          _isTwinOfHistory(parsed)) {
+        duplicateSuspects.add(parsed);
         continue;
       }
       additions.add(parsed);
@@ -2560,11 +2633,70 @@ class AppRepository extends ChangeNotifier {
       queuedTwins.putIfAbsent(_twinKey(parsed), () => []).add(parsed);
     }
 
-    if (additions.isEmpty) return 0;
+    if (duplicateSuspects.isNotEmpty) {
+      _recordSmsDuplicates(duplicateSuspects);
+    }
+    if (additions.isEmpty) {
+      if (duplicateSuspects.isNotEmpty) notifyListeners();
+      return 0;
+    }
     smsSuggestions = [...smsSuggestions, ...additions]
       ..sort((a, b) => b.message.date.compareTo(a.message.date));
     notifyListeners();
     return additions.length;
+  }
+
+  Future<void> _smsDuplicateWriteFuture = Future<void>.value();
+
+  /// Wait for set-aside duplicate records to reach disk. Recording
+  /// them does not block the (synchronous) inbox import; this exists
+  /// for tests and lifecycle points that can afford to flush, like
+  /// [flushPinAttempts].
+  Future<void> flushSmsDuplicates() => _smsDuplicateWriteFuture;
+
+  /// Record [suspects] as automatic duplicates: listed with the
+  /// rejected messages and restorable to the review queue, so a
+  /// repeat-looking message is recoverable instead of deleted. The
+  /// history list is updated synchronously (the import path is
+  /// synchronous and the user must be able to find the message at
+  /// once); the disk write follows fire-and-forget in the root zone,
+  /// like the PIN throttle write.
+  void _recordSmsDuplicates(List<ParsedSms> suspects) {
+    smsHistory = [
+      for (final suspect in suspects)
+        _smsHistoryEntry(suspect, SmsHistoryEntry.duplicateStatus),
+      ...smsHistory,
+    ]..sort((a, b) => b.reviewedAt.compareTo(a.reviewedAt));
+    final currentStore = _store;
+    if (currentStore == null) return;
+    _smsDuplicateWriteFuture = Zone.root.run(() async {
+      try {
+        for (final suspect in suspects) {
+          // The user may already have restored it to the queue;
+          // writing the duplicate mark then would contradict them.
+          if (smsSuggestions.any((s) => s.key == suspect.key)) continue;
+          await currentStore.setSmsState(
+            suspect.key,
+            SmsHistoryEntry.duplicateStatus,
+            history: _smsHistoryEntry(
+              suspect,
+              SmsHistoryEntry.duplicateStatus,
+            ),
+          );
+          if (smsSuggestions.any((s) => s.key == suspect.key)) {
+            await currentStore.deleteSmsState(suspect.key);
+          }
+        }
+        if (identical(_store, currentStore)) {
+          smsHistory = currentStore.loadSmsHistory();
+        }
+      } catch (_) {
+        // The in-memory record stands for this session, and the
+        // message is still in the inbox: a later sync sets it aside
+        // again rather than it being lost.
+      }
+    });
+    unawaited(_smsDuplicateWriteFuture);
   }
 
   /// Quiet probe of the notification permission (no system dialog).
@@ -3143,7 +3275,8 @@ class AppRepository extends ChangeNotifier {
   // ---------------------------------------------------------
 
   /// Days the text of reviewed bank SMS is kept on this device (0 =
-  /// forever). Review status, amounts and recorded transactions stay.
+  /// forever, the default; deletion is opt-in). Review status,
+  /// amounts and recorded transactions stay either way.
   int get smsBodyRetentionDays => _store?.smsBodyRetentionDays() ??
       LocalStore.defaultSmsBodyRetentionDays;
 

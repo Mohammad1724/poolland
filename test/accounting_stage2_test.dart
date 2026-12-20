@@ -140,6 +140,7 @@ void main() {
     });
 
     tearDown(() async {
+      await repo.flushSmsDuplicates();
       await store.close();
       await tmp.delete(recursive: true);
     });
@@ -320,6 +321,13 @@ void main() {
       expect(added, 0, reason: 'twin of an approved message');
       expect(repo.smsSuggestions, isEmpty);
       expect(repo.transactions, hasLength(1));
+      // Not silently deleted: set aside as a duplicate the user can
+      // restore if it was a payment of its own.
+      expect(
+        repo.smsHistory.where((e) => e.wasDuplicate),
+        hasLength(1),
+        reason: 'the set-aside twin stays visible in the history',
+      );
     });
 
     test('rejecting one twin rejects the other', () async {

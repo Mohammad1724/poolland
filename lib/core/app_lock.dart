@@ -152,10 +152,16 @@ class AppLock {
   /// Wrong PINs tolerated before attempts start being throttled.
   static const int maxFreeFailures = 5;
 
+  /// Longest lockout [lockoutFor] ever imposes. A stored lockout longer
+  /// than this can only come from a moved wall clock or corrupt state,
+  /// and is clamped to this bound so it can never lock the owner out
+  /// for longer than one maximum lockout.
+  static const Duration maxLockout = Duration(minutes: 15);
+
   /// How long PIN entry stays locked after [failures] consecutive wrong
   /// PINs: free for the first [maxFreeFailures] (a typo, a borrowed
   /// phone handed back), then 30 s doubling per further failure, capped
-  /// at 15 minutes. A 4-digit PIN has only 10,000 values, so without
+  /// at [maxLockout]. A 4-digit PIN has only 10,000 values, so without
   /// throttling the lock screen is a guessing game that finishes in an
   /// afternoon; with it, exhausting the space takes years. The failure
   /// count is persisted (see LocalStore) so restarting the app does not
@@ -164,7 +170,7 @@ class AppLock {
     if (failures < maxFreeFailures) return Duration.zero;
     final exponent = failures - maxFreeFailures;
     // 30s, 1m, 2m, 4m, 8m, then the 15-minute cap.
-    final seconds = exponent >= 5 ? 900 : 30 << exponent;
+    final seconds = exponent >= 5 ? maxLockout.inSeconds : 30 << exponent;
     return Duration(seconds: seconds);
   }
 
