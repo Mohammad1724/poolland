@@ -120,6 +120,50 @@ void main() {
       expect(validSettingsAmount('0'), 0);
     });
 
+    test('opening cash may be negative where allowed', () {
+      // Regression: the numeric-dialog validation refused a negative
+      // opening balance, so an overdrawn account could not be saved
+      // (or an existing negative balance even re-saved).
+      expect(validSettingsAmount('-5000', allowNegative: true), -5000);
+      expect(validSettingsAmount('-۲۵۰٬۰۰۰', allowNegative: true), -250000);
+      expect(validSettingsAmount('0', allowNegative: true), 0);
+      expect(validSettingsAmount('-', allowNegative: true), isNull);
+      expect(validSettingsAmount('--5000', allowNegative: true), isNull);
+      expect(validSettingsAmount('abc', allowNegative: true), isNull);
+    });
+
+    testWidgets('signed AmountField keeps the minus, unsigned strips it', (
+      tester,
+    ) async {
+      AppLocalization.languageCode = 'en';
+      final signed = TextEditingController();
+      final unsigned = TextEditingController();
+      addTearDown(signed.dispose);
+      addTearDown(unsigned.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                AmountField(
+                  controller: signed,
+                  allowNegative: true,
+                  livePreview: false,
+                ),
+                AmountField(controller: unsigned, livePreview: false),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField).first, '-400000');
+      await tester.enterText(find.byType(TextField).last, '-400000');
+      await tester.pump();
+      expect(signed.text, '-400000');
+      expect(unsigned.text, '400000');
+      expect(tester.takeException(), isNull);
+    });
+
     test('day counts must be whole numbers in range', () {
       expect(validSettingsInt('abc'), isNull);
       expect(validSettingsInt('-1'), isNull);
@@ -143,6 +187,26 @@ void main() {
       expect(claim, greaterThan(0));
       expect(import, greaterThan(claim));
       expect('_quickSmsOpen = true'.allMatches(body).length, 1);
+    });
+
+    test('quick-SMS guard resets on import and presentation errors', () {
+      // Regression: the re-entrancy flag had no error path, so one
+      // failure left it set and no notification sheet opened again
+      // for the rest of the session.
+      final maybeStart = app.indexOf('void _maybeOpenQuickSms()');
+      final presentStart = app.indexOf('Future<void> _presentQuickSms(');
+      final finishStart = app.indexOf('void _finishQuickSms(');
+      final maybeBody = app.substring(maybeStart, presentStart);
+      expect(maybeBody, contains('catch (_)'));
+      expect(maybeBody, contains('_quickSmsOpen = false'));
+      final presentBody = app.substring(presentStart, finishStart);
+      expect(presentBody, contains('finally'));
+      expect(
+        presentBody.indexOf('_quickSmsOpen = false'),
+        greaterThan(presentBody.indexOf('finally')),
+      );
+      // A missing overlay is a handled path, not a throw.
+      expect(presentBody, isNot(contains('overlay!')));
     });
 
     test('building MaterialApp no longer mutates the global language', () {
@@ -451,6 +515,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ContactEditPage), findsNothing);
       expect(find.text('home'), findsOneWidget);
+    });
+
+    testWidgets('negative opening cash balance can be edited and saved', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(
+        () => repo.updateSettings(
+          repo.settings.copyWith(openingCash: -250000),
+        ),
+      );
+      await tester.pumpWidget(wrap(const SettingsPage()));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Opening cash balance'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final dialog = find.byType(AlertDialog);
+      expect(dialog, findsOneWidget);
+      final save = find.descendant(
+        of: dialog,
+        matching: find.widgetWithText(FilledButton, 'Save'),
+      );
+      // The existing negative value itself is saveable again (Save
+      // used to stay disabled on it).
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+
+      // And a newly typed negative amount keeps its sign and saves.
+      await tester.enterText(
+        find.descendant(of: dialog, matching: find.byType(TextField)),
+        '-400000',
+      );
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+      await tester.tap(save);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(repo.settings.openingCash, -400000);
+      expect(tester.takeException(), isNull);
     });
   });
 }

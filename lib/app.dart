@@ -184,48 +184,74 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     // _onRepositoryChanged. Setting the flag only afterwards let a
     // second queued tap open its own sheet first, stacking two.
     _quickSmsOpen = true;
-    var suggestion = _repo.smsSuggestions
-        .where((sms) => sms.key == message.key)
-        .firstOrNull;
-    if (suggestion == null) {
-      _repo.importInboxSms([message]);
+    ParsedSms? suggestion;
+    try {
       suggestion = _repo.smsSuggestions
           .where((sms) => sms.key == message.key)
           .firstOrNull;
+      if (suggestion == null) {
+        _repo.importInboxSms([message]);
+        suggestion = _repo.smsSuggestions
+            .where((sms) => sms.key == message.key)
+            .firstOrNull;
+      }
+    } catch (_) {
+      // A failed import must not wedge the guard: with the flag left
+      // set, no notification sheet would open again for the rest of
+      // the session. The message is already marked handled, so move
+      // on to the next queued tap (or hand the screen back).
+      _quickSmsOpen = false;
+      _finishQuickSms(null);
+      return;
     }
     unawaited(_presentQuickSms(suggestion));
   }
 
   Future<void> _presentQuickSms(ParsedSms? suggestion) async {
-    final navigator = _navigatorKey.currentState;
-    final messenger = _messengerKey.currentState;
     bool? recorded;
-    if (suggestion == null || navigator == null) {
-      if (messenger != null) {
-        showMessengerSnack(
-          messenger,
-          'No matching bank transaction was found for this SMS.',
-          duration: const Duration(milliseconds: 1800),
+    try {
+      final navigator = _navigatorKey.currentState;
+      final messenger = _messengerKey.currentState;
+      final overlayContext = navigator?.overlay?.context;
+      if (suggestion == null || overlayContext == null) {
+        if (messenger != null) {
+          showMessengerSnack(
+            messenger,
+            'No matching bank transaction was found for this SMS.',
+            duration: const Duration(milliseconds: 1800),
+          );
+        }
+      } else {
+        final sms = suggestion;
+        recorded = await showLedgerSheet<bool>(
+          overlayContext,
+          builder: (_) => SmsReviewSheet(
+            sms: sms,
+            initialCustomer: _repo.matchCustomerForSms(sms),
+          ),
         );
+        if (recorded == true && messenger != null) {
+          showMessengerSnack(
+            messenger,
+            'Transaction recorded from SMS',
+            duration: const Duration(milliseconds: 1800),
+          );
+        }
       }
-    } else {
-      final sms = suggestion;
-      recorded = await showLedgerSheet<bool>(
-        navigator.overlay!.context,
-        builder: (_) => SmsReviewSheet(
-          sms: sms,
-          initialCustomer: _repo.matchCustomerForSms(sms),
-        ),
-      );
-      if (recorded == true && messenger != null) {
-        showMessengerSnack(
-          messenger,
-          'Transaction recorded from SMS',
-          duration: const Duration(milliseconds: 1800),
-        );
-      }
+    } catch (_) {
+      // Same guard as the import above: a sheet or snackbar failure
+      // must not leave _quickSmsOpen set and silently swallow every
+      // later notification tap. Fall through to the finish step so
+      // the next queued tap still opens.
+    } finally {
+      _quickSmsOpen = false;
     }
-    _quickSmsOpen = false;
+    _finishQuickSms(recorded);
+  }
+
+  /// After one quick review ends — recorded, dismissed, or failed:
+  /// open the next queued tap, or hand the screen back.
+  void _finishQuickSms(bool? recorded) {
     if (!mounted) return;
     if (_quickSmsQueue.isNotEmpty) {
       _maybeOpenQuickSms();

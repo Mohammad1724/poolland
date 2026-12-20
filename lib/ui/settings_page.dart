@@ -45,12 +45,16 @@ Future<void> _syncSmsArrivalRuleHints(AppRepository repo) {
 
 /// The "Save" action of a small input dialog, disabled while the field holds
 /// nothing usable.
-/// A non-negative amount typed into a settings dialog, or null when the
-/// text is empty, not a number, or negative.
+/// An amount typed into a settings dialog, or null when the text is
+/// empty or not a number. Negative values are refused unless
+/// [allowNegative] — the opening cash balance may be below zero (an
+/// overdrawn account), and refusing it made an existing negative
+/// balance impossible to re-save.
 @visibleForTesting
-double? validSettingsAmount(String text) {
+double? validSettingsAmount(String text, {bool allowNegative = false}) {
   final parsed = tryParseAmount(text);
-  if (parsed == null || parsed < 0 || !parsed.isFinite) return null;
+  if (parsed == null || !parsed.isFinite) return null;
+  if (parsed < 0 && !allowNegative) return null;
   return parsed;
 }
 
@@ -262,6 +266,10 @@ class SettingsPage extends StatelessWidget {
                       context,
                       title: 'Opening cash balance'.tr,
                       initial: s.openingCash,
+                      // Cash/bank already held can be below zero
+                      // (overdrawn); it was enterable before the
+                      // numeric-dialog validation and must stay so.
+                      allowNegative: true,
                       onSave: (v) =>
                           repo.updateSettings(s.copyWith(openingCash: v)),
                     ),
@@ -1021,10 +1029,15 @@ class SettingsPage extends StatelessWidget {
     required String title,
     required double initial,
     required Future<void> Function(double) onSave,
+    bool allowNegative = false,
   }) async {
     final res = await showDialog<double>(
       context: context,
-      builder: (_) => _AmountPromptDialog(title: title, initial: initial),
+      builder: (_) => _AmountPromptDialog(
+        title: title,
+        initial: initial,
+        allowNegative: allowNegative,
+      ),
     );
     if (res != null) await onSave(res);
   }
@@ -1395,10 +1408,15 @@ class _TextPromptDialogState extends State<_TextPromptDialog> {
 }
 
 class _AmountPromptDialog extends StatefulWidget {
-  const _AmountPromptDialog({required this.title, required this.initial});
+  const _AmountPromptDialog({
+    required this.title,
+    required this.initial,
+    this.allowNegative = false,
+  });
 
   final String title;
   final double initial;
+  final bool allowNegative;
 
   @override
   State<_AmountPromptDialog> createState() => _AmountPromptDialogState();
@@ -1423,12 +1441,14 @@ class _AmountPromptDialogState extends State<_AmountPromptDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.title.tr),
-      // AmountField: digits and separators only (no letters, no sign),
-      // suffixed with the configured base currency.
+      // AmountField: digits and separators only (no letters; a sign
+      // only where the balance may be negative), suffixed with the
+      // configured base currency.
       content: AmountField(
         controller: _ctrl,
         autofocus: true,
         livePreview: false,
+        allowNegative: widget.allowNegative,
       ),
       actions: [
         TextButton(
@@ -1439,8 +1459,16 @@ class _AmountPromptDialogState extends State<_AmountPromptDialog> {
         // value; Save stays disabled until the amount is valid.
         _saveWhen(
           _ctrl,
-          (v) => validSettingsAmount(v) != null,
-          () => Navigator.pop(context, validSettingsAmount(_ctrl.text)),
+          (v) =>
+              validSettingsAmount(v, allowNegative: widget.allowNegative) !=
+              null,
+          () => Navigator.pop(
+            context,
+            validSettingsAmount(
+              _ctrl.text,
+              allowNegative: widget.allowNegative,
+            ),
+          ),
         ),
       ],
     );

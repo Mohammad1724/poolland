@@ -16,39 +16,62 @@ Future<T> runWithProgressDialog<T>(
   Future<T> Function() task,
 ) async {
   final navigator = Navigator.of(context, rootNavigator: true);
+  // The dialog's own route, captured as it builds. Dismissal must target
+  // this route and nothing else: a blind navigator.pop() in the finally
+  // pops whatever happens to be on top when the task ends — the page
+  // underneath if something already closed the dialog, or a sheet/queue
+  // pushed over it while the task ran (leaving the non-dismissible dialog
+  // wedged on screen).
+  Route<void>? dialogRoute;
   showDialog<void>(
     context: context,
     useRootNavigator: true,
     barrierDismissible: false,
-    builder: (ctx) => PopScope(
-      canPop: false,
-      child: AlertDialog(
-        key: const ValueKey('progress_dialog'),
-        content: Row(
-          children: [
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.6),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(
-                message.tr,
-                style: const TextStyle(fontSize: FontSizes.body),
+    builder: (ctx) {
+      dialogRoute = ModalRoute.of<void>(ctx);
+      return PopScope(
+        canPop: false,
+        child: AlertDialog(
+          key: const ValueKey('progress_dialog'),
+          content: Row(
+            children: [
+              const SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.6),
               ),
-            ),
-          ],
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text(
+                  message.tr,
+                  style: const TextStyle(fontSize: FontSizes.body),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
   // Let the dialog reach the screen before the synchronous work blocks
-  // the frame pipeline.
+  // the frame pipeline. This frame is also what builds the dialog, so
+  // [dialogRoute] is captured before the task starts.
   await WidgetsBinding.instance.endOfFrame;
   try {
     return await task();
   } finally {
-    if (navigator.mounted && navigator.canPop()) navigator.pop();
+    final route = dialogRoute;
+    // Already gone (popped by someone else, or never built): nothing to
+    // close, and the routes underneath must be left alone.
+    if (navigator.mounted && route != null && route.isActive) {
+      if (route.isCurrent) {
+        navigator.pop();
+      } else {
+        // Something was pushed over the dialog while the task ran:
+        // remove the dialog from beneath it instead of popping that
+        // route and stranding the dialog.
+        navigator.removeRoute(route);
+      }
+    }
   }
 }
