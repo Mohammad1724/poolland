@@ -48,6 +48,12 @@ void main() {
     expect(done(), isTrue, reason: 'condition not met after bounded pumps');
   }
 
+  // A popped/removed dialog route stays in the overlay until its exit
+  // animation finalizes on a later frame, so a single fixed-duration
+  // pump can still see it. Wait (bounded) for it to actually leave.
+  Future<void> pumpUntilGone(WidgetTester tester) =>
+      pumpUntil(tester, () => dialog.evaluate().isEmpty);
+
   testWidgets('closes itself when the task succeeds', (tester) async {
     final context = await pumpHome(tester);
     final task = Completer<int>();
@@ -63,7 +69,7 @@ void main() {
     unawaited(result.then((v) => value = v));
     task.complete(42);
     await pumpUntil(tester, () => value != null);
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpUntilGone(tester);
     expect(value, 42);
     expect(dialog, findsNothing);
     expect(find.text('home'), findsOneWidget);
@@ -84,7 +90,7 @@ void main() {
     );
     await pumpUntil(tester, () => error != null);
     expect(error, isStateError);
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpUntilGone(tester);
     expect(dialog, findsNothing);
     expect(find.text('home'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -115,15 +121,17 @@ void main() {
     unawaited(result.then((_) => finished = true));
     task.complete();
     await pumpUntil(tester, () => finished);
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpUntilGone(tester);
     // The dialog removed itself from beneath; the covering route and
     // the page under it are untouched.
     expect(dialog, findsNothing);
     expect(find.text('over'), findsOneWidget);
 
     Navigator.of(context, rootNavigator: true).pop();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpUntil(
+      tester,
+      () => find.text('home').evaluate().isNotEmpty,
+    );
     expect(find.text('home'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -151,7 +159,7 @@ void main() {
 
     // Something else closes the dialog before the task ends.
     Navigator.of(context, rootNavigator: true).pop();
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpUntilGone(tester);
     expect(dialog, findsNothing);
     expect(find.text('page'), findsOneWidget);
 
@@ -160,6 +168,7 @@ void main() {
     task.complete();
     await pumpUntil(tester, () => finished);
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
     // The blind pop used to take 'page' with it here.
     expect(find.text('page'), findsOneWidget);
     expect(tester.takeException(), isNull);
