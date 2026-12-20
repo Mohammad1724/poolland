@@ -54,6 +54,15 @@ void main() {
   Future<void> pumpUntilGone(WidgetTester tester) =>
       pumpUntil(tester, () => dialog.evaluate().isEmpty);
 
+  // A pushed page route is offstage until its entrance transition
+  // finishes, and a fixed pump of exactly the transition duration
+  // lands on the boundary frame where it is still offstage (the
+  // 'page' route was built but find.text saw nothing). Wait
+  // (bounded) for the finder to actually match instead of guessing
+  // a duration.
+  Future<void> pumpUntilFound(WidgetTester tester, Finder finder) =>
+      pumpUntil(tester, () => finder.evaluate().isNotEmpty);
+
   testWidgets('closes itself when the task succeeds', (tester) async {
     final context = await pumpHome(tester);
     final task = Completer<int>();
@@ -114,7 +123,7 @@ void main() {
         builder: (_) => const Scaffold(body: Text('over')),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpUntilFound(tester, find.text('over'));
     expect(find.text('over'), findsOneWidget);
 
     var finished = false;
@@ -145,7 +154,7 @@ void main() {
         builder: (_) => const Scaffold(body: Text('page')),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 300));
+    await pumpUntilFound(tester, find.text('page'));
     expect(find.text('page'), findsOneWidget);
 
     final task = Completer<void>();
