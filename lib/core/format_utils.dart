@@ -433,6 +433,26 @@ double? tryParseAmount(String input) {
 /// instead of silently recording a different amount.
 double parseAmount(String input) => tryParseAmount(input) ?? 0;
 
+/// Parse a plain decimal quantity (a data volume in GB), or null when
+/// invalid. Unlike [tryParseAmount] there is no thousands grouping: in a
+/// GB field `1.500` is one and a half gigabytes, not 1500 — the money
+/// parser's dot-grouping rule turned a typed 1.5 GB plan into 1500 GB.
+/// A single `.`, `,` or `٫` is the decimal separator; Persian/Arabic
+/// digits are accepted, grouping separators are not.
+double? tryParseDecimalQuantity(String input) {
+  var s = input.trim().replaceAll('\u200c', '');
+  if (s.isEmpty) return null;
+  const fa = '۰۱۲۳۴۵۶۷۸۹';
+  const ar = '٠١٢٣٤٥٦٧٨٩';
+  for (var i = 0; i < 10; i++) {
+    s = s.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+  }
+  if (!RegExp(r'^[+-]?([0-9]+([.,٫][0-9]+)?|[.,٫][0-9]+)$').hasMatch(s)) {
+    return null;
+  }
+  return double.tryParse(s.replaceAll(RegExp(r'[.,٫]'), '.'));
+}
+
 /// Group a number using Persian digits when needed.
 String faNumber(num value, {int decimals = 0}) =>
     Fmt.number(value, decimals: decimals, persian: true);

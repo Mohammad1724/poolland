@@ -190,15 +190,36 @@ void main() {
   });
 
   group('H3 safety copy', () {
-    test('wipe keeps the PIN and can be undone', () async {
+    test('wipe keeps the PIN and leaves no safety copy behind', () async {
       await repo.addCustomer(name: 'Keep me');
       await repo.setPin('1234');
       await repo.wipeAll();
       expect(repo.customers, isEmpty);
       expect(repo.hasAppLock, isTrue, reason: 'wipe must not drop the PIN');
-      expect((await repo.safetyCopyInfo())?.reason, 'wipe');
+      // The copy guards the wipe itself only: a finished wipe must not
+      // leave a full copy of the erased ledger on the phone.
+      expect(await repo.safetyCopyInfo(), isNull);
+      expect(repo.safetyCopy, isNull);
+      expect(await repo.restoreSafetyCopy(), isFalse);
+      expect(repo.customers, isEmpty);
+    });
+
+    test('restore keeps a visible, deletable safety copy', () async {
+      await repo.addCustomer(name: 'Before restore');
+      final data = backup();
+      await repo.addCustomer(name: 'Added later');
+      await repo.importData(data);
+      expect(repo.customers.single.name, 'Before restore');
+      // The pre-restore state is kept as an undo, and the repository
+      // cache Settings reads from knows about it.
+      expect((await repo.safetyCopyInfo())?.reason, 'restore');
+      expect(repo.safetyCopy?.reason, 'restore');
       expect(await repo.restoreSafetyCopy(), isTrue);
-      expect(repo.customers.single.name, 'Keep me');
+      expect(repo.customers, hasLength(2));
+      await repo.deleteSafetyCopy();
+      expect(await repo.safetyCopyInfo(), isNull);
+      expect(repo.safetyCopy, isNull);
+      expect(await repo.restoreSafetyCopy(), isFalse);
     });
 
     test('an interrupted restore is rolled back on next start', () async {
@@ -212,6 +233,8 @@ void main() {
       repo = AppRepository(store: store);
       expect(store.recoveredInterruptedOperation, 'restore');
       expect(repo.customers.single.name, 'Original');
+      // The guard copy is deleted once the rollback has landed.
+      expect(await repo.safetyCopyInfo(), isNull);
 
       // The marker is cleared: the next start does not roll back again.
       await repo.addCustomer(name: 'New');
@@ -234,14 +257,20 @@ void main() {
       expect(store.transactions.containsKey('bad'), isTrue);
       final exported = backup();
       expect(exported['quarantined'], hasLength(2));
-      // The rest of the file still restores.
-      await repo.importData(exported);
+      // The rest of the file still restores, and the report counts the
+      // unreadable records it could not load back.
+      final report = await repo.importData(exported);
+      expect(
+        report.repairs['Unreadable records in the file were not restored'],
+        2,
+      );
       expect(repo.customers.single.name, 'Fine');
     });
   });
 
   group('M2 legacy refund migration', () {
-    test('legacy refunds covering debt become debt cancellations', () async {
+    test('legacy refunds are preserved exactly and listed for review',
+        () async {
       final c = await repo.addCustomer(name: 'Old');
       final legacy = DateTime.utc(2026, 10, 5);
       Txn row(String id, TxnKind kind, double amount, int day) => Txn(
@@ -254,20 +283,38 @@ void main() {
         createdAt: legacy,
       );
       await store.putTxn(row('sale', TxnKind.income, 300, 1));
+      // Fully covered by the outstanding debt — the old migration
+      // guessed "debt cancellation" and flipped this row, erasing a
+      // possible cash outflow from a closed month.
       await store.putTxn(row('cancel', TxnKind.refund, 300, 2));
       await store.putTxn(row('extra', TxnKind.refund, 50, 3));
       await store.meta.put('dataSchema', 1);
       await store.ensureSeeded();
       await repo.reload();
 
+      // Nothing is rewritten: dates, amounts and cash/credit flags are
+      // exactly as recorded, so closed-month profit cannot move.
       final cancel = repo.transactions.firstWhere((t) => t.id == 'cancel');
-      expect(cancel.credit, isTrue);
-      expect(repo.balanceOf(c), 0);
-      expect(repo.legacyRefundsToReview.map((t) => t.id), [
-        'extra',
-      ], reason: 'not covered by debt: ambiguous, left for review');
+      expect(cancel.credit, isFalse);
+      expect(cancel.date, DateTime(2026, 10, 2));
+      expect(cancel.amount, 300);
+      expect(repo.summary().refunds, 350);
+      expect(repo.balanceOf(c), 300);
+      // Both legacy refunds await the user's decision instead.
+      expect(
+        repo.legacyRefundsToReview.map((t) => t.id),
+        unorderedEquals(['cancel', 'extra']),
+      );
       expect(store.dataSchema, LocalStore.currentDataSchema);
       expect(backup()['dataSchema'], LocalStore.currentDataSchema);
+
+      // The user decides: this one really was a debt cancellation.
+      // Saving it from the edit page applies the change and clears it
+      // from the review list.
+      await repo.updateTxn(cancel.copyWith(credit: true));
+      expect(repo.legacyRefundsToReview.map((t) => t.id), ['extra']);
+      expect(repo.balanceOf(c), 0);
+      expect(repo.summary().refunds, 50);
     });
   });
 
@@ -280,6 +327,17 @@ void main() {
       expect(tryParseAmount('20.5'), 20.5);
       expect(tryParseAmount('۳۵۰٫۰۰۰'), 350);
       expect(tryParseAmount('1.2.3'), isNull);
+    });
+
+    test('GB quantities are decimals, never thousands groups', () {
+      expect(tryParseDecimalQuantity('1.500'), 1.5);
+      expect(tryParseDecimalQuantity('1,500'), 1.5);
+      expect(tryParseDecimalQuantity('42.5'), 42.5);
+      expect(tryParseDecimalQuantity('۵۰'), 50);
+      expect(tryParseDecimalQuantity('۱٫۵'), 1.5);
+      expect(tryParseDecimalQuantity('1.250.000'), isNull);
+      expect(tryParseDecimalQuantity('1,500,000'), isNull);
+      expect(tryParseDecimalQuantity(''), isNull);
     });
   });
 

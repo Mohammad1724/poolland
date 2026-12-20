@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show compute;
@@ -23,6 +24,7 @@ import 'customer_detail_page.dart';
 import 'design.dart';
 import 'forms/budget_recurring_sheets.dart';
 import 'forms/plan_edit_page.dart';
+import 'forms/transaction_edit_page.dart';
 import 'gesture_tour.dart';
 import 'lock/pin_setup_page.dart';
 import 'motion_kit.dart';
@@ -785,6 +787,10 @@ class SettingsPage extends StatelessWidget {
                     subtitle: 'All current data will be replaced with the selected file',
                     onTap: () => _restore(context, repo),
                   ),
+                  // Safety copy / unreadable records / legacy refunds:
+                  // data-safety outcomes the user must be able to see
+                  // and act on, not silent state.
+                  _DataNoticeTiles(repo: repo),
                 ],
               ),
             ),
@@ -808,7 +814,7 @@ class SettingsPage extends StatelessWidget {
                       final ok = await confirmDialog(
                         context,
                         title: 'Sample data'.tr,
-                        message: 'Current data will be erased and replaced with sample data. Continue?'
+                        message: 'Current data will be erased and replaced with sample data, including the safety copy kept from before the last restore. Continue?'
                             .tr,
                         okLabel: 'Continue'.tr,
                       );
@@ -831,7 +837,7 @@ class SettingsPage extends StatelessWidget {
                       final ok = await confirmDialog(
                         context,
                         title: 'Erase all data'.tr,
-                        message: 'All customers, subscriptions, and transactions will be deleted. Back up your data first.'
+                        message: 'All customers, subscriptions, and transactions will be deleted, including the safety copy kept from before the last restore. Back up your data first.'
                             .tr,
                         okLabel: 'Clear',
                         danger: true,
@@ -1137,14 +1143,45 @@ class SettingsPage extends StatelessWidget {
         okLabel: 'Restore',
       );
       if (!ok) return;
-      await repo.importData(data);
+      final report = await repo.importData(data);
       await _syncSmsArrivalRuleHints(repo);
       await repo.refreshNotificationPermission();
       if (repo.settings.dailyReminder && !repo.notificationPermissionGranted) {
         await reminder.requestPermission();
         await repo.refreshNotificationPermission();
       }
-      if (context.mounted) showSnack(context, 'Backup restored');
+      if (!context.mounted) return;
+      // A restore that had to repair anything, left unreadable
+      // records behind, or brought in old refunds needing review must
+      // say so — a plain "restored" hid all three. The safety copy of
+      // the pre-restore data is mentioned too, so its retention is
+      // never invisible (it can be undone or deleted above).
+      final quarantined = repo.quarantinedRecords.length;
+      final legacyRefunds = repo.legacyRefundsToReview.length;
+      if (!report.hadRepairs && quarantined == 0 && legacyRefunds == 0) {
+        showSnack(context, 'Backup restored');
+        return;
+      }
+      final lines = <String>[
+        if (report.hadRepairs) ...[
+          'The backup was restored, with these repairs:'.tr,
+          for (final entry in report.repairs.entries)
+            '• ${entry.key.tr} (${Fmt.number(entry.value)})',
+        ],
+        if (quarantined > 0)
+          '{count} records could not be read and were skipped. They are kept on the device and included in exports.'
+              .trArgs({'count': quarantined}),
+        if (legacyRefunds > 0)
+          '{count} old refunds need your review in Settings, under Backup and data.'
+              .trArgs({'count': legacyRefunds}),
+        'A copy of the data from before this restore is kept in Settings, under Backup and data, where you can undo the restore or delete the copy.'
+            .tr,
+      ];
+      await _infoDialog(
+        context,
+        title: 'Backup restored'.tr,
+        message: lines.join('\n'),
+      );
     } catch (e) {
       if (context.mounted) {
         showSnack(
@@ -1157,6 +1194,252 @@ class SettingsPage extends StatelessWidget {
       }
     }
   }
+}
+
+/// A one-button information dialog (already-translated [title] and
+/// [message]).
+Future<void> _infoDialog(
+  BuildContext context, {
+  required String title,
+  required String message,
+}) => showDialog<void>(
+  context: context,
+  builder: (ctx) => AlertDialog(
+    title: Text(title),
+    content: SingleChildScrollView(
+      child: Text(message, style: const TextStyle(height: 1.7)),
+    ),
+    actions: [
+      FilledButton(
+        onPressed: () => Navigator.pop(ctx),
+        child: Text('Got it'.tr),
+      ),
+    ],
+  ),
+);
+
+/// Data-safety notices in the Backup card: the pre-restore safety copy
+/// (visible, undoable, deletable — never retained invisibly), records
+/// that could not be read, and legacy refunds awaiting the user's
+/// decision. Each tile appears only when it applies.
+class _DataNoticeTiles extends StatefulWidget {
+  const _DataNoticeTiles({required this.repo});
+
+  final AppRepository repo;
+
+  @override
+  State<_DataNoticeTiles> createState() => _DataNoticeTilesState();
+}
+
+class _DataNoticeTilesState extends State<_DataNoticeTiles> {
+  @override
+  void initState() {
+    super.initState();
+    // The cached copy info may predate this session (a restore in an
+    // earlier run); refresh once when Settings first shows.
+    unawaited(widget.repo.refreshSafetyCopyInfo());
+  }
+
+  Widget _tile(
+    BuildContext context, {
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    onTap: onTap,
+    leading: _SettingIconBadge(icon: icon, color: color),
+    title: Text(
+      title,
+      style: const TextStyle(
+        fontSize: FontSizes.body,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+    subtitle: Text(
+      subtitle,
+      style: const TextStyle(fontSize: FontSizes.caption),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = widget.repo;
+    final semantic = SemanticColors.of(context);
+    final safety = repo.safetyCopy;
+    final quarantined = repo.quarantinedRecords.length;
+    final legacyRefunds = repo.legacyRefundsToReview;
+    final tiles = <Widget>[
+      if (safety != null)
+        _tile(
+          context,
+          icon: Icons.history_rounded,
+          color: semantic.warning,
+          title: 'Safety copy'.tr,
+          subtitle: 'Taken {date}. Tap to restore it or delete it.'
+              .trArgs({'date': J.dLong(safety.at)}),
+          onTap: () => _showSafetyCopyDialog(context, repo),
+        ),
+      if (quarantined > 0)
+        _tile(
+          context,
+          icon: Icons.warning_amber_rounded,
+          color: semantic.expense,
+          title: 'Unreadable records'.tr,
+          subtitle:
+              '{count} records could not be read and were skipped. They are kept on the device and included in exports.'
+                  .trArgs({'count': quarantined}),
+          onTap: () => _infoDialog(
+            context,
+            title: 'Unreadable records'.tr,
+            message:
+                'These records could not be read, so they are not shown in the app. They are still kept on the device untouched and are included in backup exports, so nothing has been deleted.'
+                    .tr,
+          ),
+        ),
+      if (legacyRefunds.isNotEmpty)
+        _tile(
+          context,
+          icon: Icons.currency_exchange_rounded,
+          color: semantic.warning,
+          title: 'Old refunds to review'.tr,
+          subtitle:
+              '{count} refunds from before the refund change were left exactly as recorded. Tap to review them.'
+                  .trArgs({'count': legacyRefunds.length}),
+          onTap: () => _showLegacyRefundsDialog(context, repo),
+        ),
+    ];
+    if (tiles.isEmpty) return const SizedBox.shrink();
+    return Column(
+      children: [
+        for (final tile in tiles) ...[
+          Divider(color: Theme.of(context).dividerColor),
+          tile,
+        ],
+      ],
+    );
+  }
+}
+
+Future<void> _showSafetyCopyDialog(
+  BuildContext context,
+  AppRepository repo,
+) async {
+  final action = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Safety copy'.tr),
+      content: Text(
+        'This copy holds all data as it was when it was taken, before the last restore or an interrupted operation. Restoring it replaces the current data. Deleting it gives up that undo.'
+            .tr,
+        style: const TextStyle(height: 1.7),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: Text('Cancel'.tr),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, 'delete'),
+          child: Text('Delete copy'.tr),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, 'restore'),
+          child: Text('Restore copy'.tr),
+        ),
+      ],
+    ),
+  );
+  if (!context.mounted || action == null) return;
+  if (action == 'delete') {
+    await repo.deleteSafetyCopy();
+    if (context.mounted) showSnack(context, 'Safety copy deleted');
+    return;
+  }
+  final ok = await confirmDialog(
+    context,
+    title: 'Restore copy'.tr,
+    message:
+        'Replace the current data with this safety copy?'
+            .tr,
+    okLabel: 'Restore',
+    danger: true,
+  );
+  if (!ok || !context.mounted) return;
+  final restored = await repo.restoreSafetyCopy();
+  await _syncSmsArrivalRuleHints(repo);
+  if (!context.mounted) return;
+  showSnack(
+    context,
+    restored ? 'Safety copy restored' : 'No safety copy found',
+    error: !restored,
+  );
+}
+
+Future<void> _showLegacyRefundsDialog(
+  BuildContext context,
+  AppRepository repo,
+) async {
+  final refunds = repo.legacyRefundsToReview;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Old refunds to review'.tr),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'A cash refund used to reduce the customer balance as well. These old refunds were not changed, because the app cannot know whether each one was cash handed back or a debt cancellation. Open each one, choose the right kind, and save.'
+                  .tr,
+              style: const TextStyle(height: 1.7),
+            ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final t in refunds)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(repo.customerName(t.customerId)),
+                      subtitle: Text(
+                        '${J.d(t.date)} • '
+                        '${Money.text(t.amount, currency: t.currency)}',
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                      ),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                TransactionEditPage(existing: t),
+                          ),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: Text('Got it'.tr),
+        ),
+      ],
+    ),
+  );
 }
 
 class _DataSummaryRow extends StatelessWidget {
@@ -1567,11 +1850,17 @@ class RatesPage extends StatelessWidget {
                         onPressed: () async {
                           // A currency with records denominated in it
                           // cannot be removed: those amounts would lose
-                          // their definition and silently re-rate.
+                          // their definition and silently re-rate. USD
+                          // and EUR are also kept even when unused,
+                          // because a bank SMS can arrive in them —
+                          // say which lock applies instead of claiming
+                          // an unused currency is in use.
                           if (repo.currencyInUse(c.code)) {
                             showSnack(
                               context,
-                              'This currency is in use and cannot be removed.',
+                              repo.currencyUsedByRecords(c.code)
+                                  ? 'This currency is in use and cannot be removed.'
+                                  : 'This currency is kept because bank SMS messages can be in it.',
                               error: true,
                             );
                             return;

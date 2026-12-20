@@ -138,14 +138,24 @@ class _ContactEditPageState extends State<ContactEditPage> {
               tooltip: 'Delete'.tr,
               onPressed: () async {
                 final repo = context.read<AppRepository>();
-                final count = repo.txnsOfCustomer(widget.existing!.id).length;
+                // What deleteCustomer actually does: subscriptions are
+                // deleted, transactions are kept and unlinked. The
+                // dialog must say exactly that, with counts from both
+                // scopes (customerDeletionImpact), not the business
+                // list this page happens to show.
+                final impact = repo.customerDeletionImpact(
+                  widget.existing!.id,
+                );
                 final ok = await confirmDialog(
                   context,
                   title: 'Delete contact'.tr,
-                  message: count > 0
-                      ? 'This contact has {count} transactions. Deleting them will also delete all of those transactions. Continue?'
-                            .trArgs({'count': count})
-                      : 'Delete this contact?',
+                  message:
+                      'Delete customer "{name}"? Their {subscriptions} subscriptions will be deleted. Their {transactions} transactions will be kept and unlinked, so past profit and cash do not change. This cannot be undone.'
+                          .trArgs({
+                            'name': widget.existing!.name,
+                            'subscriptions': impact.subscriptions,
+                            'transactions': impact.transactions,
+                          }),
                   okLabel: 'Delete'.tr,
                   danger: true,
                 );
@@ -158,7 +168,13 @@ class _ContactEditPageState extends State<ContactEditPage> {
                 // Pop first, then speak: the confirmation belongs to the list
                 // the user is going back to, not to the page going away.
                 navigator.pop();
-                showMessengerSnack(messenger, 'Contact deleted');
+                showMessengerSnack(
+                  messenger,
+                  impact.transactions > 0
+                      ? 'Contact deleted. {count} transactions were kept.'
+                            .trArgs({'count': impact.transactions})
+                      : 'Contact deleted',
+                );
               },
               icon: const Icon(Icons.delete_outline_rounded),
             ),

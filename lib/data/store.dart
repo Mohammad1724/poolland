@@ -6,7 +6,6 @@ import 'package:uuid/uuid.dart';
 
 import '../core/sms/bank_rules.dart';
 import '../core/sms/sms_models.dart';
-import 'ledger.dart';
 import 'models.dart';
 
 /// What a restore had to repair to load a backup.
@@ -299,7 +298,9 @@ class LocalStore {
   ///
   /// * 1 — original data.
   /// * 2 — cash refunds (`credit == false`) no longer reduce a contact's
-  ///   balance (commit 604fae4); legacy refunds are migrated.
+  ///   balance (commit 604fae4); legacy refunds are listed for the user
+  ///   to review, never rewritten by guessing (see
+  ///   [_migrateLegacyRefunds]).
   static const int currentDataSchema = 2;
   static const _dataSchemaKey = 'dataSchema';
   static const legacyRefundReviewKey = 'legacyRefundReviewIds';
@@ -325,65 +326,40 @@ class LocalStore {
   }
 
   Future<void> clearLegacyRefundReview(String txnId) async {
-    final ids = loadLegacyRefundReviewIds().where((e) => e != txnId).toList();
-    await meta.put(legacyRefundReviewKey, ids);
+    final current = loadLegacyRefundReviewIds();
+    if (!current.contains(txnId)) return;
+    await meta.put(
+      legacyRefundReviewKey,
+      current.where((e) => e != txnId).toList(),
+    );
   }
 
   /// Schema 1 → 2. Under the old rules a cash refund also reduced the
   /// contact's balance, so users cancelled unpaid debt with it. Under the
   /// new rules such a row leaves the debt in place *and* counts as cash
-  /// out. A legacy refund that was fully covered by the debt outstanding
-  /// at that moment can only have been a debt cancellation, so it becomes
-  /// a credit refund (balance down, no cash). Any other legacy refund is
-  /// ambiguous; it is left unchanged and listed for review.
+  /// out. Which of the two a given legacy refund really was cannot be
+  /// known from the data: a refund fully covered by the outstanding debt
+  /// may still have been cash handed back (the customer had paid part of
+  /// a larger debt, say), and flipping it to a debt cancellation would
+  /// silently erase a cash outflow from a closed month and change that
+  /// month's profit. So the migration rewrites **nothing** — every
+  /// legacy refund keeps its exact date, amount and cash/credit flag —
+  /// and only records their ids for review. The user decides each one
+  /// (Settings lists them; opening and saving the row clears it), which
+  /// is the only evidence that can settle the question.
   Future<void> _migrateLegacyRefunds() async {
-    final txns = loadTxns()
-        .where((t) => t.scope != TxnScope.personal && t.customerId != null)
-        .toList();
-    final legacy = txns.where(
+    final legacy = loadTxns().where(
       (t) =>
+          t.scope != TxnScope.personal &&
+          t.customerId != null &&
           t.kind == TxnKind.refund &&
           !t.credit &&
           t.createdAt.toUtc().isBefore(legacyRefundCutoff),
     );
     if (legacy.isEmpty) return;
-    final customersById = {for (final c in loadCustomers()) c.id: c};
-    final byCustomer = <String, List<Txn>>{};
-    for (final t in txns) {
-      (byCustomer[t.customerId!] ??= []).add(t);
-    }
     final review = <String>[...loadLegacyRefundReviewIds()];
-    for (final entry in byCustomer.entries) {
-      if (!entry.value.any(
-        (t) =>
-            t.kind == TxnKind.refund &&
-            !t.credit &&
-            t.createdAt.toUtc().isBefore(legacyRefundCutoff),
-      )) {
-        continue;
-      }
-      final list = entry.value
-        ..sort((a, b) {
-          final d = a.date.compareTo(b.date);
-          return d != 0 ? d : a.createdAt.compareTo(b.createdAt);
-        });
-      var running = customersById[entry.key]?.openingBalance ?? 0;
-      for (final t in list) {
-        var row = t;
-        final isLegacy =
-            t.kind == TxnKind.refund &&
-            !t.credit &&
-            t.createdAt.toUtc().isBefore(legacyRefundCutoff);
-        if (isLegacy) {
-          if (running >= Ledger.base(t) - 0.5) {
-            row = t.copyWith(credit: true);
-            await putTxn(row);
-          } else if (!review.contains(t.id)) {
-            review.add(t.id);
-          }
-        }
-        running += Ledger.balanceEffect(row);
-      }
+    for (final t in legacy) {
+      if (!review.contains(t.id)) review.add(t.id);
     }
     await meta.put(legacyRefundReviewKey, review);
   }
@@ -634,8 +610,12 @@ class LocalStore {
   ///
   /// A persistent safety copy of every box is written first, and an
   /// in-progress marker is kept until the wipe has finished, so a wipe
-  /// killed half-way is rolled back on the next start and a finished one
-  /// can still be undone with [restoreSafetyCopy].
+  /// killed half-way is rolled back on the next start. The copy guards
+  /// the operation itself only: once the wipe has succeeded it is
+  /// deleted, so "erase all data" really erases — a full copy of the
+  /// erased ledger must not linger on the phone invisibly and forever.
+  /// (A restore keeps its copy instead, as an undo the user can see and
+  /// delete in Settings; see [safetyCopyInfo].)
   ///
   /// The app lock (PIN hash, biometrics, wrong-PIN throttle) and the
   /// device notification sound belong to this phone and survive: wiping
@@ -658,7 +638,10 @@ class LocalStore {
       ),
     );
     await _savePinAttemptState(pinAttempts);
-    await _finishSafeOperation();
+    // Success: the guard copy goes with the data it guarded. If this
+    // delete fails the error propagates rather than leaving a full
+    // copy of the erased ledger behind silently.
+    await _finishSafeOperation(deleteCopy: true);
   }
 
   List<Box> get _allBoxes => [
@@ -720,10 +703,27 @@ class LocalStore {
     });
   }
 
-  Future<void> _finishSafeOperation() => _withSafetyBox((box) async {
-    await box.delete(_safetyInProgressKey);
-    await box.flush();
-  });
+  /// Clear the in-progress marker. With [deleteCopy] the copy itself is
+  /// deleted too (a finished wipe/demo load — see [clearAll]); without
+  /// it the copy stays as the visible, deletable undo of a restore.
+  Future<void> _finishSafeOperation({bool deleteCopy = false}) =>
+      _withSafetyBox((box) async {
+        await box.delete(_safetyInProgressKey);
+        if (deleteCopy) await box.delete(_safetyCopyKey);
+        await box.flush();
+      });
+
+  /// Delete the safety copy (the pre-restore undo shown in Settings).
+  /// The in-progress marker is left alone: it only exists while an
+  /// operation is running, and deleting it here would disarm the
+  /// interrupted-operation rollback.
+  Future<void> deleteSafetyCopy() async {
+    if (!await Hive.boxExists(boxSafety)) return;
+    await _withSafetyBox((box) async {
+      await box.delete(_safetyCopyKey);
+      await box.flush();
+    });
+  }
 
   /// When and why the latest safety copy was taken, or null.
   Future<({String reason, DateTime at})?> safetyCopyInfo() async {
@@ -741,8 +741,8 @@ class LocalStore {
   }
 
   /// Put every box back exactly as it was in the latest safety copy
-  /// (undo the last restore, wipe or demo load). Returns false when
-  /// there is no copy.
+  /// (undo the last restore, or roll back an interrupted operation).
+  /// Returns false when there is no copy.
   Future<bool> restoreSafetyCopy() async {
     if (!await Hive.boxExists(boxSafety)) return false;
     final raw = await _withSafetyBox((box) async => box.get(_safetyCopyKey));
@@ -758,17 +758,22 @@ class LocalStore {
   }
 
   /// Called at open: if a restore/wipe/demo load was interrupted (its
-  /// marker is still set), roll back to the copy taken before it.
+  /// marker is still set), roll back to the copy taken before it. Once
+  /// the rollback has landed the copy has done its job and is deleted
+  /// with the marker, so it does not linger as an invisible duplicate
+  /// of the ledger. (Dying mid-rollback keeps both, and the next start
+  /// retries.)
   Future<void> recoverInterruptedOperation() async {
     if (!await Hive.boxExists(boxSafety)) return;
     final marker = await _withSafetyBox(
       (box) async => box.get(_safetyInProgressKey),
     );
     if (marker is! Map) return;
-    if (await restoreSafetyCopy()) {
+    final rolledBack = await restoreSafetyCopy();
+    if (rolledBack) {
       recoveredInterruptedOperation = '${marker['reason'] ?? ''}';
     }
-    await _finishSafeOperation();
+    await _finishSafeOperation(deleteCopy: rolledBack);
   }
 
   // ---------- Backups ----------
@@ -792,7 +797,9 @@ class LocalStore {
     'recurring': loadRecurring().map((e) => e.toMap()).toList(),
     'quickExpenses': loadQuickExpenses().map((e) => e.toMap()).toList(),
     // Records that could not be decoded are carried verbatim so an
-    // export never silently drops data. Restore ignores this section.
+    // export never silently drops data. Restore cannot load them back
+    // (that is why they are quarantined) but counts them in its report
+    // instead of dropping them silently.
     if (_quarantine.isNotEmpty)
       'quarantined': [
         for (final q in _quarantine.values)
@@ -854,6 +861,15 @@ class LocalStore {
   Future<RestoreReport> importAll(Map<String, dynamic> data) async {
     final repairs = <String, int>{};
     void repaired(String what) => repairs[what] = (repairs[what] ?? 0) + 1;
+    // Undecodable records the exporter carried verbatim (see
+    // [exportAll]) cannot be loaded back; count them so the restore
+    // report tells the user they were not restored.
+    final quarantinedInFile = data['quarantined'];
+    if (quarantinedInFile is List) {
+      for (var i = 0; i < quarantinedInFile.length; i++) {
+        repaired('Unreadable records in the file were not restored');
+      }
+    }
     if (data['app'] != 'vpn_ledger') {
       throw const FormatException('This file is not a Poolland backup.');
     }

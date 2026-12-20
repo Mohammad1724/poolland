@@ -867,22 +867,36 @@ class CustomerDetailPage extends StatelessWidget {
               showSnack(context, 'Statement created');
             }
           case 'delete':
+            // deleteCustomer deletes the subscriptions but keeps the
+            // transactions, unlinked, so closed months do not change.
+            // Say that, with both-scope counts, instead of claiming
+            // everything is deleted.
+            final impact = repo.customerDeletionImpact(c.id);
             final ok = await confirmDialog(
               context,
               title: 'Delete customer'.tr,
               message:
-                  'Delete customer "{name}" with {transactions} transactions and {subscriptions} subscriptions? This cannot be undone.'
+                  'Delete customer "{name}"? Their {subscriptions} subscriptions will be deleted. Their {transactions} transactions will be kept and unlinked, so past profit and cash do not change. This cannot be undone.'
                       .trArgs({
                         'name': c.name,
-                        'transactions': txns.length,
-                        'subscriptions': subs.length,
+                        'subscriptions': impact.subscriptions,
+                        'transactions': impact.transactions,
                       }),
               okLabel: 'Delete'.tr,
               danger: true,
             );
-            if (!ok) return;
+            if (!ok || !context.mounted) return;
+            final messenger = ScaffoldMessenger.of(context);
+            final navigator = Navigator.of(context);
             await repo.deleteCustomer(c.id);
-            if (context.mounted) Navigator.pop(context);
+            navigator.pop();
+            showMessengerSnack(
+              messenger,
+              impact.transactions > 0
+                  ? 'Contact deleted. {count} transactions were kept.'
+                        .trArgs({'count': impact.transactions})
+                  : 'Contact deleted',
+            );
         }
       },
       // Order by how often each is used; delete sits alone below a

@@ -1527,6 +1527,10 @@ class AppRepository extends ChangeNotifier {
   Future<void> updateTxn(Txn t) async {
     _checkTxnCurrency(t);
     await store.putTxn(t);
+    // Saving a legacy refund from its edit page is the review the
+    // migration asked for: the user has confirmed cash vs debt
+    // cancellation, so it leaves the review list.
+    await store.clearLegacyRefundReview(t.id);
     final idx = transactions.indexWhere((e) => e.id == t.id);
     if (idx >= 0) {
       transactions = [...transactions]
@@ -1541,6 +1545,7 @@ class AppRepository extends ChangeNotifier {
 
   Future<void> deleteTxn(String id) async {
     await store.deleteTxn(id);
+    await store.clearLegacyRefundReview(id);
     transactions = transactions.where((t) => t.id != id).toList();
     notifyListeners();
   }
@@ -2143,6 +2148,12 @@ class AppRepository extends ChangeNotifier {
   bool currencyInUse(String code) =>
       code == settings.baseCurrency ||
       smsCurrencies.contains(code) ||
+      currencyUsedByRecords(code);
+
+  /// Whether a stored record denominates money in [code] (the part of
+  /// [currencyInUse] the user can see in their data, as opposed to the
+  /// base/SMS locks — the UI words the refusal differently for each).
+  bool currencyUsedByRecords(String code) =>
       transactions.any((t) => t.currency == code) ||
       subscriptions.any((s) => s.currency == code) ||
       plans.any((p) => p.currency == code) ||
@@ -3041,6 +3052,9 @@ class AppRepository extends ChangeNotifier {
     // sync will not resurrect reviewed messages either.
     smsSuggestions = [];
     await reload();
+    // The restore left a safety copy of the pre-restore ledger as an
+    // undo; Settings shows it (and can delete it) from this cache.
+    await refreshSafetyCopyInfo();
     // Scheduled notifications follow the restored settings and
     // contacts: the daily reminder is (re)armed or cancelled, and
     // payment-promise reminders are re-armed.
@@ -3064,31 +3078,66 @@ class AppRepository extends ChangeNotifier {
   String? get recoveredInterruptedOperation =>
       _store?.recoveredInterruptedOperation;
 
-  /// Legacy refunds the refund-semantics migration could not classify;
-  /// they are unchanged and should be reviewed by the user.
+  /// Legacy refunds from before the refund-semantics change. The
+  /// migration deliberately did not guess whether each was cash handed
+  /// back or a debt cancellation, so they are unchanged and listed for
+  /// the user to review; editing (or deleting) one clears it.
   List<Txn> get legacyRefundsToReview {
     final ids = store.loadLegacyRefundReviewIds().toSet();
     if (ids.isEmpty) return const [];
     return transactions.where((t) => ids.contains(t.id)).toList();
   }
 
-  /// When and why the latest safety copy (taken before every restore,
-  /// wipe and demo load) was made, or null.
+  /// When and why the latest safety copy was taken, or null. Cached
+  /// for the Settings tile (reading it opens a Hive box, so it must not
+  /// happen on every rebuild); refreshed after every operation that
+  /// creates or deletes the copy, and on demand via
+  /// [refreshSafetyCopyInfo].
+  ({String reason, DateTime at})? safetyCopy;
+
+  Future<void> refreshSafetyCopyInfo() async {
+    if (_store == null) return;
+    // Best effort: this only feeds a Settings tile, so a failed read
+    // keeps the previous cache instead of surfacing as an error.
+    final ({String reason, DateTime at})? info;
+    try {
+      info = await store.safetyCopyInfo();
+    } catch (_) {
+      return;
+    }
+    if (info?.reason != safetyCopy?.reason || info?.at != safetyCopy?.at) {
+      safetyCopy = info;
+      notifyListeners();
+    }
+  }
+
+  /// When and why the latest safety copy (the pre-restore undo; a
+  /// wipe/demo copy is deleted when the operation succeeds) was made,
+  /// or null.
   Future<({String reason, DateTime at})?> safetyCopyInfo() =>
       store.safetyCopyInfo();
 
-  /// Undo the last restore, wipe or demo load from the safety copy.
+  /// Undo the last restore from the safety copy.
   Future<bool> restoreSafetyCopy() async {
     final ok = await store.restoreSafetyCopy();
     if (ok) {
       smsSuggestions = [];
       await reload();
     }
+    await refreshSafetyCopyInfo();
     return ok;
+  }
+
+  /// Delete the safety copy, giving up the pre-restore undo.
+  Future<void> deleteSafetyCopy() async {
+    await store.deleteSafetyCopy();
+    safetyCopy = null;
+    notifyListeners();
   }
 
   Future<void> wipeAll() async {
     await store.clearAll(reason: 'wipe');
+    safetyCopy = null;
     await reload();
   }
 
@@ -3098,6 +3147,7 @@ class AppRepository extends ChangeNotifier {
     // when replacing transactions with sample data.
     final settingsToKeep = settings;
     await store.clearAll(reason: 'demo');
+    safetyCopy = null;
     await store.saveSettings(settingsToKeep);
 
     // Synchronize memory with the database: clearAll() deletes data, and
