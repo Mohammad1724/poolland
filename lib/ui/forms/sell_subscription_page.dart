@@ -192,9 +192,10 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage>
       );
     } else if (widget.recordSale != null) {
       // Link prefill: panel facts (username's customer, template,
-      // volume, expiry) filled in, money from the matched plan, and
-      // the payment left for the user to choose with the cash /
-      // credit / partial chips, exactly as a manual plan sale opens.
+      // volume, expiry) filled in, money from the matched plan.
+      // Payment defaults to credit (نسیه): a cash payment arrives
+      // as a bank SMS to record separately, so assuming cash here
+      // would double-count it. Tapping Cash still switches.
       final prefill = widget.recordSale!;
       final event = prefill.event;
       _contact = prefill.customer;
@@ -218,12 +219,12 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage>
         );
         _currency = plan.currency;
         _receiveCurrency = plan.currency;
-        _received.text = groupedNumber(
-          plan.price,
-          decimals: Money.decimals(_receiveCurrency),
-        );
-      } else if (event.templateName.isNotEmpty) {
-        _title.text = event.templateName;
+        _received.text = '0';
+      } else {
+        _received.text = '0';
+        if (event.templateName.isNotEmpty) {
+          _title.text = event.templateName;
+        }
       }
       // The panel's volume is the fact; the plan's is only a fallback
       // for a template that did not state one.
@@ -360,10 +361,17 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage>
           _manualEnd = false;
           _end = _computeEnd();
         }
-        _received.text = groupedNumber(
-          plan.price,
-          decimals: Money.decimals(_receiveCurrency),
-        );
+        // Auto-record defaults to credit; picking a plan for its
+        // price must not flip it to cash. Only a received amount
+        // the user already entered (cash/partial) carries over.
+        if (widget.recordSale == null) {
+          _received.text = groupedNumber(
+            plan.price,
+            decimals: Money.decimals(_receiveCurrency),
+          );
+        } else if (parseAmount(_received.text) <= 0) {
+          _received.text = '0';
+        }
         // Likewise the panel's stated volume outranks the plan's.
         final eventVolume = widget.recordSale?.event.volumeGb;
         _dataLimit.text = _volumeText(

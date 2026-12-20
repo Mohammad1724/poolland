@@ -781,11 +781,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('record_sale_record_evt-1')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('record_sale_banner')), findsOneWidget);
-      expect(find.text('Paid in full'), findsOneWidget);
-
-      // Choose credit in the existing sale form, then save.
-      await tester.tap(find.byKey(const ValueKey('sale_pay_credit_chip')));
-      await tester.pumpAndSettle();
+      // Auto-record defaults to credit (نسیه): cash arrives via
+      // bank SMS, so the form must not assume it was received.
+      expect(find.text('Paid in full'), findsNothing);
       expect(find.textContaining('customer debt:'), findsOneWidget);
       await tapReal(
         tester,
