@@ -627,7 +627,9 @@ class PdfService {
             .where((t) => Ledger.inRange(t.date, from, to))
             .toList()
           ..sort((a, b) => a.date.compareTo(b.date));
-    final balance = repo.balanceOf(customer);
+    // Today's balance, all time. Printed only as a separate, labelled
+    // box when it differs from the statement's own closing balance.
+    final balanceToday = repo.balanceOf(customer);
 
     String money(num v, {String? cur}) => formatMoney(
       v,
@@ -639,7 +641,7 @@ class PdfService {
     var running = customer.openingBalance;
     for (final t in repo.txnsOfCustomer(customer.id)) {
       if (t.date.isBefore(J.startOfDay(from))) {
-        running += Ledger.balanceEffect(t);
+        running += repo.balanceEffectOf(t);
       }
     }
     final opening = running;
@@ -647,7 +649,9 @@ class PdfService {
     final rows = <List<String>>[];
     var debitTotal = 0.0, creditTotal = 0.0;
     for (final t in txns) {
-      final effect = Ledger.balanceEffect(t);
+      // Same (revalued) basis as the balance shown in the app, so the
+      // statement's closing balance matches it for an all-time period.
+      final effect = repo.balanceEffectOf(t);
       running += effect;
       if (effect > 0) {
         debitTotal += effect;
@@ -670,6 +674,8 @@ class PdfService {
         money(running),
       ]);
     }
+
+    final closing = running;
 
     final doc = pw.Document(
       theme: pw.ThemeData.withFont(base: _regular, bold: _bold),
@@ -737,15 +743,25 @@ class PdfService {
                     ? Fmt.toFaDigits('${txns.length}')
                     : '${txns.length}',
               ),
+              // Opening + debits − credits = this, always: the closing
+              // balance at the end of the period, not today's balance
+              // (which also counts rows after the period).
               pdfBox(
-                label: balance >= 0
-                    ? 'Current balance (debit)'
-                    : 'Current balance (credit)',
-                value: money(balance.abs()),
-                color: balance >= 0
+                label: closing >= 0
+                    ? 'Balance at period end (debit)'
+                    : 'Balance at period end (credit)',
+                value: money(closing.abs()),
+                color: closing >= 0
                     ? const PdfColor.fromInt(0xFFDC2626)
                     : const PdfColor.fromInt(0xFF16A34A),
               ),
+              if ((balanceToday - closing).abs() >= 0.5)
+                pdfBox(
+                  label: balanceToday >= 0
+                      ? 'Current balance (debit)'
+                      : 'Current balance (credit)',
+                  value: money(balanceToday.abs()),
+                ),
             ],
           ),
           pw.SizedBox(height: 12),

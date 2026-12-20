@@ -347,10 +347,21 @@ class AppRepository extends ChangeNotifier {
   final Map<String, List<MonthPoint>> _seriesCache = {};
   final Map<String, Map<String, double>> _byCategoryCache = {};
 
-  /// Clears every cached aggregate when the data version has moved on.
+  /// The calendar day the cache was built on. Several aggregates
+  /// (alerts, active count, today's cash balance) depend on "today", so
+  /// an app left open past midnight must not keep yesterday's answers
+  /// until the next edit.
+  int _cacheDay = -1;
+
+  static int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+
+  /// Clears every cached aggregate when the data version has moved on
+  /// or the calendar day has changed.
   void _syncCache() {
-    if (_cacheVersion == _version) return;
+    final day = _dayKey(DateTime.now());
+    if (_cacheVersion == _version && _cacheDay == day) return;
     _cacheVersion = _version;
+    _cacheDay = day;
     _activeCustomers = null;
     _activePlans = null;
     _customersById = null;
@@ -543,16 +554,32 @@ class AppRepository extends ChangeNotifier {
   List<Txn> txnsOfCustomer(String customerId) =>
       Ledger.forCustomer(businessTxns, customerId);
 
+  /// Contact balance in the base currency, with foreign-currency rows
+  /// revalued at today's rates (see [Ledger.balanceBase]).
   double balanceOf(Customer c) =>
-      balancesMap()[c.id] ?? Ledger.customerBalance(c, businessTxns);
+      balancesMap()[c.id] ??
+      Ledger.customerBalance(c, businessTxns, rates: settings.currentRates);
 
+  /// Effect of [t] on its contact's balance, on the same (revalued)
+  /// basis as [balanceOf]. Statements must use this, not the snapshot
+  /// [Ledger.balanceEffect], or their running balance would not add up to
+  /// the balance shown everywhere else.
+  double balanceEffectOf(Txn t) =>
+      Ledger.balanceEffect(t, settings.currentRates);
+
+  /// When [c]'s current debt began, on the same basis as [balanceOf].
+  DateTime? debtSinceOf(Customer c) =>
+      Ledger.debtSince(c, businessTxns, rates: settings.currentRates);
+
+  /// Receivables and payables over **all** contacts, archived included:
+  /// archiving hides a contact, it does not settle their balance.
   Balances get totals {
     _syncCache();
     return _totals ??= () {
       final map = balancesMap();
       double rec = 0, pay = 0;
       int dc = 0, cc = 0;
-      for (final c in activeCustomers) {
+      for (final c in customers) {
         final b = map[c.id] ?? 0;
         if (b > 0.5) {
           rec += b;
@@ -652,7 +679,11 @@ class AppRepository extends ChangeNotifier {
 
   Map<String, double> balancesMap() {
     _syncCache();
-    return _balancesMap ??= Ledger.balancesByCustomer(customers, businessTxns);
+    return _balancesMap ??= Ledger.balancesByCustomer(
+      customers,
+      businessTxns,
+      rates: settings.currentRates,
+    );
   }
 
   /// Cash/bank balance **today** = opening balance + net business cash
@@ -694,12 +725,13 @@ class AppRepository extends ChangeNotifier {
     ).netCash;
   }
 
-  /// Sorted list of debtors (contacts who owe us).
+  /// Sorted list of debtors (contacts who owe us). Archived contacts are
+  /// included so the list always adds up to [totals].
   List<MapEntry<Customer, double>> debtorsList() {
     _syncCache();
     return _debtors ??= () {
       final map = balancesMap();
-      return activeCustomers
+      return customers
           .map((c) => MapEntry(c, map[c.id] ?? 0))
           .where((e) => e.value > 0.5)
           .toList()
@@ -707,12 +739,13 @@ class AppRepository extends ChangeNotifier {
     }();
   }
 
-  /// Sorted list of creditors (contacts we owe).
+  /// Sorted list of creditors (contacts we owe). Archived contacts are
+  /// included so the list always adds up to [totals].
   List<MapEntry<Customer, double>> creditorsList() {
     _syncCache();
     return _creditors ??= () {
       final map = balancesMap();
-      return activeCustomers
+      return customers
           .map((e) => MapEntry(e, map[e.id] ?? 0))
           .where((e) => e.value < -0.5)
           .toList()
@@ -858,8 +891,49 @@ class AppRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Delete a customer; [withData] also deletes their transactions and subscriptions.
-  Future<void> deleteCustomer(String id, {bool withData = true}) async {
+  /// Everything [deleteCustomer] touches for contact [id], across **both**
+  /// scopes (the contact's own list shows business rows only, so a
+  /// confirmation built from it undercounted personal rows that are
+  /// linked to the contact too).
+  ({int transactions, int cashTransactions, int subscriptions})
+  customerDeletionImpact(String id) {
+    final subscriptionIds = subscriptions
+        .where((s) => s.customerId == id)
+        .map((s) => s.id)
+        .toSet();
+    final linked = transactions
+        .where(
+          (t) =>
+              t.customerId == id || subscriptionIds.contains(t.subscriptionId),
+        )
+        .toList();
+    return (
+      transactions: linked.length,
+      cashTransactions: linked.where((t) => t.isCash).length,
+      subscriptions: subscriptionIds.length,
+    );
+  }
+
+  /// Delete a contact and their subscriptions.
+  ///
+  /// By default ([withData] false) the contact's transactions are **kept
+  /// and unlinked**: receipts, payments and expenses are real money that
+  /// already moved, and deleting them silently rewrote the profit and
+  /// cash of closed months. Pass [withData] true to delete the rows too
+  /// (the old default). Archiving ([Customer.archived]) remains the way
+  /// to hide a contact without touching history.
+  ///
+  /// Recurring rules that post for the contact are unlinked as well, and
+  /// a pending payment-promise reminder is cancelled.
+  Future<void> deleteCustomer(String id, {bool withData = false}) async {
+    try {
+      await reminder.cancelOnce(promiseNotificationId(id));
+    } catch (_) {
+      // The contact is deleted either way; a stale reminder is harmless.
+    }
+    for (final r in recurringRules.where((r) => r.customerId == id).toList()) {
+      await store.putRecurring(r.copyWith(clearCustomer: true));
+    }
     final subscriptionIds = subscriptions
         .where((s) => s.customerId == id)
         .map((s) => s.id)
@@ -1026,6 +1100,10 @@ class AppRepository extends ChangeNotifier {
     Object? usedGb = _volumeUnset,
     String? operationId,
   }) async {
+    // Validate every currency before the first write, so an unknown
+    // code cannot leave a subscription without its money rows.
+    if (price > 0) _rateOf(currencyCode);
+    if (received > 0) _rateOf(receiveCurrency ?? currencyCode);
     final moneyDate = J.dateOnly(saleDate ?? J.today);
     final saleCategoryId = (categoryId == null || categoryId.isEmpty)
         ? defaultIncomeCategoryId
@@ -1083,7 +1161,7 @@ class AppRepository extends ChangeNotifier {
           kind: TxnKind.income,
           amount: price,
           currency: currencyCode,
-          rateToBase: settings.currency(currencyCode).rateToBase,
+          rateToBase: _rateOf(currencyCode),
           date: moneyDate,
           categoryId: saleCategoryId,
           customerId: customer.id,
@@ -1107,7 +1185,7 @@ class AppRepository extends ChangeNotifier {
           kind: TxnKind.receive,
           amount: received,
           currency: cur,
-          rateToBase: settings.currency(cur).rateToBase,
+          rateToBase: _rateOf(cur),
           date: moneyDate,
           categoryId: saleCategoryId,
           customerId: customer.id,
@@ -1268,6 +1346,8 @@ class AppRepository extends ChangeNotifier {
     Object? dataLimitGb = _volumeUnset,
     required String operationId,
   }) async {
+    if (price > 0) _rateOf(currencyCode);
+    if (received > 0) _rateOf(receiveCurrency ?? currencyCode);
     final moneyDate = J.dateOnly(saleDate ?? J.today);
     final saleCategoryId = (categoryId == null || categoryId.isEmpty)
         ? defaultIncomeCategoryId
@@ -1309,7 +1389,7 @@ class AppRepository extends ChangeNotifier {
           kind: TxnKind.income,
           amount: price,
           currency: currencyCode,
-          rateToBase: settings.currency(currencyCode).rateToBase,
+          rateToBase: _rateOf(currencyCode),
           date: moneyDate,
           categoryId: saleCategoryId,
           customerId: previous.customerId,
@@ -1330,7 +1410,7 @@ class AppRepository extends ChangeNotifier {
           kind: TxnKind.receive,
           amount: received,
           currency: cur,
-          rateToBase: settings.currency(cur).rateToBase,
+          rateToBase: _rateOf(cur),
           date: moneyDate,
           categoryId: saleCategoryId,
           customerId: previous.customerId,
@@ -1397,7 +1477,7 @@ class AppRepository extends ChangeNotifier {
     kind: kind,
     amount: amount,
     currency: currency,
-    rateToBase: settings.currency(currency).rateToBase,
+    rateToBase: _rateOf(currency),
     date: date,
     categoryId: categoryId,
     customerId: customerId,
@@ -1408,7 +1488,35 @@ class AppRepository extends ChangeNotifier {
     createdAt: DateTime.now(),
   );
 
+  /// Today's rate of [code] for a **write**. Throws [ArgumentError] for
+  /// a currency that is not defined in settings: the display fallback of
+  /// [AppSettings.currency] would book it at the first currency's rate
+  /// (Toman, 1), turning €100 into 100 Toman.
+  double _rateOf(String code) {
+    final def = settings.currencyOrNull(code);
+    if (def == null) {
+      throw ArgumentError.value(
+        code,
+        'currency',
+        'Currency is not defined in settings; add it with a rate first',
+      );
+    }
+    return def.rateToBase;
+  }
+
+  /// A new or changed row must be in a defined currency. An existing
+  /// row that keeps its (legacy, since-removed) currency unchanged is
+  /// allowed through with its recorded snapshot rate, so it can still be
+  /// edited or re-categorised.
+  void _checkTxnCurrency(Txn t) {
+    if (settings.hasCurrency(t.currency)) return;
+    final stored = store.transactions.get(t.id);
+    if (stored is Map && stored['currency'] == t.currency) return;
+    _rateOf(t.currency);
+  }
+
   Future<Txn> addTxn(Txn t) async {
+    _checkTxnCurrency(t);
     await store.putTxn(t);
     transactions = [...transactions, t]
       ..sort((a, b) => b.date.compareTo(a.date));
@@ -1417,7 +1525,12 @@ class AppRepository extends ChangeNotifier {
   }
 
   Future<void> updateTxn(Txn t) async {
+    _checkTxnCurrency(t);
     await store.putTxn(t);
+    // Saving a legacy refund from its edit page is the review the
+    // migration asked for: the user has confirmed cash vs debt
+    // cancellation, so it leaves the review list.
+    await store.clearLegacyRefundReview(t.id);
     final idx = transactions.indexWhere((e) => e.id == t.id);
     if (idx >= 0) {
       transactions = [...transactions]
@@ -1432,6 +1545,7 @@ class AppRepository extends ChangeNotifier {
 
   Future<void> deleteTxn(String id) async {
     await store.deleteTxn(id);
+    await store.clearLegacyRefundReview(id);
     transactions = transactions.where((t) => t.id != id).toList();
     notifyListeners();
   }
@@ -1560,7 +1674,16 @@ class AppRepository extends ChangeNotifier {
   Future<int> postDueRecurring({DateTime? now}) async {
     final today = now ?? DateTime.now();
     var created = 0;
-    for (final r in List<RecurringRule>.from(recurringRules)) {
+    for (final snapshot in List<RecurringRule>.from(recurringRules)) {
+      // Re-read the rule from the store: an edit saved while an earlier
+      // rule was being posted must not be reverted by writing back a
+      // stale copy with only lastPosted changed.
+      final raw = store.recurring.get(snapshot.id);
+      if (raw is! Map) continue;
+      final r = RecurringRule.fromMap(Map<String, dynamic>.from(raw));
+      // A rule in a currency that is no longer defined is not posted at
+      // a made-up rate; it waits until the currency exists again.
+      if (!settings.hasCurrency(r.currency)) continue;
       final dues = r.pendingDues(today);
       if (dues.isEmpty) continue;
       for (final d in dues) {
@@ -1574,7 +1697,7 @@ class AppRepository extends ChangeNotifier {
             kind: r.kind,
             amount: r.amount,
             currency: r.currency,
-            rateToBase: settings.currency(r.currency).rateToBase,
+            rateToBase: _rateOf(r.currency),
             date: d,
             categoryId: r.categoryId,
             customerId: r.customerId,
@@ -1585,7 +1708,11 @@ class AppRepository extends ChangeNotifier {
         );
         created++;
       }
-      final updated = r.copyWith(lastPosted: dues.last);
+      final latestRaw = store.recurring.get(r.id);
+      final latest = latestRaw is Map
+          ? RecurringRule.fromMap(Map<String, dynamic>.from(latestRaw))
+          : r;
+      final updated = latest.copyWith(lastPosted: dues.last);
       await store.putRecurring(updated);
       recurringRules = recurringRules
           .map((e) => e.id == updated.id ? updated : e)
@@ -1661,7 +1788,7 @@ class AppRepository extends ChangeNotifier {
                 : TxnKind.refund),
       amount: amount,
       currency: currencyCode,
-      rateToBase: settings.currency(currencyCode).rateToBase,
+      rateToBase: _rateOf(currencyCode),
       date: date,
       // A refund is contra-revenue, not an expense category; a payable
       // settlement keeps the expense category it settles.
@@ -1855,6 +1982,19 @@ class AppRepository extends ChangeNotifier {
     for (final child in categories.where((c) => c.parentId == id).toList()) {
       await store.putCategory(child.copyWith(clearParentId: true));
     }
+    // Nothing may keep pointing at the deleted category, or the next
+    // backup carries a dangling reference: a budget on it has nothing
+    // left to measure and goes; recurring rules and quick buttons keep
+    // working, uncategorized.
+    for (final b in budgets.where((b) => b.categoryId == id).toList()) {
+      await store.deleteBudget(b.id);
+    }
+    for (final r in recurringRules.where((r) => r.categoryId == id).toList()) {
+      await store.putRecurring(r.copyWith(clearCategory: true));
+    }
+    for (final q in quickExpenses.where((q) => q.categoryId == id).toList()) {
+      await store.putQuickExpense(q.copyWith(clearCategory: true));
+    }
     await store.deleteCategory(id);
     await reload();
   }
@@ -2001,12 +2141,26 @@ class AppRepository extends ChangeNotifier {
   /// such a currency would leave those records pointing at a definition
   /// that no longer exists: symbol/decimals fall back to Toman and
   /// future edits re-rate them at 1, quietly corrupting amounts.
+  ///
+  /// Currencies a bank SMS can be parsed into ([smsCurrencies]) also
+  /// count as in use: approving such an SMS after the currency was
+  /// removed would otherwise book foreign money at a made-up rate.
   bool currencyInUse(String code) =>
       code == settings.baseCurrency ||
+      smsCurrencies.contains(code) ||
+      currencyUsedByRecords(code);
+
+  /// Whether a stored record denominates money in [code] (the part of
+  /// [currencyInUse] the user can see in their data, as opposed to the
+  /// base/SMS locks — the UI words the refusal differently for each).
+  bool currencyUsedByRecords(String code) =>
       transactions.any((t) => t.currency == code) ||
       subscriptions.any((s) => s.currency == code) ||
       plans.any((p) => p.currency == code) ||
       recurringRules.any((r) => r.currency == code);
+
+  /// Currency codes the SMS parser can produce besides Toman/Rial.
+  static const Set<String> smsCurrencies = {'USD', 'EUR'};
 
   /// Remove a currency definition. Returns false — and changes
   /// nothing — for the base currency or one still in use; the caller
@@ -2886,8 +3040,11 @@ class AppRepository extends ChangeNotifier {
   // ---------------- Backups ----------------
   Map<String, dynamic> exportData() => store.exportAll();
 
-  Future<void> importData(Map<String, dynamic> data) async {
-    await store.importAll(data);
+  /// Restore a backup. Returns what had to be repaired to load it (see
+  /// [RestoreReport]); [lastRestoreReport] keeps it for the UI.
+  Future<RestoreReport> importData(Map<String, dynamic> data) async {
+    final report = await store.importAll(data);
+    lastRestoreReport = report;
     // The queued suggestions were parsed against the pre-restore
     // customers/rules and may already be recorded in the restored
     // ledger; drop the stale queue. The persisted review state
@@ -2895,10 +3052,92 @@ class AppRepository extends ChangeNotifier {
     // sync will not resurrect reviewed messages either.
     smsSuggestions = [];
     await reload();
+    // The restore left a safety copy of the pre-restore ledger as an
+    // undo; Settings shows it (and can delete it) from this cache.
+    await refreshSafetyCopyInfo();
+    // Scheduled notifications follow the restored settings and
+    // contacts: the daily reminder is (re)armed or cancelled, and
+    // payment-promise reminders are re-armed.
+    if (settings.dailyReminder) {
+      await scheduleDailyReminder();
+    } else {
+      await cancelDailyReminder();
+    }
+    await reschedulePaymentPromises();
+    return report;
+  }
+
+  /// Repairs made by the latest restore in this session, if any.
+  RestoreReport? lastRestoreReport;
+
+  /// Records skipped at load because they could not be decoded. They
+  /// stay on disk and in exports; the UI should warn when non-empty.
+  List<QuarantinedRecord> get quarantinedRecords => store.quarantined;
+
+  /// Set when startup rolled back an interrupted restore/wipe/demo load.
+  String? get recoveredInterruptedOperation =>
+      _store?.recoveredInterruptedOperation;
+
+  /// Legacy refunds from before the refund-semantics change. The
+  /// migration deliberately did not guess whether each was cash handed
+  /// back or a debt cancellation, so they are unchanged and listed for
+  /// the user to review; editing (or deleting) one clears it.
+  List<Txn> get legacyRefundsToReview {
+    final ids = store.loadLegacyRefundReviewIds().toSet();
+    if (ids.isEmpty) return const [];
+    return transactions.where((t) => ids.contains(t.id)).toList();
+  }
+
+  /// When and why the latest safety copy was taken, or null. Cached
+  /// for the Settings tile (reading it opens a Hive box, so it must not
+  /// happen on every rebuild); refreshed after every operation that
+  /// creates or deletes the copy, and on demand via
+  /// [refreshSafetyCopyInfo].
+  ({String reason, DateTime at})? safetyCopy;
+
+  Future<void> refreshSafetyCopyInfo() async {
+    if (_store == null) return;
+    // Best effort: this only feeds a Settings tile, so a failed read
+    // keeps the previous cache instead of surfacing as an error.
+    final ({String reason, DateTime at})? info;
+    try {
+      info = await store.safetyCopyInfo();
+    } catch (_) {
+      return;
+    }
+    if (info?.reason != safetyCopy?.reason || info?.at != safetyCopy?.at) {
+      safetyCopy = info;
+      notifyListeners();
+    }
+  }
+
+  /// When and why the latest safety copy (the pre-restore undo; a
+  /// wipe/demo copy is deleted when the operation succeeds) was made,
+  /// or null.
+  Future<({String reason, DateTime at})?> safetyCopyInfo() =>
+      store.safetyCopyInfo();
+
+  /// Undo the last restore from the safety copy.
+  Future<bool> restoreSafetyCopy() async {
+    final ok = await store.restoreSafetyCopy();
+    if (ok) {
+      smsSuggestions = [];
+      await reload();
+    }
+    await refreshSafetyCopyInfo();
+    return ok;
+  }
+
+  /// Delete the safety copy, giving up the pre-restore undo.
+  Future<void> deleteSafetyCopy() async {
+    await store.deleteSafetyCopy();
+    safetyCopy = null;
+    notifyListeners();
   }
 
   Future<void> wipeAll() async {
-    await store.clearAll();
+    await store.clearAll(reason: 'wipe');
+    safetyCopy = null;
     await reload();
   }
 
@@ -2907,7 +3146,8 @@ class AppRepository extends ChangeNotifier {
     // Preserve user-entered settings (including setupDone and the opening balance)
     // when replacing transactions with sample data.
     final settingsToKeep = settings;
-    await store.clearAll();
+    await store.clearAll(reason: 'demo');
+    safetyCopy = null;
     await store.saveSettings(settingsToKeep);
 
     // Synchronize memory with the database: clearAll() deletes data, and
@@ -2979,7 +3219,7 @@ class AppRepository extends ChangeNotifier {
             kind: TxnKind.income,
             amount: plan.price,
             currency: plan.currency,
-            rateToBase: settings.currency(plan.currency).rateToBase,
+            rateToBase: _rateOf(plan.currency),
             date: J.dateOnly(start),
             categoryId: defaultIncomeCategoryId,
             customerId: c.id,
@@ -3000,7 +3240,7 @@ class AppRepository extends ChangeNotifier {
               kind: TxnKind.receive,
               amount: amount,
               currency: plan.currency,
-              rateToBase: settings.currency(plan.currency).rateToBase,
+              rateToBase: _rateOf(plan.currency),
               date: J.addDays(start, 1 + rnd.nextInt(12)),
               customerId: c.id,
               note: amount == plan.price ? 'Paid in full' : 'Partial payment',
@@ -3053,7 +3293,7 @@ class AppRepository extends ChangeNotifier {
             kind: TxnKind.income,
             amount: 15,
             currency: cur,
-            rateToBase: settings.currency(cur).rateToBase,
+            rateToBase: _rateOf(cur),
             date: J.addDays(now, -rnd.nextInt(40)),
             categoryId: defaultIncomeCategoryId,
             customerId: c.id,

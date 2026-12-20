@@ -322,9 +322,9 @@ class AppLocalization {
     'Restore from backup': 'بازیابی از پشتیبان',
     'All current data will be replaced with the contents of this file. Continue?':
         'همهٔ داده‌های فعلی با محتوای این فایل جایگزین می‌شوند. ادامه می‌دهید؟',
-    'Current data will be erased and replaced with sample data. Continue?':
-        'داده‌های فعلی پاک و با داده‌های نمونه جایگزین می‌شوند. ادامه می‌دهید؟',
-    'All customers, subscriptions, and transactions will be deleted. Back up your data first.': 'همهٔ مشتریان، اشتراک‌ها و تراکنش‌ها حذف می‌شوند. ابتدا از داده‌ها پشتیبان بگیرید.',
+    'Current data will be erased and replaced with sample data, including the safety copy kept from before the last restore. Continue?':
+        'داده‌های فعلی پاک و با داده‌های نمونه جایگزین می‌شوند؛ نسخهٔ ایمنی پیش از آخرین بازیابی هم حذف می‌شود. ادامه می‌دهید؟',
+    'All customers, subscriptions, and transactions will be deleted, including the safety copy kept from before the last restore. Back up your data first.': 'همهٔ مشتریان، اشتراک‌ها و تراکنش‌ها حذف می‌شوند؛ نسخهٔ ایمنی پیش از آخرین بازیابی هم حذف می‌شود. ابتدا از داده‌ها پشتیبان بگیرید.',
     'Erase all data': 'پاک‌کردن همهٔ داده‌ها',
     'Load sample data': 'بارگذاری دادهٔ نمونه',
     'Sample data': 'دادهٔ نمونه',
@@ -750,12 +750,14 @@ class AppLocalization {
     'thousand': 'هزار',
     'Personal summary — {month}': 'خلاصهٔ شخصی — {month}',
     '{from} to {to}': 'از {from} تا {to}',
-    'Delete customer "{name}" with {transactions} transactions and {subscriptions} subscriptions? This cannot be undone.': 'مشتری «{name}» همراه با {transactions} تراکنش و {subscriptions} اشتراک حذف شود؟ این کار برگشت‌پذیر نیست.',
+    'Delete customer "{name}"? Their {subscriptions} subscriptions will be deleted. Their {transactions} transactions will be kept and unlinked, so past profit and cash do not change. This cannot be undone.': 'مشتری «{name}» حذف شود؟ {subscriptions} اشتراک او حذف می‌شود. {transactions} تراکنش او نگه داشته و از مشتری جدا می‌ماند تا سود و نقدینگی گذشته تغییر نکند. این کار برگشت‌پذیر نیست.',
     '{currency} exchange rate in Toman': 'نرخ تبدیل {currency} به تومان',
     'Remove {currency}? Existing transactions will not be deleted.':
         'ارز {currency} حذف شود؟ تراکنش‌های قبلی حذف نخواهند شد.',
     'This currency is in use and cannot be removed.':
         'این ارز در حال استفاده است و قابل حذف نیست.',
+    'This currency is kept because bank SMS messages can be in it.':
+        'این ارز نگه داشته می‌شود چون پیامک‌های بانکی می‌توانند به این ارز باشند.',
     'Backup format': 'قالب فایل پشتیبان',
     'Plain JSON': 'JSON ساده',
     'Encrypted': 'رمزنگاری‌شده',
@@ -904,6 +906,8 @@ class AppLocalization {
     'Total credits': 'جمع بستانکار',
     'Current balance (debit)': 'ماندهٔ جاری (بدهکار)',
     'Current balance (credit)': 'ماندهٔ جاری (بستانکار)',
+    'Balance at period end (debit)': 'مانده در پایان دوره (بدهکار)',
+    'Balance at period end (credit)': 'مانده در پایان دوره (بستانکار)',
     'Debit': 'بدهکار',
     'Page {page} of {pages}': 'صفحهٔ {page} از {pages}',
     'Generated with Poolland Ledger — page {page}':
@@ -1040,9 +1044,64 @@ class AppLocalization {
     'Backup file created': 'فایل پشتیبان ساخته شد',
     'Backup save cancelled': 'ذخیرهٔ پشتیبان لغو شد',
     'Contact deleted': 'مشتری حذف شد',
+    'Contact deleted. {count} transactions were kept.':
+        'مشتری حذف شد. {count} تراکنش نگه داشته شد.',
     'Delete this contact?': 'این مشتری حذف شود؟',
-    'This contact has {count} transactions. Deleting them will also delete all of those transactions. Continue?':
-        'این مشتری {count} تراکنش دارد. با حذف او همهٔ آن تراکنش‌ها هم حذف می‌شوند. ادامه می‌دهید؟',
+    // Restore report, safety copy, quarantined records, legacy refunds.
+    'The backup was restored, with these repairs:':
+        'پشتیبان بازیابی شد و این اصلاح‌ها انجام شد:',
+    'Missing currency re-added (check its rate)':
+        'ارزِ حذف‌شده دوباره اضافه شد (نرخش را بررسی کنید)',
+    'Subscription unlinked from a missing plan':
+        'اشتراک از طرحِ ناموجود جدا شد',
+    'Subcategory moved to the top level': 'زیردسته به سطح اصلی منتقل شد',
+    'Transaction unlinked from a missing contact':
+        'تراکنش از مشتریِ ناموجود جدا شد',
+    'Transaction unlinked from a missing category':
+        'تراکنش از دستهٔ ناموجود جدا شد',
+    'Transaction unlinked from a missing subscription':
+        'تراکنش از اشتراکِ ناموجود جدا شد',
+    'Budget on a missing category removed': 'بودجهٔ دستهٔ ناموجود حذف شد',
+    'Recurring rule unlinked from a missing category':
+        'تراکنش تکرارشونده از دستهٔ ناموجود جدا شد',
+    'Recurring rule unlinked from a missing contact':
+        'تراکنش تکرارشونده از مشتریِ ناموجود جدا شد',
+    'Quick button unlinked from a missing category':
+        'دکمهٔ سریع از دستهٔ ناموجود جدا شد',
+    'Unreadable records in the file were not restored':
+        'رکوردهای ناخوانای داخل فایل بازیابی نشدند',
+    '{count} records could not be read and were skipped. They are kept on the device and included in exports.':
+        '{count} رکورد خوانده نشد و رد شد. روی گوشی نگه داشته شده و در فایل خروجی هم می‌آید.',
+    '{count} old refunds need your review in Settings, under Backup and data.':
+        '{count} بازپرداخت قدیمی در تنظیمات، بخش پشتیبان‌گیری و داده‌ها، نیاز به بررسی شما دارد.',
+    'A copy of the data from before this restore is kept in Settings, under Backup and data, where you can undo the restore or delete the copy.':
+        'نسخه‌ای از داده‌های پیش از این بازیابی در تنظیمات، بخش پشتیبان‌گیری و داده‌ها، نگه داشته شده است؛ آنجا می‌توانید بازیابی را برگردانید یا نسخه را حذف کنید.',
+    'Safety copy': 'نسخهٔ ایمنی',
+    'Taken {date}. Tap to restore it or delete it.':
+        'گرفته‌شده در {date}. برای برگرداندن یا حذف آن بزنید.',
+    'This copy holds all data as it was when it was taken, before the last restore or an interrupted operation. Restoring it replaces the current data. Deleting it gives up that undo.':
+        'این نسخه همهٔ داده‌ها را همان‌طور که هنگام گرفتنش بود نگه می‌دارد؛ پیش از آخرین بازیابی یا یک عملیات نیمه‌کاره. برگرداندن آن دادهٔ فعلی را جایگزین می‌کند. حذف آن یعنی از این امکان برگشت می‌گذرید.',
+    'Restore copy': 'برگرداندن نسخه',
+    'Delete copy': 'حذف نسخه',
+    'Replace the current data with this safety copy?':
+        'دادهٔ فعلی با این نسخهٔ ایمنی جایگزین شود؟',
+    'Safety copy restored': 'نسخهٔ ایمنی برگردانده شد',
+    'Safety copy deleted': 'نسخهٔ ایمنی حذف شد',
+    'No safety copy found': 'نسخهٔ ایمنی پیدا نشد',
+    'Unreadable records': 'رکوردهای ناخوانا',
+    'These records could not be read, so they are not shown in the app. They are still kept on the device untouched and are included in backup exports, so nothing has been deleted.':
+        'این رکوردها خوانده نشدند و در برنامه نشان داده نمی‌شوند. هنوز دست‌نخورده روی گوشی نگه داشته شده‌اند و در فایل پشتیبان هم می‌آیند؛ پس چیزی حذف نشده است.',
+    'Old refunds to review': 'بازپرداخت‌های قدیمی برای بررسی',
+    '{count} refunds from before the refund change were left exactly as recorded. Tap to review them.':
+        '{count} بازپرداخت پیش از تغییر روش بازپرداخت، دقیقاً همان‌طور که ثبت شده بودند مانده‌اند. برای بررسی بزنید.',
+    'A cash refund used to reduce the customer balance as well. These old refunds were not changed, because the app cannot know whether each one was cash handed back or a debt cancellation. Open each one, choose the right kind, and save.':
+        'بازپرداخت نقدی قبلاً ماندهٔ مشتری را هم کم می‌کرد. این بازپرداخت‌های قدیمی تغییر نکرده‌اند، چون برنامه نمی‌داند هر کدام پولِ برگردانده‌شده بوده یا لغو بدهی. هر کدام را باز کنید، نوع درست را انتخاب کنید و ذخیره کنید.',
+    'An interrupted restore was rolled back. Your data is as it was before it started.':
+        'بازیابیِ نیمه‌کاره برگردانده شد. داده‌ها همان‌طور است که پیش از شروع آن بود.',
+    'An interrupted erase was rolled back. Your data is as it was before it started.':
+        'پاک‌کردنِ نیمه‌کاره برگردانده شد. داده‌ها همان‌طور است که پیش از شروع آن بود.',
+    'An interrupted sample-data load was rolled back. Your data is as it was before it started.':
+        'بارگذاری دادهٔ نمونهٔ نیمه‌کاره برگردانده شد. داده‌ها همان‌طور است که پیش از شروع آن بود.',
     'Plan updated': 'طرح به‌روزرسانی شد',
     'Plan added': 'طرح اضافه شد',
     'Select a customer first.': 'ابتدا یک مشتری انتخاب کنید.',
