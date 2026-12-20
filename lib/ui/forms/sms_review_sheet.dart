@@ -72,10 +72,17 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
   bool _presetDone = false;
   bool _saving = false;
 
+  /// When the SMS did not state its unit, whether the user reads the
+  /// number as Rials (true) or Tomans (false). Null when the unit is known.
+  bool? _assumedRial;
+
   @override
   void initState() {
     super.initState();
     _isIncome = widget.sms.direction != SmsDirection.withdraw;
+    if (widget.sms.unitAssumed && widget.sms.currency == 'IRT') {
+      _assumedRial = widget.sms.amountUnit != 'toman?';
+    }
     _amount = TextEditingController(
       text: groupedNumber(
         widget.sms.amount,
@@ -503,6 +510,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
 
               // -------- Header with interactive Income / Expense toggle -----
               _header(repo, sms),
+              ..._warnings(repo, sms),
               const SizedBox(height: 12),
 
               // -------- Scope toggle (tap or swipe horizontally) --------
@@ -519,6 +527,7 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
                   _syncSubscriptionSelection(repo);
                 }),
               ),
+              if (_assumedRial != null) _unitToggle(repo),
 
               // -------- Magnetic 2-page viewport with fixed height --------
               _buildMagneticScopeViewport(repo),
@@ -788,15 +797,131 @@ class _SmsReviewSheetState extends State<SmsReviewSheet>
     );
   }
 
+  /// Warnings the user must see before recording: a bank SMS that came
+  /// from a personal number (the classic fake-deposit text), and a message
+  /// with the same amount as another one moments apart that nothing proves
+  /// to be either a duplicate or a separate payment.
+  List<Widget> _warnings(AppRepository repo, ParsedSms sms) {
+    final out = <Widget>[];
+    if (!sms.senderTrusted) {
+      out.add(
+        _warningBox(
+          key: const ValueKey('sms_review_untrusted_sender'),
+          icon: Icons.gpp_maybe_rounded,
+          color: SemanticColors.of(context).expense,
+          text:
+              'This SMS came from a personal number ({sender}), not a bank. Check the deposit in your bank app before recording.'
+                  .trArgs({'sender': sms.message.address}),
+        ),
+      );
+    }
+    if (repo.isPossibleDuplicateSms(sms)) {
+      out.add(
+        _warningBox(
+          key: const ValueKey('sms_review_possible_duplicate'),
+          icon: Icons.content_copy_rounded,
+          color: SemanticColors.of(context).warning,
+          text:
+              'Same amount as another bank SMS a moment apart. Record it only if it is a separate payment.'
+                  .tr,
+        ),
+      );
+    }
+    return out;
+  }
+
+  Widget _warningBox({
+    required Key key,
+    required IconData icon,
+    required Color color,
+    required String text,
+  }) => Padding(
+    key: key,
+    padding: const EdgeInsets.only(top: 10),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  /// The SMS stated no unit: let the user say whether its number was in
+  /// Rials or Tomans, converting the amount field accordingly.
+  Widget _unitToggle(AppRepository repo) {
+    final rial = _assumedRial ?? true;
+    Widget option(String label, bool value) => Padding(
+      padding: const EdgeInsetsDirectional.only(end: 6),
+      child: ChoiceChip(
+        label: Text(label.tr),
+        selected: rial == value,
+        onSelected: (selected) {
+          if (!selected || rial == value) return;
+          final current = parseAmount(_amount.text);
+          final converted = value ? current / 10 : current * 10;
+          setState(() {
+            _assumedRial = value;
+            _amount.text = groupedNumber(
+              converted,
+              decimals: Money.decimals(widget.sms.currency),
+            );
+            _syncSubscriptionSelection(repo);
+          });
+        },
+      ),
+    );
+    return Padding(
+      key: const ValueKey('sms_review_unit_toggle'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: Text(
+              'The SMS did not say the unit. Its number is in:'.tr,
+              style: TextStyle(
+                fontSize: FontSizes.caption,
+                color: SemanticColors.of(context).warning,
+              ),
+            ),
+          ),
+          option('Rials', true),
+          option('Tomans', false),
+        ],
+      ),
+    );
+  }
+
   Widget _header(AppRepository repo, ParsedSms sms) {
     final accent = _isIncome
         ? SemanticColors.of(context).revenue
         : SemanticColors.of(context).expense;
-    final bank =
-        sms.bankName?.tr ??
-        (sms.message.address.isNotEmpty
-            ? sms.message.address
-            : 'Pasted message'.tr);
+    // Always show who actually sent it next to the bank it claims to be:
+    // a forged bank text is recognisable by its sender.
+    final address = sms.message.address.trim();
+    final bank = sms.bankName != null
+        ? (address.isNotEmpty ? '${sms.bankName!.tr} · $address' : sms.bankName!.tr)
+        : (address.isNotEmpty ? address : 'Pasted message'.tr);
 
     return Row(
       children: [

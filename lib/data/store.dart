@@ -8,6 +8,48 @@ import '../core/sms/bank_rules.dart';
 import '../core/sms/sms_models.dart';
 import 'models.dart';
 
+/// What a restore had to repair to load a backup.
+///
+/// Restore rejects a file only for structural corruption (bad types,
+/// amounts, dates, enums, a subscription without its customer). An
+/// optional reference that no longer resolves — a budget on a deleted
+/// category, a recurring rule for a deleted contact, a transaction in a
+/// currency that was removed — is repaired instead, because the app's own
+/// delete paths could produce exactly those files and a backup that
+/// cannot be restored is no backup at all. Each repair is counted here
+/// (English message → count) so the user can be told.
+class RestoreReport {
+  const RestoreReport({this.repairs = const {}});
+
+  final Map<String, int> repairs;
+
+  bool get hadRepairs => repairs.isNotEmpty;
+
+  int get repairedCount => repairs.values.fold(0, (a, b) => a + b);
+
+  @override
+  String toString() => repairs.entries
+      .map((e) => '${e.key}: ${e.value}')
+      .join('\n');
+}
+
+/// A stored record that could not be decoded and was skipped at load.
+/// The raw record stays on disk untouched (and is carried in exports),
+/// so nothing is lost while the rest of the ledger stays usable.
+class QuarantinedRecord {
+  const QuarantinedRecord({
+    required this.box,
+    required this.key,
+    required this.error,
+    required this.raw,
+  });
+
+  final String box;
+  final String key;
+  final String error;
+  final Object? raw;
+}
+
 /// Reports the current startup stage (a stable machine-readable id
 /// such as `hive-init`, `box:customers`, or `seeding`) so the loading
 /// screen can show exactly where startup is waiting.
@@ -57,6 +99,18 @@ class LocalStore {
   });
 
   static const _uuid = Uuid();
+
+  /// Records skipped at load because they could not be decoded, keyed
+  /// by `box/key`. See [QuarantinedRecord].
+  final Map<String, QuarantinedRecord> _quarantine = {};
+
+  List<QuarantinedRecord> get quarantined =>
+      List.unmodifiable(_quarantine.values);
+
+  /// Set when startup found an interrupted restore/wipe/demo load and
+  /// rolled the ledger back to the safety copy taken before it. Holds
+  /// the operation name (`restore`, `wipe`, `demo`).
+  String? recoveredInterruptedOperation;
 
   static String newId() => _uuid.v4();
 
@@ -152,6 +206,13 @@ class LocalStore {
       recurring: boxes[9],
       quickExpenses: boxes[10],
     );
+    // Roll back a restore/wipe that was killed half-way, before seeding
+    // could paper over the half-empty boxes with defaults.
+    try {
+      await store.recoverInterruptedOperation().timeout(stageTimeout);
+    } catch (_) {
+      // Recovery is best effort; the safety copy stays for a later try.
+    }
     onStage?.call('seeding');
     await Future<void>.delayed(Duration.zero);
     await _ensureSeeded(store, stageTimeout);
@@ -227,6 +288,80 @@ class LocalStore {
     if (!meta.containsKey('createdAt')) {
       await meta.put('createdAt', DateTime.now().millisecondsSinceEpoch);
     }
+    await _migrateDataSchema();
+  }
+
+  // ---------- Data schema migrations ----------
+  /// Version of the meaning of stored data (not of the backup file
+  /// format). Bumped whenever the interpretation of existing rows
+  /// changes, with a migration step below.
+  ///
+  /// * 1 — original data.
+  /// * 2 — cash refunds (`credit == false`) no longer reduce a contact's
+  ///   balance (commit 604fae4); legacy refunds are listed for the user
+  ///   to review, never rewritten by guessing (see
+  ///   [_migrateLegacyRefunds]).
+  static const int currentDataSchema = 2;
+  static const _dataSchemaKey = 'dataSchema';
+  static const legacyRefundReviewKey = 'legacyRefundReviewIds';
+
+  /// Refunds created before the semantics change shipped were recorded
+  /// when every refund reduced the balance.
+  static final DateTime legacyRefundCutoff = DateTime.utc(2026, 10, 7, 6, 27);
+
+  int get dataSchema => (meta.get(_dataSchemaKey) as num?)?.toInt() ?? 1;
+
+  Future<void> _migrateDataSchema() async {
+    if (dataSchema >= currentDataSchema) return;
+    if (dataSchema < 2) await _migrateLegacyRefunds();
+    await meta.put(_dataSchemaKey, currentDataSchema);
+  }
+
+  /// Ids of legacy refunds the migration could not classify safely; the
+  /// user should review them (they are left exactly as recorded).
+  List<String> loadLegacyRefundReviewIds() {
+    final raw = meta.get(legacyRefundReviewKey);
+    if (raw is! List) return const [];
+    return [for (final e in raw) if (e is String) e];
+  }
+
+  Future<void> clearLegacyRefundReview(String txnId) async {
+    final current = loadLegacyRefundReviewIds();
+    if (!current.contains(txnId)) return;
+    await meta.put(
+      legacyRefundReviewKey,
+      current.where((e) => e != txnId).toList(),
+    );
+  }
+
+  /// Schema 1 → 2. Under the old rules a cash refund also reduced the
+  /// contact's balance, so users cancelled unpaid debt with it. Under the
+  /// new rules such a row leaves the debt in place *and* counts as cash
+  /// out. Which of the two a given legacy refund really was cannot be
+  /// known from the data: a refund fully covered by the outstanding debt
+  /// may still have been cash handed back (the customer had paid part of
+  /// a larger debt, say), and flipping it to a debt cancellation would
+  /// silently erase a cash outflow from a closed month and change that
+  /// month's profit. So the migration rewrites **nothing** — every
+  /// legacy refund keeps its exact date, amount and cash/credit flag —
+  /// and only records their ids for review. The user decides each one
+  /// (Settings lists them; opening and saving the row clears it), which
+  /// is the only evidence that can settle the question.
+  Future<void> _migrateLegacyRefunds() async {
+    final legacy = loadTxns().where(
+      (t) =>
+          t.scope != TxnScope.personal &&
+          t.customerId != null &&
+          t.kind == TxnKind.refund &&
+          !t.credit &&
+          t.createdAt.toUtc().isBefore(legacyRefundCutoff),
+    );
+    if (legacy.isEmpty) return;
+    final review = <String>[...loadLegacyRefundReviewIds()];
+    for (final t in legacy) {
+      if (!review.contains(t.id)) review.add(t.id);
+    }
+    await meta.put(legacyRefundReviewKey, review);
   }
 
   static List<Category> defaultCategories() {
@@ -347,11 +482,7 @@ class LocalStore {
   /// existing database once.
   Future<void> _seedPersonalCategoriesOnce() async {
     if (meta.get('personalCategoriesSeeded') != true) {
-      final existing = categories.values
-          .map(
-            (e) => Category.fromMap(Map<String, dynamic>.from(e as Map)).name,
-          )
-          .toSet();
+      final existing = loadCategories().map((c) => c.name).toSet();
       for (final c in personalCategories()) {
         if (existing.contains(c.name)) continue;
         await categories.put(c.id, c.toMap());
@@ -359,9 +490,7 @@ class LocalStore {
       await meta.put('personalCategoriesSeeded', true);
     }
     if (meta.get('personalSubcategoriesSeeded') != true) {
-      final loaded = categories.values
-          .map((e) => Category.fromMap(Map<String, dynamic>.from(e as Map)))
-          .toList();
+      final loaded = loadCategories();
       final existingNames = loaded.map((c) => c.name).toSet();
       var order = loaded.isEmpty
           ? 0
@@ -403,32 +532,54 @@ class LocalStore {
   ];
 
   // ---------- Read ----------
-  List<Customer> loadCustomers() => customers.values
-      .map((e) => Customer.fromMap(Map<String, dynamic>.from(e as Map)))
-      .toList();
+  /// Decode every record of [box] independently. A record that cannot
+  /// be decoded (a null or string date, a non-map value) is skipped and
+  /// remembered in [quarantined] instead of failing the whole box: one
+  /// bad row used to make startup fail, leaving the user no way into the
+  /// app to export or fix anything.
+  List<T> _decodeBox<T>(Box box, T Function(Map<String, dynamic>) fromMap) {
+    _quarantine.removeWhere((key, _) => key.startsWith('${box.name}/'));
+    final out = <T>[];
+    for (final key in box.keys) {
+      final raw = box.get(key);
+      try {
+        if (raw is! Map) throw const FormatException('not a record');
+        out.add(fromMap(Map<String, dynamic>.from(raw)));
+      } catch (error) {
+        _quarantine['${box.name}/$key'] = QuarantinedRecord(
+          box: box.name,
+          key: '$key',
+          error: '$error',
+          raw: raw,
+        );
+      }
+    }
+    return out;
+  }
 
-  List<Subscription> loadSubscriptions() => subscriptions.values
-      .map((e) => Subscription.fromMap(Map<String, dynamic>.from(e as Map)))
-      .toList();
+  static Txn _decodeTxn(Map<String, dynamic> m) {
+    // Txn.fromMap defaults a missing amount to 0; on disk that is a
+    // broken row, not a free transaction.
+    if (m['amount'] is! num) throw const FormatException('amount');
+    return Txn.fromMap(m);
+  }
 
-  List<Txn> loadTxns() => transactions.values
-      .map((e) => Txn.fromMap(Map<String, dynamic>.from(e as Map)))
-      .toList();
+  List<Customer> loadCustomers() => _decodeBox(customers, Customer.fromMap);
+
+  List<Subscription> loadSubscriptions() =>
+      _decodeBox(subscriptions, Subscription.fromMap);
+
+  List<Txn> loadTxns() => _decodeBox(transactions, _decodeTxn);
 
   List<Category> loadCategories() =>
-      categories.values
-          .map((e) => Category.fromMap(Map<String, dynamic>.from(e as Map)))
-          .toList()
+      _decodeBox(categories, Category.fromMap)
         ..sort((a, b) {
           final k = a.kind.index.compareTo(b.kind.index);
           return k != 0 ? k : a.sortOrder.compareTo(b.sortOrder);
         });
 
   List<Plan> loadPlans() =>
-      plans.values
-          .map((e) => Plan.fromMap(Map<String, dynamic>.from(e as Map)))
-          .toList()
-        ..sort((a, b) => a.name.compareTo(b.name));
+      _decodeBox(plans, Plan.fromMap)..sort((a, b) => a.name.compareTo(b.name));
 
   AppSettings loadSettings() {
     final raw = meta.get('settings');
@@ -455,19 +606,174 @@ class LocalStore {
 
   Future<void> saveSettings(AppSettings s) => meta.put('settings', s.toMap());
 
-  Future<void> clearAll() async {
-    await customers.clear();
-    await subscriptions.clear();
-    await transactions.clear();
-    await categories.clear();
-    await plans.clear();
-    await meta.clear();
-    await smsState.clear();
-    await smsRules.clear();
-    await budgets.clear();
-    await recurring.clear();
-    await quickExpenses.clear();
+  /// Erase the ledger (wipe, or before loading demo data).
+  ///
+  /// A persistent safety copy of every box is written first, and an
+  /// in-progress marker is kept until the wipe has finished, so a wipe
+  /// killed half-way is rolled back on the next start. The copy guards
+  /// the operation itself only: once the wipe has succeeded it is
+  /// deleted, so "erase all data" really erases — a full copy of the
+  /// erased ledger must not linger on the phone invisibly and forever.
+  /// (A restore keeps its copy instead, as an undo the user can see and
+  /// delete in Settings; see [safetyCopyInfo].)
+  ///
+  /// The app lock (PIN hash, biometrics, wrong-PIN throttle) and the
+  /// device notification sound belong to this phone and survive: wiping
+  /// the data used to switch the lock off silently.
+  Future<void> clearAll({String reason = 'wipe'}) async {
+    final local = loadSettings();
+    final pinAttempts = pinAttemptState();
+    await writeSafetyCopy(reason, inProgress: true);
+    for (final box in _allBoxes) {
+      await box.clear();
+    }
     await ensureSeeded();
+    await saveSettings(
+      loadSettings().copyWith(
+        pinHash: local.pinHash,
+        clearPin: local.pinHash == null,
+        biometricUnlock: local.biometricUnlock,
+        notificationSoundUri: local.notificationSoundUri,
+        notificationSoundName: local.notificationSoundName,
+      ),
+    );
+    await _savePinAttemptState(pinAttempts);
+    // Success: the guard copy goes with the data it guarded. If this
+    // delete fails the error propagates rather than leaving a full
+    // copy of the erased ledger behind silently.
+    await _finishSafeOperation(deleteCopy: true);
+  }
+
+  List<Box> get _allBoxes => [
+    customers,
+    subscriptions,
+    transactions,
+    categories,
+    plans,
+    meta,
+    smsState,
+    smsRules,
+    budgets,
+    recurring,
+    quickExpenses,
+  ];
+
+  // ---------- Persistent safety copy ----------
+  /// Separate box, never cleared by a wipe or restore. Opened only when
+  /// needed and closed again right away, so it never lingers between
+  /// stores (Hive keys open boxes by name, not by path).
+  static const boxSafety = 'safety_copy';
+  static const _safetyCopyKey = 'copy';
+  static const _safetyInProgressKey = 'inProgress';
+
+  Future<T> _withSafetyBox<T>(Future<T> Function(Box box) body) async {
+    final box = await Hive.openBox(boxSafety);
+    try {
+      return await body(box);
+    } finally {
+      await box.close();
+    }
+  }
+
+  /// Persist a full copy of every box (taken before a restore, a wipe or
+  /// a demo load). With [inProgress] an operation marker is set as well;
+  /// it is cleared by [_finishSafeOperation]. If the app dies in between,
+  /// [recoverInterruptedOperation] rolls back to this copy on next start.
+  Future<void> writeSafetyCopy(String reason, {bool inProgress = false}) {
+    final copy = <String, dynamic>{
+      'reason': reason,
+      'at': DateTime.now().millisecondsSinceEpoch,
+      'boxes': <String, dynamic>{
+        for (final box in _allBoxes)
+          box.name: <dynamic, dynamic>{
+            for (final entry in box.toMap().entries)
+              entry.key: _deepCopy(entry.value),
+          },
+      },
+    };
+    return _withSafetyBox((box) async {
+      await box.put(_safetyCopyKey, copy);
+      if (inProgress) {
+        await box.put(_safetyInProgressKey, {
+          'reason': reason,
+          'at': copy['at'],
+        });
+      }
+      await box.flush();
+    });
+  }
+
+  /// Clear the in-progress marker. With [deleteCopy] the copy itself is
+  /// deleted too (a finished wipe/demo load — see [clearAll]); without
+  /// it the copy stays as the visible, deletable undo of a restore.
+  Future<void> _finishSafeOperation({bool deleteCopy = false}) =>
+      _withSafetyBox((box) async {
+        await box.delete(_safetyInProgressKey);
+        if (deleteCopy) await box.delete(_safetyCopyKey);
+        await box.flush();
+      });
+
+  /// Delete the safety copy (the pre-restore undo shown in Settings).
+  /// The in-progress marker is left alone: it only exists while an
+  /// operation is running, and deleting it here would disarm the
+  /// interrupted-operation rollback.
+  Future<void> deleteSafetyCopy() async {
+    if (!await Hive.boxExists(boxSafety)) return;
+    await _withSafetyBox((box) async {
+      await box.delete(_safetyCopyKey);
+      await box.flush();
+    });
+  }
+
+  /// When and why the latest safety copy was taken, or null.
+  Future<({String reason, DateTime at})?> safetyCopyInfo() async {
+    if (!await Hive.boxExists(boxSafety)) return null;
+    return _withSafetyBox((box) async {
+      final raw = box.get(_safetyCopyKey);
+      if (raw is! Map || raw['boxes'] is! Map) return null;
+      return (
+        reason: '${raw['reason'] ?? ''}',
+        at: DateTime.fromMillisecondsSinceEpoch(
+          (raw['at'] as num?)?.toInt() ?? 0,
+        ),
+      );
+    });
+  }
+
+  /// Put every box back exactly as it was in the latest safety copy
+  /// (undo the last restore, or roll back an interrupted operation).
+  /// Returns false when there is no copy.
+  Future<bool> restoreSafetyCopy() async {
+    if (!await Hive.boxExists(boxSafety)) return false;
+    final raw = await _withSafetyBox((box) async => box.get(_safetyCopyKey));
+    if (raw is! Map || raw['boxes'] is! Map) return false;
+    final saved = Map<dynamic, dynamic>.from(raw['boxes'] as Map);
+    for (final box in _allBoxes) {
+      final content = saved[box.name];
+      if (content is! Map) continue;
+      await box.clear();
+      await box.putAll(Map<dynamic, dynamic>.from(content));
+    }
+    return true;
+  }
+
+  /// Called at open: if a restore/wipe/demo load was interrupted (its
+  /// marker is still set), roll back to the copy taken before it. Once
+  /// the rollback has landed the copy has done its job and is deleted
+  /// with the marker, so it does not linger as an invisible duplicate
+  /// of the ledger. (Dying mid-rollback keeps both, and the next start
+  /// retries.)
+  Future<void> recoverInterruptedOperation() async {
+    if (!await Hive.boxExists(boxSafety)) return;
+    final marker = await _withSafetyBox(
+      (box) async => box.get(_safetyInProgressKey),
+    );
+    if (marker is! Map) return;
+    final rolledBack = await restoreSafetyCopy();
+    if (rolledBack) {
+      recoveredInterruptedOperation = '${marker['reason'] ?? ''}';
+    }
+    await _finishSafeOperation(deleteCopy: rolledBack);
   }
 
   // ---------- Backups ----------
@@ -475,6 +781,7 @@ class LocalStore {
   Map<String, dynamic> exportAll() => {
     'app': 'vpn_ledger',
     'schema': 1,
+    'dataSchema': dataSchema,
     'exportedAt': DateTime.now().toIso8601String(),
     'settings': loadSettings().toMap(
       includeDeviceNotificationSound: false,
@@ -486,10 +793,44 @@ class LocalStore {
     'categories': loadCategories().map((e) => e.toMap()).toList(),
     'plans': loadPlans().map((e) => e.toMap()).toList(),
     'smsRules': loadSmsRules().map((e) => e.toMap()).toList(),
+    // The user's SMS-text retention choice (0 = keep forever). It is
+    // a preference, not review state: carrying it in the backup is
+    // what stops a restore from silently resetting "keep forever"
+    // to a deleting default on the new phone. Optional on restore,
+    // so older backups without it still import.
+    'smsBodyRetentionDays': smsBodyRetentionDays(),
     'budgets': loadBudgets().map((e) => e.toMap()).toList(),
     'recurring': loadRecurring().map((e) => e.toMap()).toList(),
     'quickExpenses': loadQuickExpenses().map((e) => e.toMap()).toList(),
+    // Records that could not be decoded are carried verbatim so an
+    // export never silently drops data. Restore cannot load them back
+    // (that is why they are quarantined) but counts them in its report
+    // instead of dropping them silently.
+    if (_quarantine.isNotEmpty)
+      'quarantined': [
+        for (final q in _quarantine.values)
+          {
+            'box': q.box,
+            'key': q.key,
+            'error': q.error,
+            'raw': _jsonSafe(q.raw),
+          },
+      ],
   };
+
+  static Object? _jsonSafe(Object? value) {
+    if (value == null || value is num || value is String || value is bool) {
+      if (value is double && !value.isFinite) return '$value';
+      return value;
+    }
+    if (value is Map) {
+      return {
+        for (final e in value.entries) '${e.key}': _jsonSafe(e.value),
+      };
+    }
+    if (value is List) return value.map(_jsonSafe).toList();
+    return '$value';
+  }
 
   /// Restore from a backup file, atomically as far as Hive allows.
   ///
@@ -514,7 +855,11 @@ class LocalStore {
   ///    biometrics, failed-attempt throttle) and the SMS review state
   ///    belong to this phone, not the backup: restoring must neither
   ///    unlock the phone nor resurrect already-reviewed bank SMS as
-  ///    fresh suggestions that could be recorded twice. The in-memory
+  ///    fresh suggestions that could be recorded twice. The SMS-text
+  ///    retention choice is the exception that travels with the
+  ///    backup when the file carries it (older files preserve the
+  ///    local choice), so a restore never silently re-enables
+  ///    irreversible text deletion. The in-memory
   ///    review *queue* is cleared by the repository instead, since its
   ///    entries were parsed against the pre-restore rules/customers.
   ///
@@ -523,7 +868,18 @@ class LocalStore {
   /// empty), and a missing `schema` means schema 1. Everything the
   /// current exporter writes is required, so a current backup that lost
   /// a section in transit is rejected rather than silently emptied.
-  Future<void> importAll(Map<String, dynamic> data) async {
+  Future<RestoreReport> importAll(Map<String, dynamic> data) async {
+    final repairs = <String, int>{};
+    void repaired(String what) => repairs[what] = (repairs[what] ?? 0) + 1;
+    // Undecodable records the exporter carried verbatim (see
+    // [exportAll]) cannot be loaded back; count them so the restore
+    // report tells the user they were not restored.
+    final quarantinedInFile = data['quarantined'];
+    if (quarantinedInFile is List) {
+      for (var i = 0; i < quarantinedInFile.length; i++) {
+        repaired('Unreadable records in the file were not restored');
+      }
+    }
     if (data['app'] != 'vpn_ledger') {
       throw const FormatException('This file is not a Poolland backup.');
     }
@@ -534,6 +890,18 @@ class LocalStore {
     final schema = (schemaRaw as num?)?.toInt() ?? 1;
     if (schema != 1) {
       throw FormatException('Unsupported backup schema: $schema.');
+    }
+    // Meaning-of-data version (see [currentDataSchema]). Missing means
+    // the file predates it, so the restored rows are migrated.
+    final dataSchemaRaw = data['dataSchema'];
+    if (dataSchemaRaw != null && dataSchemaRaw is! num) {
+      throw const FormatException('Invalid backup data schema.');
+    }
+    final fileDataSchema = (dataSchemaRaw as num?)?.toInt() ?? 1;
+    if (fileDataSchema > currentDataSchema) {
+      throw const FormatException(
+        'This backup was made by a newer version of the app.',
+      );
     }
 
     const requiredKeys = [
@@ -631,12 +999,14 @@ class LocalStore {
         if (required) throw FormatException('Missing $what in backup.');
         return;
       }
-      // Epoch millis between 1970 and 2100. Anything else is corruption
+      // Epoch millis between 1900 and 2100. Anything else is corruption
       // (or seconds/microseconds in a millis field), not a real date.
+      // Dates before 1970 are legitimate: the date pickers allow them,
+      // and rejecting them made the app's own backups unrestorable.
       if (value is! num ||
           !value.isFinite ||
-          value < 0 ||
-          value > 4102444800000) {
+          value < minBackupDateMs ||
+          value > maxBackupDateMs) {
         throw FormatException('Invalid $what in backup.');
       }
     }
@@ -662,11 +1032,34 @@ class LocalStore {
     final localPinHash = localSettings.pinHash;
     final localBiometricUnlock = localSettings.biometricUnlock;
     final localPinAttempts = pinAttemptState();
+    final localSoundUri = localSettings.notificationSoundUri;
+    final localSoundName = localSettings.notificationSoundName;
     final localCreatedAt = meta.get('createdAt');
     // Like the SMS anti-duplicate state, recorded link-event ids
     // survive a restore: the sales they deduplicate may be in the
     // backup, and re-queueing them would invite recording them twice.
     final localRecordSalesConsumed = loadRecordSalesConsumedIds();
+    // The local SMS-text retention choice, for backups taken before
+    // the choice was carried in the file: restoring one must not
+    // reset "keep forever" (or any explicit choice) to a default.
+    final localSmsBodyRetention = meta.get(_smsBodyRetentionKey);
+    // A backup that carries the choice wins over the local one —
+    // that is the point of carrying it. Validate before touching
+    // disk, like everything else in the file.
+    final retentionRaw = data['smsBodyRetentionDays'];
+    int? restoredSmsBodyRetention;
+    if (retentionRaw != null) {
+      if (retentionRaw is! num ||
+          !retentionRaw.isFinite ||
+          retentionRaw < 0 ||
+          retentionRaw > 36500 ||
+          retentionRaw != retentionRaw.roundToDouble()) {
+        throw const FormatException(
+          'Invalid SMS retention days in backup.',
+        );
+      }
+      restoredSmsBodyRetention = retentionRaw.toInt();
+    }
 
     final settingsRaw = data['settings'];
     if (settingsRaw is! Map) {
@@ -683,14 +1076,19 @@ class LocalStore {
     final currencyCodes = restoredSettings.currencies
         .map((c) => c.code)
         .toSet();
+    // Currencies used by records but missing from the settings table
+    // (removed after an SMS import booked one, say). Repaired below by
+    // re-adding a definition, with the latest snapshot rate seen on a
+    // transaction as the hint.
+    final missingCurrencies = <String>{};
+    final rateHints = <String, ({num rate, num date})>{};
 
     void checkCurrency(Object? value, String what) {
       if (value == null) return;
-      if (value is! String || !currencyCodes.contains(value)) {
-        throw FormatException(
-          'A $what uses a currency that is not in the backup settings.',
-        );
+      if (value is! String || value.trim().isEmpty) {
+        throw FormatException('A $what has an invalid currency code.');
       }
+      if (!currencyCodes.contains(value)) missingCurrencies.add(value);
     }
 
     final restoredCustomers = decode(
@@ -809,6 +1207,15 @@ class LocalStore {
         );
         checkCurrency(r['currency'], 'transaction');
         checkDate(r['date'], 'transaction date', required: true);
+        final code = r['currency'];
+        final rate = r['rateToBase'];
+        if (code is String && rate is num && !currencyCodes.contains(code)) {
+          final hint = rateHints[code];
+          final date = r['date'] as num;
+          if (hint == null || date > hint.date) {
+            rateHints[code] = (rate: rate, date: date);
+          }
+        }
         checkDate(r['createdAt'], 'transaction creation date');
         checkRef(r['categoryId'], 'transaction category');
         checkRef(r['customerId'], 'transaction customer');
@@ -898,78 +1305,138 @@ class LocalStore {
       },
     );
 
-    // ---- Cross-references must resolve inside the file. ----
+    // ---- Currencies used by records must exist. ----
+    var settingsToRestore = restoredSettings;
+    for (final code in missingCurrencies) {
+      final hint = rateHints[code]?.rate.toDouble();
+      final known = AppSettings.defaultCurrencies
+          .where((c) => c.code == code)
+          .firstOrNull;
+      // A snapshot rate of 1 on a non-base currency is the old bug's
+      // fingerprint (an unknown code booked at Toman's rate), not a rate.
+      final rate = (hint != null && hint > 0 && hint != 1)
+          ? hint
+          : known?.rateToBase;
+      if (rate == null) {
+        throw FormatException(
+          'Currency $code is used in the backup but has no exchange rate.',
+        );
+      }
+      settingsToRestore = settingsToRestore.copyWith(
+        currencies: [
+          ...settingsToRestore.currencies,
+          (known ??
+                  CurrencyDef(
+                    code: code,
+                    name: code,
+                    symbol: code,
+                    rateToBase: rate,
+                    decimals: 2,
+                  ))
+              .copyWith(rateToBase: rate),
+        ],
+      );
+      repaired('Missing currency re-added (check its rate)');
+    }
+
+    // ---- Cross-references. ----
+    // A subscription without its customer is structural corruption and
+    // rejects the file. Every other reference is optional: one that no
+    // longer resolves is cleared (or, for a budget, the budget dropped)
+    // and counted, the same outcome the app's own delete paths produce.
     final customerIds = restoredCustomers.map((e) => e.id).toSet();
     final planIds = restoredPlans.map((e) => e.id).toSet();
     final categoryById = {for (final c in restoredCategories) c.id: c};
-    final subscriptionIds = restoredSubscriptions.map((e) => e.id).toSet();
 
     void requireRef(bool ok, String message) {
       if (!ok) throw FormatException(message);
     }
 
-    for (final s in restoredSubscriptions) {
+    for (var i = 0; i < restoredSubscriptions.length; i++) {
+      final s = restoredSubscriptions[i];
       requireRef(
         customerIds.contains(s.customerId),
         'A subscription references a missing customer.',
       );
-      requireRef(
-        s.planId == null || planIds.contains(s.planId),
-        'A subscription references a missing plan.',
-      );
+      if (s.planId != null && !planIds.contains(s.planId)) {
+        restoredSubscriptions[i] = Subscription.fromMap({
+          ...s.toMap(),
+          'planId': null,
+        });
+        repaired('Subscription unlinked from a missing plan');
+      }
     }
-    for (final c in restoredCategories) {
+    final subscriptionIds = restoredSubscriptions.map((e) => e.id).toSet();
+    for (var i = 0; i < restoredCategories.length; i++) {
+      final c = restoredCategories[i];
       if (c.parentId == null) continue;
       final parent = categoryById[c.parentId];
-      if (parent == null) {
-        throw const FormatException(
-          'A category references a missing parent.',
-        );
+      final valid =
+          parent != null &&
+          parent.parentId == null &&
+          parent.id != c.id &&
+          parent.kind == c.kind &&
+          parent.scope == c.scope;
+      if (!valid) {
+        restoredCategories[i] = c.copyWith(clearParentId: true);
+        repaired('Subcategory moved to the top level');
       }
-      requireRef(
-        parent.parentId == null && parent.id != c.id,
-        'A category parent is itself a subcategory in the backup.',
-      );
-      requireRef(
-        parent.kind == c.kind && parent.scope == c.scope,
-        'A subcategory does not match its parent in the backup.',
-      );
     }
-    for (final t in restoredTransactions) {
-      requireRef(
-        t.customerId == null || customerIds.contains(t.customerId),
-        'A transaction references a missing customer.',
+    for (var i = 0; i < restoredTransactions.length; i++) {
+      final t = restoredTransactions[i];
+      final badCustomer =
+          t.customerId != null && !customerIds.contains(t.customerId);
+      final badCategory =
+          t.categoryId != null && !categoryById.containsKey(t.categoryId);
+      final badSubscription =
+          t.subscriptionId != null &&
+          !subscriptionIds.contains(t.subscriptionId);
+      if (!badCustomer && !badCategory && !badSubscription) continue;
+      restoredTransactions[i] = t.copyWith(
+        clearCustomer: badCustomer,
+        clearCategory: badCategory,
+        clearSubscription: badSubscription,
       );
-      requireRef(
-        t.categoryId == null || categoryById.containsKey(t.categoryId),
-        'A transaction references a missing category.',
-      );
-      requireRef(
-        t.subscriptionId == null || subscriptionIds.contains(t.subscriptionId),
-        'A transaction references a missing subscription.',
-      );
+      if (badCustomer) repaired('Transaction unlinked from a missing contact');
+      if (badCategory) {
+        repaired('Transaction unlinked from a missing category');
+      }
+      if (badSubscription) {
+        repaired('Transaction unlinked from a missing subscription');
+      }
     }
-    for (final b in restoredBudgets) {
-      requireRef(
-        categoryById.containsKey(b.categoryId),
-        'A budget references a missing category.',
-      );
+    final budgetCount = restoredBudgets.length;
+    restoredBudgets.removeWhere(
+      (b) => !categoryById.containsKey(b.categoryId),
+    );
+    for (var i = restoredBudgets.length; i < budgetCount; i++) {
+      repaired('Budget on a missing category removed');
     }
-    for (final r in restoredRecurring) {
-      requireRef(
-        r.categoryId == null || categoryById.containsKey(r.categoryId),
-        'A recurring rule references a missing category.',
+    for (var i = 0; i < restoredRecurring.length; i++) {
+      final r = restoredRecurring[i];
+      final badCategory =
+          r.categoryId != null && !categoryById.containsKey(r.categoryId);
+      final badCustomer =
+          r.customerId != null && !customerIds.contains(r.customerId);
+      if (!badCategory && !badCustomer) continue;
+      restoredRecurring[i] = r.copyWith(
+        clearCategory: badCategory,
+        clearCustomer: badCustomer,
       );
-      requireRef(
-        r.customerId == null || customerIds.contains(r.customerId),
-        'A recurring rule references a missing customer.',
-      );
+      if (badCategory) {
+        repaired('Recurring rule unlinked from a missing category');
+      }
+      if (badCustomer) {
+        repaired('Recurring rule unlinked from a missing contact');
+      }
     }
-    for (final q in restoredQuickExpenses) {
-      requireRef(
-        q.categoryId == null || categoryById.containsKey(q.categoryId),
-        'A quick expense references a missing category.',
-      );
+    for (var i = 0; i < restoredQuickExpenses.length; i++) {
+      final q = restoredQuickExpenses[i];
+      if (q.categoryId == null || categoryById.containsKey(q.categoryId)) {
+        continue;
+      }
+      restoredQuickExpenses[i] = q.copyWith(clearCategory: true);
+      repaired('Quick button unlinked from a missing category');
     }
 
     // ---- Replace, with rollback to the pre-restore snapshot. ----
@@ -987,6 +1454,10 @@ class LocalStore {
       recurring,
       quickExpenses,
     ];
+    // Persistent copy first: the in-memory snapshot below handles a
+    // failed write, this one survives the app being killed mid-restore
+    // (rolled back on next start) and lets the user undo the restore.
+    await writeSafetyCopy('restore', inProgress: true);
     final snapshot = <Box, Map<dynamic, dynamic>>{
       for (final box in boxes)
         box: {
@@ -1000,16 +1471,25 @@ class LocalStore {
         await box.clear();
       }
       await meta.putAll({
-        'settings': restoredSettings
+        'settings': settingsToRestore
             .copyWith(
               pinHash: localPinHash,
               clearPin: localPinHash == null,
               biometricUnlock: localBiometricUnlock,
+              // The notification sound is a device-local file, excluded
+              // from backups; keep this phone's choice.
+              notificationSoundUri: localSoundUri,
+              notificationSoundName: localSoundName,
             )
             .toMap(),
         'createdAt': ?localCreatedAt,
+        _dataSchemaKey: fileDataSchema,
         if (localRecordSalesConsumed.isNotEmpty)
           _recordSalesConsumedKey: localRecordSalesConsumed,
+        if (restoredSmsBodyRetention != null)
+          _smsBodyRetentionKey: restoredSmsBodyRetention
+        else if (localSmsBodyRetention != null)
+          _smsBodyRetentionKey: localSmsBodyRetention,
         // The restored category set is authoritative: without these
         // flags ensureSeeded would resurrect personal categories the
         // user had deleted before taking the backup. An empty set is
@@ -1072,9 +1552,19 @@ class LocalStore {
       } catch (_) {
         // Best effort only; the original error is the useful one.
       }
+      try {
+        await _finishSafeOperation();
+      } catch (_) {}
       Error.throwWithStackTrace(error, stackTrace);
     }
+    await _finishSafeOperation();
+    return RestoreReport(repairs: repairs);
   }
+
+  /// Oldest and newest dates a backup may carry (1900-01-01 and
+  /// 2100-01-01 UTC, epoch millis).
+  static const int minBackupDateMs = -2208988800000;
+  static const int maxBackupDateMs = 4102444800000;
 
   /// Settings-level validation for a restore: the currency table is the
   /// one part of settings every amount in the file depends on, so a bad
@@ -1154,36 +1644,77 @@ class LocalStore {
   // ---------- App-lock attempt throttle (device-local) ----------
   static const _pinFailuresKey = 'pinFailedAttempts';
   static const _pinLockedUntilKey = 'pinLockedUntilMs';
+  static const _pinLockMsKey = 'pinLockDurationMs';
+  static const _pinLockElapsedStartKey = 'pinLockElapsedStartMs';
+  static const _pinLastFailureKey = 'pinLastFailureMs';
 
-  /// Consecutive wrong PINs and the current lockout deadline, if any.
+  /// Consecutive wrong PINs and the current lockout, if any.
   /// Kept in `meta`, outside settings, so it never enters a backup file
   /// and a restore cannot reset the throttle.
-  ({int failures, DateTime? lockedUntil}) pinAttemptState() {
+  ///
+  /// [lockedUntil] is wall-clock and only used for display and as a
+  /// fallback. The lockout itself is enforced on a clock the user cannot
+  /// set: [lockMs] is its length and [lockElapsedStart] the device's
+  /// time-since-boot when it began (null where that clock is unavailable).
+  /// [lastFailureAt] detects the wall clock being moved backwards.
+  ({
+    int failures,
+    DateTime? lockedUntil,
+    int? lockMs,
+    int? lockElapsedStart,
+    DateTime? lastFailureAt,
+  })
+  pinAttemptState() {
     final failures = (meta.get(_pinFailuresKey) as num?)?.toInt() ?? 0;
     final lockedMs = (meta.get(_pinLockedUntilKey) as num?)?.toInt();
+    final lastMs = (meta.get(_pinLastFailureKey) as num?)?.toInt();
     return (
       failures: failures < 0 ? 0 : failures,
       lockedUntil: lockedMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(lockedMs),
+      lockMs: (meta.get(_pinLockMsKey) as num?)?.toInt(),
+      lockElapsedStart: (meta.get(_pinLockElapsedStartKey) as num?)?.toInt(),
+      lastFailureAt: lastMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(lastMs),
     );
   }
 
   Future<void> savePinAttemptState({
     required int failures,
     DateTime? lockedUntil,
-  }) => _savePinAttemptState((failures: failures, lockedUntil: lockedUntil));
+    int? lockMs,
+    int? lockElapsedStart,
+    DateTime? lastFailureAt,
+  }) => _savePinAttemptState((
+    failures: failures,
+    lockedUntil: lockedUntil,
+    lockMs: lockMs,
+    lockElapsedStart: lockElapsedStart,
+    lastFailureAt: lastFailureAt,
+  ));
 
   Future<void> _savePinAttemptState(
-    ({int failures, DateTime? lockedUntil}) state,
+    ({
+      int failures,
+      DateTime? lockedUntil,
+      int? lockMs,
+      int? lockElapsedStart,
+      DateTime? lastFailureAt,
+    })
+    state,
   ) {
-    // One putAll so both keys land in memory (and in the write queue)
+    // One putAll so every key lands in memory (and in the write queue)
     // synchronously: a reader immediately after a wrong PIN — or an
     // app restart racing the disk write — sees the new throttle state,
-    // never half of it. Null means "no lockout" on read-back.
+    // never part of it. Null means "no lockout" on read-back.
     return meta.putAll({
       _pinFailuresKey: state.failures < 0 ? 0 : state.failures,
       _pinLockedUntilKey: state.lockedUntil?.millisecondsSinceEpoch,
+      _pinLockMsKey: state.lockMs,
+      _pinLockElapsedStartKey: state.lockElapsedStart,
+      _pinLastFailureKey: state.lastFailureAt?.millisecondsSinceEpoch,
     });
   }
 
@@ -1253,7 +1784,7 @@ class LocalStore {
 
   // ---------- Bank SMS ----------
   /// Review status for each SMS: compact key → status.
-  /// Possible statuses: approved | rejected.
+  /// Possible statuses: approved | rejected | duplicate.
   Map<String, String> loadSmsState() {
     final out = <String, String>{};
     for (final e in smsState.values) {
@@ -1277,7 +1808,8 @@ class LocalStore {
         final m = Map<String, dynamic>.from(e);
         final status = m['status'];
         if (status != SmsHistoryEntry.approvedStatus &&
-            status != SmsHistoryEntry.rejectedStatus) {
+            status != SmsHistoryEntry.rejectedStatus &&
+            status != SmsHistoryEntry.duplicateStatus) {
           continue;
         }
         if (m['message'] is! Map) continue;
@@ -1310,15 +1842,70 @@ class LocalStore {
 
   Future<void> deleteSmsState(String key) => smsState.delete(key);
 
+  // ---------- SMS body retention ----------
+  static const _smsBodyRetentionKey = 'smsBodyRetentionDays';
+
+  /// Default retention for the text of reviewed bank SMS: keep it
+  /// forever. Deleting the text is irreversible — a pruned message
+  /// can never be reviewed or restored again — so it is opt-in only:
+  /// the user must explicitly pick a retention period in the SMS
+  /// page before anything is dropped. (An explicit earlier choice
+  /// stored in `meta` is untouched by this default.)
+  static const int defaultSmsBodyRetentionDays = 0;
+
+  /// Days to keep the text of reviewed SMS; 0 keeps it forever. Stored in
+  /// `meta`, and carried in backups (see [exportAll]) so a restore
+  /// cannot silently reset the choice; a backup without it preserves
+  /// the local choice instead.
+  int smsBodyRetentionDays() {
+    final v = (meta.get(_smsBodyRetentionKey) as num?)?.toInt();
+    if (v == null || v < 0) return defaultSmsBodyRetentionDays;
+    return v;
+  }
+
+  Future<void> setSmsBodyRetentionDays(int days) =>
+      meta.put(_smsBodyRetentionKey, days < 0 ? 0 : days);
+
+  /// Blank the message text (and sender) of review records older than the
+  /// retention period. Records themselves stay, so a pruned message is
+  /// still recognized as already reviewed and is never queued again.
+  /// Returns how many records were pruned.
+  Future<int> pruneSmsBodies({DateTime? now, int? retentionDays}) async {
+    final days = retentionDays ?? smsBodyRetentionDays();
+    if (days <= 0) return 0;
+    final cutoff = (now ?? DateTime.now())
+        .subtract(Duration(days: days))
+        .millisecondsSinceEpoch;
+    final updates = <dynamic, dynamic>{};
+    for (final key in smsState.keys) {
+      final e = smsState.get(key);
+      if (e is! Map) continue;
+      final at = (e['at'] as num?)?.toInt();
+      if (at == null || at > cutoff) continue;
+      final message = e['message'];
+      if (message is! Map) continue;
+      final body = '${message['body'] ?? ''}';
+      if (body.isEmpty && e['bodyPruned'] == true) continue;
+      final record = Map<String, dynamic>.from(e);
+      record['message'] = {
+        ...Map<String, dynamic>.from(message),
+        'body': '',
+        'address': '',
+      };
+      record['bodyPruned'] = true;
+      updates[key] = record;
+    }
+    if (updates.isEmpty) return 0;
+    await smsState.putAll(updates);
+    return updates.length;
+  }
+
   Future<void> clearSmsState() => smsState.clear();
 
   /// Custom rules for banks not included in the built-in list.
   List<BankRule> loadSmsRules() {
     final out = <BankRule>[];
-    for (final e in smsRules.values) {
-      if (e is! Map) continue;
-      out.add(BankRule.fromMap(Map<String, dynamic>.from(e)));
-    }
+    out.addAll(_decodeBox(smsRules, BankRule.fromMap));
     return out;
   }
 
@@ -1329,10 +1916,7 @@ class LocalStore {
   // ---------- Personal finance ----------
   List<Budget> loadBudgets() {
     final out = <Budget>[];
-    for (final e in budgets.values) {
-      if (e is! Map) continue;
-      out.add(Budget.fromMap(Map<String, dynamic>.from(e)));
-    }
+    out.addAll(_decodeBox(budgets, Budget.fromMap));
     return out;
   }
 
@@ -1342,10 +1926,7 @@ class LocalStore {
 
   List<RecurringRule> loadRecurring() {
     final out = <RecurringRule>[];
-    for (final e in recurring.values) {
-      if (e is! Map) continue;
-      out.add(RecurringRule.fromMap(Map<String, dynamic>.from(e)));
-    }
+    out.addAll(_decodeBox(recurring, RecurringRule.fromMap));
     return out;
   }
 
@@ -1355,10 +1936,7 @@ class LocalStore {
 
   List<QuickExpense> loadQuickExpenses() {
     final out = <QuickExpense>[];
-    for (final e in quickExpenses.values) {
-      if (e is! Map) continue;
-      out.add(QuickExpense.fromMap(Map<String, dynamic>.from(e)));
-    }
+    out.addAll(_decodeBox(quickExpenses, QuickExpense.fromMap));
     return out..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
   }
 

@@ -5,7 +5,13 @@ Checks, per file:
   * balanced (), [], {} outside strings and comments
   * imports that resolve to a local file whose exported names are never
     referenced in the importing file (likely an unused import, which
-    `flutter analyze` reports as a warning and CI treats as a failure)
+    `flutter analyze` reports as a warning and CI treats as a failure).
+    Understands multi-line directives, conditional imports
+    (`import 'a.dart' if (dart.library.io) 'b.dart'`), `as` prefixes and
+    `show` lists; `export` directives are never reported as unused.
+
+`flutter analyze` is the authoritative check and runs in CI; this script is
+only a quick heuristic for machines without the Flutter SDK.
 
 Usage: python3 tool/check_dart_sanity.py [root]
 """
@@ -201,12 +207,50 @@ def declared_names(path: str) -> tuple[set[str], set[str]]:
     return types, members
 
 
-IMPORT_RE = re.compile(r"""^\s*(?:import|export)\s+'([^']+)'""", re.MULTILINE)
+# A whole import/export directive, which may span several lines:
+#   import 'a.dart' if (dart.library.io) 'b.dart' as p show X, Y;
+DIRECTIVE_RE = re.compile(
+    r"""^[ \t]*(import|export)\s+'([^']+)'([^;]*);""", re.MULTILINE
+)
+CONDITIONAL_RE = re.compile(r"""\bif\s*\([^)]*\)\s*'([^']+)'""")
+PREFIX_RE = re.compile(r"\bas\s+([A-Za-z_]\w*)")
+SHOW_RE = re.compile(r"\bshow\s+([\w\s,]+?)(?:\bhide\b|$)")
+
+
+class Directive:
+    """One import/export directive, read from the raw source."""
+
+    def __init__(self, match: re.Match[str]):
+        self.kind = match.group(1)
+        self.target = match.group(2)
+        rest = " ".join(match.group(3).split())
+        # Conditional imports: the default URI plus every `if (...) 'uri'`
+        # alternative. Only one is compiled per platform, but all of them
+        # expose the same API, so a name from any of them counts as a use.
+        self.alternatives = CONDITIONAL_RE.findall(rest)
+        prefix = PREFIX_RE.search(CONDITIONAL_RE.sub(" ", rest))
+        self.prefix = prefix.group(1) if prefix else None
+        show = SHOW_RE.search(CONDITIONAL_RE.sub(" ", rest))
+        self.show = (
+            {n.strip() for n in show.group(1).split(",") if n.strip()}
+            if show
+            else None
+        )
+        self.span = match.span()
+
+    @property
+    def targets(self) -> list[str]:
+        return [self.target, *self.alternatives]
+
+
+def directives_of(src: str) -> list[Directive]:
+    """Import/export directives, read from the raw source (quotes intact)."""
+    return [Directive(m) for m in DIRECTIVE_RE.finditer(src)]
 
 
 def imports_of(src: str) -> list[str]:
-    """Import targets, read from the raw source (quotes are still intact)."""
-    return [m.group(1) for m in IMPORT_RE.finditer(src)]
+    """Import targets (default URIs), kept for callers of the old API."""
+    return [d.target for d in directives_of(src)]
 
 
 def resolve(importer: str, target: str) -> str | None:
@@ -239,30 +283,55 @@ def main() -> int:
             problems.extend(check_balance(path, code))
             checked += 1
 
-            # The body without the import lines: identifiers are searched in
+            # The body without the directives: identifiers are searched in
             # the stripped code (no comments, no strings) so a mention in a
-            # doc comment cannot make an unused import look used.
-            body = "\n".join(
-                stripped
-                for raw, stripped in zip(src.splitlines(), code.splitlines())
-                if not IMPORT_RE.match(raw)
-            )
-            for target in imports_of(src):
-                resolved = resolve(path, target)
-                if resolved is None:
+            # doc comment cannot make an unused import look used. strip_code
+            # keeps offsets, so directive spans from the raw source apply.
+            directives = directives_of(src)
+            body_chars = list(code)
+            for d in directives:
+                start, end = d.span
+                for k in range(start, min(end, len(body_chars))):
+                    if body_chars[k] != "\n":
+                        body_chars[k] = " "
+            body = "".join(body_chars)
+            for d in directives:
+                # An export re-publishes names for other files; it is never
+                # "unused" in the exporting file itself.
+                if d.kind == "export":
                     continue
-                types, members = declared_names(resolved)
-                if not types and not members:
+                resolved = [r for r in (resolve(path, t) for t in d.targets) if r]
+                if not resolved:
                     continue
-                used = any(
-                    re.search(rf"(?<![\w.]){re.escape(n)}\b", body) for n in types
-                ) or any(
-                    re.search(rf"\.{re.escape(n)}\b", body) for n in members
-                )
+                if d.prefix is not None:
+                    used = re.search(
+                        rf"(?<![\w.]){re.escape(d.prefix)}\s*\.", body
+                    ) is not None
+                    names_for_msg = {d.prefix + "."}
+                else:
+                    types: set[str] = set()
+                    members: set[str] = set()
+                    for r in resolved:
+                        t, m = declared_names(r)
+                        types |= t
+                        members |= m
+                    if d.show is not None:
+                        # `show` limits the import to exactly these names.
+                        types = set(d.show)
+                        members = set()
+                    if not types and not members:
+                        continue
+                    used = any(
+                        re.search(rf"(?<![\w.]){re.escape(n)}\b", body)
+                        for n in types
+                    ) or any(
+                        re.search(rf"\.{re.escape(n)}\b", body) for n in members
+                    )
+                    names_for_msg = types | members
                 if not used:
                     problems.append(
-                        f"{path}: possibly unused import '{target}'"
-                        f" (none of: {', '.join(sorted(types | members)[:6])})"
+                        f"{path}: possibly unused import '{d.target}'"
+                        f" (none of: {', '.join(sorted(names_for_msg)[:6])})"
                     )
     print(f"checked {checked} dart files")
     for p in problems:

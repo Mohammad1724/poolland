@@ -204,7 +204,7 @@ class _PlanEditPageState extends State<PlanEditPage>
     final price = parseAmount(_price.text);
     final dataLimit = _dataLimit.text.trim().isEmpty
         ? null
-        : tryParseAmount(_dataLimit.text);
+        : tryParseDecimalQuantity(_dataLimit.text);
     final base = Plan(
       id: widget.existing?.id ?? '',
       name: _name.text.trim(),
@@ -387,7 +387,7 @@ class _PlanEditPageState extends State<PlanEditPage>
                 ),
                 validator: (v) {
                   if (v == null || v.trim().isEmpty) return null;
-                  final parsed = tryParseAmount(v);
+                  final parsed = tryParseDecimalQuantity(v);
                   return parsed == null || !parsed.isFinite || parsed <= 0
                       ? 'Enter a valid volume in GB'
                       : null;

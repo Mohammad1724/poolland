@@ -23,9 +23,14 @@ SMS features off and paste a message on the review page. See
 ## Before submitting changes
 
 ```bash
-flutter analyze   # Should report: No issues found
+flutter analyze --no-fatal-infos   # Must report no errors or warnings (same as CI)
 flutter test      # All tests should pass
 ```
+
+Plain `flutter analyze` (without `--no-fatal-infos`) currently exits non-zero:
+it treats the info-level `package:flutter/material.dart` → `material_ui`
+deprecations (Flutter 3.47+) as fatal. Don't add new errors or warnings; the
+infos go away with the planned `material_ui` migration.
 
 ## Guidelines
 

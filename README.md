@@ -195,7 +195,7 @@ keytool -genkey -v \
 | `ANDROID_KEY_ALIAS` | `poolland` |
 | `ANDROID_KEY_PASSWORD` | رمز کلید |
 
-از این به بعد هر تگ `v*` به‌صورت خودکار APK **امضاشده با کلید واقعی** می‌سازد و در Releases منتشر می‌کند. اگر هر چهار Secret کامل نباشند، workflow ریلیز **همان اول خطا می‌دهد و هیچ APKای نمی‌سازد** (دیگر fallback به کلید debug وجود ندارد تا ریلیز اشتباهی با کلید debug منتشر نشود)؛ برای APK تستی، آرتیفکت debug از workflow CI را بگیر. تگ هم باید دقیقاً با نسخهٔ `pubspec.yaml` یکی باشد (مثلاً نسخهٔ `1.6.0+7` ← تگ `v1.6.0`) وگرنه بیلد قبل از شروع متوقف می‌شود. نسخهٔ Flutter در همهٔ workflowها پین شده است (فعلاً `3.50.3`) تا آپدیت ناگهانی stable بیلد را نشکند.
+از این به بعد هر تگ `v*` به‌صورت خودکار APK **امضاشده با کلید واقعی** می‌سازد و در Releases منتشر می‌کند. اگر هر چهار Secret کامل نباشند، workflow ریلیز **همان اول خطا می‌دهد و هیچ APKای نمی‌سازد** (دیگر fallback به کلید debug وجود ندارد تا ریلیز اشتباهی با کلید debug منتشر نشود)؛ برای APK تستی، آرتیفکت debug از workflow CI را بگیر. تگ هم باید دقیقاً با نسخهٔ `pubspec.yaml` یکی باشد (مثلاً نسخهٔ `1.6.0+7` ← تگ `v1.6.0`) وگرنه بیلد قبل از شروع متوقف می‌شود. نسخهٔ Flutter فقط یک جا تعریف می‌شود: `environment: flutter:` در `pubspec.yaml` (فعلاً `3.50.3`)؛ همهٔ workflowها همان را می‌خوانند تا آپدیت ناگهانی stable بیلد را نشکند. اجرای دستی workflow ریلیز بدون Secretها مجاز است ولی APK آن با کلید debug امضا می‌شود و هرگز منتشر نمی‌شود.
 
 ---
 
@@ -258,10 +258,10 @@ test/                       # ۲۴۰+ تست: حسابداری، پیامک، ف
 ## 🧪 توسعه
 
 ```bash
-flutter analyze                 # باید «No issues found» بدهد
+flutter analyze --no-fatal-infos   # نباید هیچ error یا warning داشته باشد (مثل CI؛ infoها فعلاً مجازند)
 flutter test --concurrency=1    # همهٔ تست‌ها (حسابداری، پیامک، رندر، ژست‌ها)
 python3 tool/generate_icons.py  # ساخت دوبارهٔ آیکون‌ها از design/icon-source.png
-python3 tool/check_dart_sanity.py   # بررسی سریع بدون SDK: توازن کد و importهای بلااستفاده
+python3 tool/check_dart_sanity.py   # فقط وقتی SDK نداری: بررسی تقریبی توازن کد و importهای بلااستفاده (مرجع اصلی flutter analyze است)
 python3 tool/check_localization.py  # پورت پایتونی تست نگهبان ترجمه (بدون Flutter SDK)
 ```
 
@@ -298,7 +298,7 @@ python3 tool/check_localization.py  # پورت پایتونی تست نگهبا�
 [CONTRIBUTING.md](CONTRIBUTING.md) را بخوان؛ خلاصه‌اش:
 
 ```bash
-flutter analyze && flutter test   # قبل از هر PR باید سبز باشد
+flutter analyze --no-fatal-infos && flutter test   # قبل از هر PR باید سبز باشد
 ```
 
 - منطق حسابداری فقط در `lib/data/ledger.dart` (توابع خالص) + تست در `test/ledger_test.dart`

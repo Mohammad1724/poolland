@@ -20,8 +20,26 @@ class SmsParser {
   // Vocabulary
   // ---------------------------------------------------------
 
-  /// Keywords used to identify non-financial messages.
-  static const List<String> ignoreKeywords = <String>[
+  /// Phrases that always mark a non-transaction notice (login alerts,
+  /// account blocks, future-fee warnings). These are not generic security
+  /// footers, so they are safe to match as substrings.
+  static const List<String> hardIgnoreKeywords = <String>[
+    'مسدود گردید',
+    'مسدود شد',
+    'حساب شما مسدود',
+    'کارت شما مسدود',
+    'احراز هویت',
+    'وارد همراه بانک',
+    'وارد اینترنت بانک',
+    'کسر خواهد گردید',
+    'کسر خواهد شد',
+  ];
+
+  /// Words that often appear in OTP messages but also in the security or
+  /// marketing footer of real transaction SMS ("رمز خود را در اختیار
+  /// دیگران قرار ندهید", "جهت ورود به همراه بانک…", "قرعه‌کشی…"). They only
+  /// discard a message that carries no transaction evidence of its own.
+  static const List<String> softIgnoreKeywords = <String>[
     'رمز',
     'otp',
     'one-time',
@@ -30,22 +48,31 @@ class SmsParser {
     'غیرفعال',
     'خبرنامه',
     'قرعه',
-    'مسدود گردید',
-    'مسدود شد',
-    'حساب شما مسدود',
-    'کارت شما مسدود',
-    'احراز هویت',
     'کلمه عبور',
     'کد تایید',
     'کد تأیید',
     'کد ورود',
     'کد فعالسازی',
     'ورود به',
-    'وارد همراه بانک',
-    'وارد اینترنت بانک',
-    'کسر خواهد گردید',
-    'کسر خواهد شد',
   ];
+
+  /// Kept for callers that list every ignore word (hard + soft).
+  static const List<String> ignoreKeywords = <String>[
+    ...hardIgnoreKeywords,
+    ...softIgnoreKeywords,
+  ];
+
+  /// The shape of a one-time password / verification code: the code word
+  /// followed (on the same line) by a 4-8 digit code.
+  static final RegExp _otpShapeRe = RegExp(
+    r'(?:رمز(?:\s*(?:پویا|یکبار|یک\s*بار|دوم|عبور|اینترنتی|ورود))?'
+    r'|کد\s*(?:تایید|تأیید|ورود|فعالسازی|فعال\s*سازی|یکبار|یک\s*بار|امنیتی|احراز)'
+    r'|کلمه عبور|otp|one-time|verification code|password)'
+    r'[^0-9\u06F0-\u06F9\u0660-\u0669\n]{0,24}'
+    r'[0-9\u06F0-\u06F9\u0660-\u0669]{4,8}'
+    r'(?![0-9\u06F0-\u06F9\u0660-\u0669,\u066C\u060C/:.\-])',
+    caseSensitive: false,
+  );
 
   static const List<String> withdrawWords = <String>[
     'برداشت',
@@ -88,28 +115,45 @@ class SmsParser {
   // ---------------------------------------------------------
   // Patterns
   // ---------------------------------------------------------
-  static final RegExp _numberRe = RegExp(
-    r'[0-9\u06F0-\u06F9\u0660-\u0669][0-9\u06F0-\u06F9\u0660-\u0669,\u066C\u200c ]*',
-  );
+  // One number token. Separators (`,` `٬` `،`) only join digit groups when a
+  // digit follows, and a space only joins a following group of exactly three
+  // digits ("1 500 000"). A space-separated date, time or second number on
+  // the same line ("مبلغ 2,000,000 1403/09/28", "برداشت 250,000 12:30") is
+  // therefore never glued onto the amount.
+  static const String _d = r'0-9\u06F0-\u06F9\u0660-\u0669';
+  static const String _num =
+      '[$_d](?:[$_d]|[,\u066C\u060C](?=[$_d])|[ \u200c](?=[$_d]{3}(?![$_d])))*';
+
+  static final RegExp _numberRe = RegExp(_num);
 
   static final RegExp _amountKeywordRe = RegExp(
-    r'(?:مبلغ|مبلغ کل|amount)[^0-9\u06F0-\u06F9\u0660-\u0669]{0,10}([0-9\u06F0-\u06F9\u0660-\u0669][0-9\u06F0-\u06F9\u0660-\u0669,\u066C\u200c ]*)',
+    '(?:مبلغ|مبلغ کل|amount)[^$_d]{0,10}($_num)',
     caseSensitive: false,
   );
 
   static final RegExp _verbAmountRe = RegExp(
-    r'(?:برداشت|خرید|خريد|پرداخت|حواله|قسط|بدهکار|واریز|واريز|وصول|بستانکار|دریافت\s+وجه|دريافت\s+وجه|withdraw|purchase|debit|deposit|credited)[^0-9\u06F0-\u06F9\u0660-\u0669]{0,32}([0-9\u06F0-\u06F9\u0660-\u0669][0-9\u06F0-\u06F9\u0660-\u0669,\u066C\u200c ]*)',
+    r'(?:برداشت|خرید|خريد|پرداخت|حواله|قسط|بدهکار|واریز|واريز|وصول|بستانکار|دریافت\s+وجه|دريافت\s+وجه|withdraw|purchase|debit|deposit|credited)'
+    '[^$_d]{0,32}($_num)',
     caseSensitive: false,
   );
 
   static final RegExp _balanceRe = RegExp(
-    r'(?:مانده|موجودی|موجودي|balance)[^0-9\u06F0-\u06F9\u0660-\u0669]{0,10}([0-9\u06F0-\u06F9\u0660-\u0669][0-9\u06F0-\u06F9\u0660-\u0669,\u066C\u200c ]*)',
+    '(?:مانده|موجودی|موجودي|balance)[^$_d]{0,10}($_num)',
     caseSensitive: false,
   );
 
-  static final RegExp _cardStarRe = RegExp(
-    r'[0-9\u06F0-\u06F9\u0660-\u0669]*\*{2,}[0-9\u06F0-\u06F9\u0660-\u0669]*',
+  /// A balance/reference/serial label that directly labels the number that
+  /// follows it: only non-digit text on the same line may sit in between.
+  /// A label earlier in the message (e.g. a balance line *before* the
+  /// amount line) no longer excludes the real amount.
+  static final RegExp _labelBeforeRe = RegExp(
+    '(?:مانده|موجودی|موجودي|balance|پیگیری|پيگيري|مرجع|سریال|سريال|شناسه|'
+    'قرارداد|contract|reference|sequence)[^$_d\\n]{0,24}\$',
+    caseSensitive: false,
   );
+
+  // A masked card such as 6104********1234 or 6037-69**-****-1234.
+  static final RegExp _cardStarRe = RegExp('[$_d*][$_d*\\-]*[$_d*]');
 
   static final RegExp _cardWordRe = RegExp(
     r'(?:کارت|كارت|card)[^0-9\u06F0-\u06F9\u0660-\u0669*]{0,8}([0-9\u06F0-\u06F9\u0660-\u0669*]{4,})',
@@ -134,6 +178,13 @@ class SmsParser {
   // ---------------------------------------------------------
   // Normalization
   // ---------------------------------------------------------
+  static final RegExp _arabicCommaRe = RegExp(
+    '(?<=[$_d])\u060C(?=[$_d])',
+  );
+  static final RegExp _arabicDecimalRe = RegExp(
+    '(?<=[$_d])\u066B(?=[$_d])',
+  );
+
   static String normalize(String input) {
     var s = input;
     s = s
@@ -145,6 +196,14 @@ class SmsParser {
         .replaceAll('\u200c', ' ')
         .replaceAll('\u200f', '')
         .replaceAll('\ufeff', '');
+    // Arabic comma (U+060C) between digits is a thousands separator, and the
+    // Arabic decimal separator (U+066B) is a decimal point — the native
+    // receiver reads both the same way.
+    if (s.contains('\u060C') || s.contains('\u066B')) {
+      s = s
+          .replaceAllMapped(_arabicCommaRe, (_) => ',')
+          .replaceAllMapped(_arabicDecimalRe, (_) => '.');
+    }
     return s;
   }
 
@@ -189,17 +248,26 @@ class SmsParser {
   }) {
     final body = normalize(msg.body);
     final address = normalize(msg.address).toUpperCase();
-    final rule = findRule(
+    final match = findRuleMatch(
       address,
       body,
       extraRules,
       disabledRuleIds: disabledRuleIds,
     );
+    final rule = match?.rule;
+    // A bank recognized only from words in the body, sent from a personal
+    // mobile number, is the classic fake-deposit SMS: anyone can type
+    // "بانک ملت … واریز". It may still be reviewed, but never as a
+    // confident bank transaction and never auto-matched to a customer.
+    final senderTrusted = match == null || match.bySender
+        ? true
+        : !looksLikePersonalNumber(msg.address);
 
     if (isIgnored(body)) {
       return ParsedSms(
         message: msg,
         bankName: rule?.bankName,
+        senderTrusted: senderTrusted,
         note: 'Non-transaction message (password, code, or notification)'.tr,
       );
     }
@@ -211,10 +279,11 @@ class SmsParser {
     final ref = _extractReference(body);
     final cardDigits = card == null ? '' : digitsOnly(card);
 
-    // Only a message matched to a built-in or custom bank rule is considered
-    // a recognized bank transaction.
+    // Only a message matched to a built-in or custom bank rule — from a
+    // trusted sender — is considered a recognized bank transaction.
     final confident =
         rule != null &&
+        senderTrusted &&
         direction != SmsDirection.unknown &&
         amount.value > 0;
 
@@ -223,15 +292,30 @@ class SmsParser {
       bankName: rule?.bankName,
       amount: amount.value,
       currency: amount.currency,
+      amountUnit: amount.unit,
       direction: direction,
       cardMask: card,
       cardDigits: cardDigits,
       balance: balance,
       reference: ref,
       confident: confident,
-      note: _buildNote(rule, amount, direction),
+      senderTrusted: senderTrusted,
+      note: _buildNote(rule, amount, direction, senderTrusted: senderTrusted),
     );
   }
+
+  /// Whether [address] is a personal Iranian mobile number (09xx…, +989xx…),
+  /// i.e. not a bank's alphanumeric sender id or service short code.
+  static bool looksLikePersonalNumber(String address) {
+    final compact = toLatinDigits(
+      address,
+    ).replaceAll(RegExp(r'[\s\-()]'), '');
+    return _personalNumberRe.hasMatch(compact);
+  }
+
+  static final RegExp _personalNumberRe = RegExp(
+    r'^(?:\+98|0098|98|0)?9\d{9}$',
+  );
 
   static List<ParsedSms> parseAll(
     Iterable<SmsMessage> messages, {
@@ -250,11 +334,21 @@ class SmsParser {
   // ---------------------------------------------------------
   // Bank identification
   // ---------------------------------------------------------
-  static final RegExp _shortAlphaHintRe = RegExp(
-    r'^[A-Z\u0600-\u06FF]{3}$',
-  );
-
   static BankRule? findRule(
+    String upperAddress,
+    String body,
+    List<BankRule> extraRules, {
+    Set<String> disabledRuleIds = const <String>{},
+  }) => findRuleMatch(
+    upperAddress,
+    body,
+    extraRules,
+    disabledRuleIds: disabledRuleIds,
+  )?.rule;
+
+  /// The matching rule and whether it matched the sender (rather than only a
+  /// hint in the message body).
+  static ({BankRule rule, bool bySender})? findRuleMatch(
     String upperAddress,
     String body,
     List<BankRule> extraRules, {
@@ -268,25 +362,72 @@ class SmsParser {
       ...builtinBankRules.where((b) => !overriddenIds.contains(b.id)),
     ].where((rule) => !disabledRuleIds.contains(rule.id)).toList();
 
+    final tokens = upperAddress
+        .split(_senderTokenSplitRe)
+        .where((t) => t.isNotEmpty)
+        .toSet();
     for (final rule in rules) {
       for (final hint in rule.senderHints) {
         final h = normalize(hint).toUpperCase();
         if (h.isEmpty) continue;
-        if (upperAddress == h) return rule;
-        if (h.length >= 4 && upperAddress.contains(h)) return rule;
-        if (h.length == 3 &&
-            _shortAlphaHintRe.hasMatch(h) &&
-            upperAddress.contains(h)) {
-          return rule;
+        if (senderMatchesHint(upperAddress, h, tokens: tokens)) {
+          return (rule: rule, bySender: true);
         }
       }
     }
     for (final rule in rules) {
       for (final hint in rule.bodyHints) {
-        if (hint.isNotEmpty && body.contains(normalize(hint))) return rule;
+        if (hint.isNotEmpty && body.contains(normalize(hint))) {
+          return (rule: rule, bySender: false);
+        }
       }
     }
     return null;
+  }
+
+  static final RegExp _senderTokenSplitRe = RegExp(
+    r'[^A-Z0-9\u0600-\u06FF]+',
+  );
+  static final RegExp _allDigitsRe = RegExp(r'^\+?[0-9]+$');
+
+  /// Sender-hint matching. Numeric hints (short codes) may appear inside a
+  /// longer address (country prefix). Alphabetic hints match the whole
+  /// sender, its start, or one of its words; only long hints (6+ chars) may
+  /// match anywhere inside it, so short ids such as BSI, BLU, SINA or SAMAN
+  /// no longer match unrelated senders that merely contain those letters.
+  static bool senderMatchesHint(
+    String upperAddress,
+    String upperHint, {
+    Set<String>? tokens,
+  }) {
+    final a = upperAddress;
+    final h = upperHint;
+    if (h.isEmpty || a.isEmpty) return false;
+    if (a == h) return true;
+    if (_allDigitsRe.hasMatch(h)) {
+      return h.length >= 4 && a.contains(h);
+    }
+    final words =
+        tokens ?? a.split(_senderTokenSplitRe).where((t) => t.isNotEmpty).toSet();
+    if (h.length >= 3) {
+      if (words.contains(h)) return true;
+      // "SINABANK", "BLUBANK": the hint followed by a separator or "BANK",
+      // never by more letters of another word ("BLUESHOP").
+      if (a.startsWith(h)) {
+        final rest = a.substring(h.length);
+        if (rest.isEmpty ||
+            rest.startsWith('BANK') ||
+            !RegExp(r'^[A-Z\u0600-\u06FF]').hasMatch(rest)) {
+          return true;
+        }
+      }
+      // Compare multi-word hints without separators ("BANK SHAHR" vs
+      // "BANK-SHAHR").
+      final compactA = a.replaceAll(_senderTokenSplitRe, '');
+      final compactH = h.replaceAll(_senderTokenSplitRe, '');
+      if (compactH.length >= 6 && compactA.contains(compactH)) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------
@@ -296,10 +437,24 @@ class SmsParser {
     // Strip "کارمزد" (fee) first because its middle letters ("کا-رمز-د")
     // contain the substring "رمز" (password).
     final cleaned = body.replaceAll('کارمزد', '');
-    for (final w in ignoreKeywords) {
+    for (final w in hardIgnoreKeywords) {
       if (cleaned.contains(w)) return true;
     }
+    // A real one-time code: a code word followed by a 4-8 digit code.
+    if (_otpShapeRe.hasMatch(cleaned)) return true;
+    // A soft keyword alone (security/marketing footer) only discards the
+    // message when it carries no transaction evidence of its own.
+    final lower = cleaned.toLowerCase();
+    if (softIgnoreKeywords.any(lower.contains)) {
+      return !_hasTransactionEvidence(body);
+    }
     return false;
+  }
+
+  /// A primary transaction verb (or a signed amount) plus an amount.
+  static bool _hasTransactionEvidence(String body) {
+    if (detectDirection(body) == SmsDirection.unknown) return false;
+    return _extractAmount(body, null).value > 0;
   }
 
   // ---------------------------------------------------------
@@ -314,7 +469,15 @@ class SmsParser {
       return signed.direction;
     }
 
-    // 2) Compare the earliest occurrence of primary deposit vs withdrawal words
+    // 2) Refunds/reversals and money arriving at the user's own card or
+    // account are deposits even though they mention a withdrawal word
+    // ("برگشت خرید", "حواله پایا … به حساب شما واریز شد", "انتقال وجه از
+    // کارت … به کارت شما").
+    if (_reversalRe.hasMatch(body) || _incomingRe.hasMatch(body)) {
+      return SmsDirection.deposit;
+    }
+
+    // 3) Compare the earliest occurrence of primary deposit vs withdrawal words
     // so trailing fee lines (e.g. "کارمزد: 0 ریال") or counterparty notes
     // never override the main transaction verb at the start of the SMS.
     int? earliestWithdraw;
@@ -349,17 +512,31 @@ class SmsParser {
     return SmsDirection.unknown;
   }
 
+  /// Refund / reversal of an earlier debit.
+  static final RegExp _reversalRe = RegExp(
+    r'برگشت\s*(?:از\s*)?(?:خرید|خريد|وجه|تراکنش|پرداخت|برداشت)|استرداد|عودت\s*(?:وجه)?|reversal|refund',
+    caseSensitive: false,
+  );
+
+  /// Money arriving at the account holder's own card or account.
+  static final RegExp _incomingRe = RegExp(
+    r'به\s*(?:کارت|حساب)\s*(?:شما|تان)|به\s*حسابتان|به\s*کارتتان|انتقال\s*ورودی|حواله\s*ورودی',
+  );
+
+  static bool _isSignChar(String ch) =>
+      ch == '+' || ch == '-' || ch == '−' || ch == '➕' || ch == '➖';
+
   /// Finds a non-excluded transaction amount (>= 1000) that carries an
   /// explicit `+` or `-` / `−` sign immediately after or before the number
   /// (e.g. `انتقال:4,000,000+`, `قسط:18,080,791-`, `اصلاحیه:20,000,000+`).
+  ///
+  /// A leading sign only counts when it starts the line or follows a label
+  /// (`:` or a word), never when it follows a digit or a card-mask `*`, so the
+  /// dashes of "6037-99**-****-1234" are not read as "-1234".
   static _SignedMatch? _findSignedAmount(String body) {
     for (final m in _numberRe.allMatches(body)) {
-      var end = m.end;
-      while (end > m.start &&
-          (body[end - 1] == ' ' || body[end - 1] == '\u200c')) {
-        end--;
-      }
       final start = m.start;
+      final end = m.end;
       if (_isExcludedRange(body, start, end)) continue;
       final value = _toDouble(body.substring(start, end));
       if (value < 1000) continue;
@@ -369,22 +546,16 @@ class SmsParser {
       while (signIdx < body.length && body[signIdx] == ' ') {
         signIdx++;
       }
-      if (signIdx < body.length) {
+      if (signIdx < body.length && _isSignChar(body[signIdx])) {
         final ch = body[signIdx];
-        if (ch == '+' || ch == '-' || ch == '−' || ch == '➕' || ch == '➖') {
-          final nextIdx = signIdx + 1;
-          final followedByDigit =
-              nextIdx < body.length && _isDigitChar(body[nextIdx]);
-          if (!followedByDigit) {
-            final dir = (ch == '+' || ch == '➕')
-                ? SmsDirection.deposit
-                : SmsDirection.withdraw;
-            return _SignedMatch(
-              value: value,
-              direction: dir,
-              unitEnd: nextIdx,
-            );
-          }
+        final nextIdx = signIdx + 1;
+        final next = nextIdx < body.length ? body[nextIdx] : '';
+        final followedByDigitOrMask = _isDigitChar(next) || next == '*';
+        if (!followedByDigitOrMask) {
+          final dir = (ch == '+' || ch == '➕')
+              ? SmsDirection.deposit
+              : SmsDirection.withdraw;
+          return _SignedMatch(value: value, direction: dir, unitEnd: nextIdx);
         }
       }
 
@@ -393,18 +564,25 @@ class SmsParser {
       while (leadIdx >= 0 && body[leadIdx] == ' ') {
         leadIdx--;
       }
-      if (leadIdx >= 0) {
+      if (leadIdx >= 0 && _isSignChar(body[leadIdx])) {
         final ch = body[leadIdx];
-        if (ch == '+' || ch == '-' || ch == '−' || ch == '➕' || ch == '➖') {
-          final prevIdx = leadIdx - 1;
-          final precededByDigit =
-              prevIdx >= 0 && _isDigitChar(body[prevIdx]);
-          if (!precededByDigit) {
-            final dir = (ch == '+' || ch == '➕')
-                ? SmsDirection.deposit
-                : SmsDirection.withdraw;
-            return _SignedMatch(value: value, direction: dir, unitEnd: end);
-          }
+        var prevIdx = leadIdx - 1;
+        while (prevIdx >= 0 && body[prevIdx] == ' ') {
+          prevIdx--;
+        }
+        final prev = prevIdx >= 0 ? body[prevIdx] : '';
+        final validLead =
+            prev.isEmpty ||
+            prev == '\n' ||
+            prev == ':' ||
+            prev == '：' ||
+            (!_isDigitChar(prev) && prev != '*' && !_isSignChar(prev) &&
+                prev != '/' && prev != '.' && prev != '_');
+        if (validLead) {
+          final dir = (ch == '+' || ch == '➕')
+              ? SmsDirection.deposit
+              : SmsDirection.withdraw;
+          return _SignedMatch(value: value, direction: dir, unitEnd: end);
         }
       }
     }
@@ -415,11 +593,15 @@ class SmsParser {
   // Amount
   // ---------------------------------------------------------
   static _Amount _extractAmount(String body, BankRule? rule) {
-    // 1) Look for a value following “amount”.
-    final kw = _amountKeywordRe.firstMatch(body);
-    if (kw != null) {
-      final v = _toDouble(kw.group(1)!.trim());
-      if (v > 0) return _convert(v, _unitAfter(body, kw.end), rule);
+    // 1) Look for a value following “amount”. The same exclusions apply as
+    // for every other path (a date/card/balance number is never the amount).
+    for (final kw in _amountKeywordRe.allMatches(body)) {
+      final captured = kw.group(1)!;
+      final valueEnd = kw.end;
+      final valueStart = valueEnd - captured.length;
+      if (_isExcludedRange(body, valueStart, valueEnd)) continue;
+      final v = _toDouble(captured);
+      if (v > 0) return _convert(v, _unitAfter(body, valueEnd), rule);
     }
 
     // 2) Look for a number immediately followed by a currency unit.
@@ -427,7 +609,7 @@ class SmsParser {
       if (_isExcluded(body, m)) continue;
       final unit = _unitAfter(body, m.end);
       if (unit.isNotEmpty) {
-        final v = _toDouble(m.group(0)!.trim());
+        final v = _toDouble(m.group(0)!);
         if (v > 0) return _convert(v, unit, rule);
       }
     }
@@ -446,7 +628,7 @@ class SmsParser {
       final valueEnd = m.end;
       final valueStart = valueEnd - captured.length;
       if (_isExcludedRange(body, valueStart, valueEnd)) continue;
-      final value = _toDouble(captured.trim());
+      final value = _toDouble(captured);
       if (value > 0) {
         return _convert(value, _unitAfter(body, valueEnd), rule);
       }
@@ -457,7 +639,7 @@ class SmsParser {
     final candidates = <double>[];
     for (final m in _numberRe.allMatches(body)) {
       if (_isExcluded(body, m)) continue;
-      final value = _toDouble(m.group(0)!.trim());
+      final value = _toDouble(m.group(0)!);
       if (value >= 1000) candidates.add(value);
     }
     if (candidates.length == 1 &&
@@ -478,11 +660,16 @@ class SmsParser {
       case 'toman':
         return _Amount(value, 'IRT', 'toman');
       default:
-        // No unit specified; use the bank’s default unit.
-        if (rule != null && rule.defaultUnit == AmountUnit.rial) {
-          return _Amount(value / 10, 'IRT', 'rial?');
+        // No unit specified; use the bank’s default unit (flagged with `?`).
+        if (rule != null && rule.defaultUnit == AmountUnit.toman) {
+          return _Amount(value, 'IRT', 'toman?');
         }
-        return _Amount(value, 'IRT', 'toman?');
+        if (rule != null) return _Amount(value / 10, 'IRT', 'rial?');
+        // No unit and no bank rule (a pasted message from an unknown bank):
+        // Iranian bank SMS are overwhelmingly in Rials, so assume Rials like
+        // custom rules do, and flag it ('unknown?') so the review sheet asks
+        // the user to confirm the unit instead of guessing silently.
+        return _Amount(value / 10, 'IRT', 'unknown?');
     }
   }
 
@@ -516,6 +703,8 @@ class SmsParser {
     // Adjacent to an asterisk (part of a card number).
     if (start > 0 && body[start - 1] == '*') return true;
     if (end < body.length && body[end] == '*') return true;
+    // Part of a dashed/spaced card mask ("6037-99**-****-1234").
+    if (_nearCardMask(body, start, end)) return true;
 
     // Part of a date, time, or dotted deposit number (e.g. 1405/07/12,
     // 0724-10:35, 11/18_00:43, 10.10001439.1, 777.800.12345678.1).
@@ -533,30 +722,42 @@ class SmsParser {
     }
 
     // Account and card numbers are identifiers, not transaction amounts.
-    final headStart = (start - 32).clamp(0, body.length);
+    final headStart = (start - 40).clamp(0, body.length);
     final head = body.substring(headStart, start);
     if (_accountContextRe.hasMatch(head) || _cardContextRe.hasMatch(head)) {
       return true;
     }
 
-    // Balance and reference/serial numbers are not the transaction amount.
-    final normalizedHead = head.toLowerCase();
-    if (normalizedHead.contains('مانده') ||
-        normalizedHead.contains('موجودی') ||
-        normalizedHead.contains('موجودي')) {
-      return true;
+    // Balance and reference/serial numbers are not the transaction amount —
+    // but only when the label belongs to *this* number (same line, nothing
+    // numeric in between).
+    if (_labelBeforeRe.hasMatch(head)) return true;
+    return false;
+  }
+
+  /// Whether the number at [start, end) is a group of a card mask: walking
+  /// over the digits and dashes it is chained to reaches a `*`.
+  static bool _nearCardMask(String body, int start, int end) {
+    bool chainChar(String c) => _isDigitChar(c) || c == '-' || c == '*';
+    var i = start - 1;
+    var steps = 0;
+    while (i >= 0 && steps < 24) {
+      final c = body[i];
+      if (c == '*') return true;
+      if (c == ' ' && i > 0 && body[i - 1] == '*') return true;
+      if (!chainChar(c)) break;
+      i--;
+      steps++;
     }
-    if (normalizedHead.contains('پیگیری') ||
-        normalizedHead.contains('پيگيري') ||
-        normalizedHead.contains('مرجع') ||
-        normalizedHead.contains('سریال') ||
-        normalizedHead.contains('سريال') ||
-        normalizedHead.contains('شناسه') ||
-        normalizedHead.contains('قرارداد') ||
-        normalizedHead.contains('contract') ||
-        normalizedHead.contains('reference') ||
-        normalizedHead.contains('sequence')) {
-      return true;
+    i = end;
+    steps = 0;
+    while (i < body.length && steps < 24) {
+      final c = body[i];
+      if (c == '*') return true;
+      if (c == ' ' && i + 1 < body.length && body[i + 1] == '*') return true;
+      if (!chainChar(c)) break;
+      i++;
+      steps++;
     }
     return false;
   }
@@ -577,11 +778,11 @@ class SmsParser {
   // Card number
   // ---------------------------------------------------------
   static String? _extractCard(String body) {
-    final star = _cardStarRe.firstMatch(body);
-    if (star != null) {
-      final raw = star.group(0)!.trim();
-      final digits = digitsOnly(raw);
-      if (digits.length >= 4) return raw;
+    for (final star in _cardStarRe.allMatches(body)) {
+      final raw = star.group(0)!;
+      if ('*'.allMatches(raw).length < 2) continue;
+      if (!raw.contains('**')) continue;
+      if (digitsOnly(raw).length >= 4) return raw;
     }
     final word = _cardWordRe.firstMatch(body);
     if (word != null) {
@@ -601,36 +802,106 @@ class SmsParser {
     return v.isEmpty ? null : v;
   }
 
+  /// Per-message facts that tell two same-amount SMS apart: the bank's
+  /// reference/tracking number and the reported balance, as digits. A real
+  /// second deposit changes the balance and gets a new reference; a repeated
+  /// confirmation of the same event does not.
+  static ({String? reference, String? balance}) discriminatorsOf(
+    String rawBody,
+  ) {
+    final body = normalize(rawBody);
+    final ref = _extractReference(body);
+    final b = _balanceRe.firstMatch(body);
+    final refDigits = ref == null ? '' : digitsOnly(ref);
+    final balanceDigits = b == null ? '' : digitsOnly(b.group(1)!);
+    return (
+      reference: refDigits.isEmpty ? null : refDigits,
+      balance: balanceDigits.isEmpty ? null : balanceDigits,
+    );
+  }
+
   // ---------------------------------------------------------
   // Match to a customer (card or number mapping)
   // ---------------------------------------------------------
   /// Does this SMS match one of the customer’s bank identifiers?
+  ///
+  /// Only real card/account numbers are compared: the masked card, or a
+  /// digit run that is labelled as a card/account/IBAN number. Digits inside
+  /// the amount, balance, date or reference are never searched, so a last-4
+  /// identifier "1234" no longer matches an amount of "1,234,000", and a
+  /// BIN-only identifier ("6037") never matches every card of that bank.
   static bool matchesIdentifiers(ParsedSms sms, List<String> identifiers) {
-    final body = normalize(sms.message.body);
-    final cardDigits = sms.cardDigits;
-    final bodyDigits = digitsOnly(body);
-
-    for (final raw in identifiers) {
-      final id = digitsOnly(raw);
-      if (id.length < 4) continue;
-      // Prefer card digits because they are least likely to produce a false match.
-      if (cardDigits.isNotEmpty && cardDigits.contains(id)) return true;
-      if (cardDigits.isEmpty && bodyDigits.contains(id)) return true;
+    final ids = [
+      for (final raw in identifiers)
+        if (digitsOnly(raw).length >= 4) digitsOnly(raw),
+    ];
+    if (ids.isEmpty) return false;
+    final mask = sms.cardMask;
+    if (mask != null && mask.contains('*')) {
+      final groups = toLatinDigits(mask).split(RegExp(r'\*+'));
+      final prefix = digitsOnly(groups.first);
+      final suffix = digitsOnly(groups.last);
+      for (final id in ids) {
+        if (_matchesMaskedCard(id, prefix, suffix)) return true;
+      }
+    }
+    final body = toLatinDigits(normalize(sms.message.body));
+    for (final run in _labelledNumberRe.allMatches(body)) {
+      final digits = digitsOnly(run.group(1)!);
+      if (digits.length < 4) continue;
+      for (final id in ids) {
+        if (digits == id) return true;
+        // The last digits of a full card/account number.
+        if (digits.length >= 8 && id.length >= 4 && digits.endsWith(id)) {
+          return true;
+        }
+      }
     }
     return false;
   }
 
-  static String _buildNote(BankRule? rule, _Amount amount, SmsDirection dir) {
+  static bool _matchesMaskedCard(String id, String prefix, String suffix) {
+    if (suffix.length < 4) return false;
+    // Identifier is the visible last digits ("1234").
+    if (id.length <= suffix.length) return suffix.endsWith(id);
+    // A full card number: its start and end must both agree with the mask.
+    return id.length >= 12 &&
+        id.endsWith(suffix) &&
+        (prefix.isEmpty || id.startsWith(prefix));
+  }
+
+  /// A card/account/IBAN number with its label on the same line, such as
+  /// "کارت 6104337712341234", "حساب: 0123456789" or "شبا IR12…".
+  static final RegExp _labelledNumberRe = RegExp(
+    r'(?:کارت|حساب|شبا|card|account)[^0-9\n*]{0,12}([0-9]{4,}(?:[\- ][0-9]{4})*)(?![0-9\-]*\*)',
+    caseSensitive: false,
+  );
+
+  static String _buildNote(
+    BankRule? rule,
+    _Amount amount,
+    SmsDirection dir, {
+    bool senderTrusted = true,
+  }) {
     // The note is rendered verbatim on the review cards, so it is built
     // in the active language; `bankName` itself stays an untranslated key
     // for callers that render it separately.
     final parts = <String>[];
     if (rule != null) parts.add(rule.bankName.tr);
+    if (!senderTrusted) {
+      parts.add('Not from a bank sender — verify in your bank app'.tr);
+    }
     if (amount.unit == 'rial') {
       parts.add('Amount converted from Rials to Tomans'.tr);
     }
     if (amount.unit == 'rial?') {
       parts.add('Amount assumed to be in Rials (bank rule)'.tr);
+    }
+    if (amount.unit == 'toman?') {
+      parts.add('Amount assumed to be in Tomans (bank rule)'.tr);
+    }
+    if (amount.unit == 'unknown?') {
+      parts.add('No currency unit in the SMS; assumed Rials — check it'.tr);
     }
     if (dir == SmsDirection.unknown) {
       parts.add('Transaction direction could not be determined'.tr);

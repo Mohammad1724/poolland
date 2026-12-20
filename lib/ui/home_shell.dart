@@ -134,6 +134,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final repo = _repo!;
       if (!repo.isReady) await repo.init();
+      if (mounted) _showDataSafetyNotices(repo);
 
       // Automatically post due recurring transactions (rent, internet, and so on).
       // Errors here must never prevent the app from starting.
@@ -163,6 +164,41 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             .toList(),
       );
     });
+  }
+
+  /// Data-safety outcomes from startup, said out loud once: an
+  /// interrupted restore/wipe rolled back, records that could not be
+  /// read, old refunds awaiting review. All three also live in
+  /// Settings under Backup and data, so this notice only has to point
+  /// there — but none of them may pass silently.
+  void _showDataSafetyNotices(AppRepository repo) {
+    final lines = <String>[
+      switch (repo.recoveredInterruptedOperation) {
+        'restore' =>
+          'An interrupted restore was rolled back. Your data is as it was before it started.'
+              .tr,
+        'wipe' =>
+          'An interrupted erase was rolled back. Your data is as it was before it started.'
+              .tr,
+        'demo' =>
+          'An interrupted sample-data load was rolled back. Your data is as it was before it started.'
+              .tr,
+        _ => '',
+      },
+      if (repo.quarantinedRecords.isNotEmpty)
+        '{count} records could not be read and were skipped. They are kept on the device and included in exports.'
+            .trArgs({'count': repo.quarantinedRecords.length}),
+      if (repo.legacyRefundsToReview.isNotEmpty)
+        '{count} old refunds need your review in Settings, under Backup and data.'
+            .trArgs({'count': repo.legacyRefundsToReview.length}),
+    ]..removeWhere((line) => line.isEmpty);
+    if (lines.isEmpty) return;
+    showSnack(
+      context,
+      lines.join('\n'),
+      error: true,
+      duration: const Duration(seconds: 10),
+    );
   }
 
   void _goTo(int i) {

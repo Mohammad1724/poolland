@@ -147,6 +147,10 @@ class _PinSetupPageState extends State<PinSetupPage> {
       _fail('A PIN must be 4-8 digits');
       return;
     }
+    if (AppLock.isTrivialPin(entry)) {
+      _fail('This PIN is too easy to guess. Choose another.');
+      return;
+    }
     setState(() {
       _step = _Step.confirm;
       _firstEntry = entry;

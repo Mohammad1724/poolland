@@ -431,10 +431,10 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage>
     }
     final dataLimit = _dataLimit.text.trim().isEmpty
         ? null
-        : tryParseAmount(_dataLimit.text);
+        : tryParseDecimalQuantity(_dataLimit.text);
     final usedVolume = _usedVolume.text.trim().isEmpty
         ? null
-        : tryParseAmount(_usedVolume.text);
+        : tryParseDecimalQuantity(_usedVolume.text);
     final titleText = _title.text.trim().isEmpty
         ? 'Subscription'.tr
         : _title.text.trim();
@@ -1079,7 +1079,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage>
                                   ? null
                                   : 'Enter the total volume first';
                             }
-                            final parsed = tryParseAmount(v);
+                            final parsed = tryParseDecimalQuantity(v);
                             return parsed == null ||
                                     !parsed.isFinite ||
                                     parsed <= 0
@@ -1101,7 +1101,7 @@ class _SellSubscriptionPageState extends State<SellSubscriptionPage>
                           ),
                           validator: (v) {
                             if (v == null || v.trim().isEmpty) return null;
-                            final parsed = tryParseAmount(v);
+                            final parsed = tryParseDecimalQuantity(v);
                             if (parsed == null || !parsed.isFinite || parsed < 0) {
                               return 'Enter a valid volume in GB';
                             }

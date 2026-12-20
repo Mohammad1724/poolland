@@ -38,7 +38,8 @@ void main() {
           message: SmsMessage(
             id: id,
             address: 'BANKMELAT',
-            body: 'body-$id',
+            // Twins share the bank's reference number.
+            body: 'body-$id پیگیری 4242',
             date: date,
           ),
           bankName: 'Mellat Bank',
