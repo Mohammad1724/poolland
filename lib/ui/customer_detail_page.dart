@@ -41,7 +41,7 @@ class CustomerDetailPage extends StatelessWidget {
     final c = repo.customerById(customer.id) ?? customer;
     final balance = repo.balanceOf(c);
     final subs = repo.subsOfCustomer(c.id);
-    final txns = repo.txnsOfCustomer(c.id);
+    final txns = customerTxnsCached(repo, c.id);
     final semantic = SemanticColors.of(context);
 
     final supersededIds = Ledger.supersededIds(subs);
@@ -462,30 +462,7 @@ class CustomerDetailPage extends StatelessWidget {
                           height: 1,
                           color: Theme.of(context).dividerColor,
                         ),
-                        for (var i = 0; i < txns.length; i++) ...[
-                          SwipeActions(
-                            actions: txnSwipeActions(context, txns[i], repo),
-                            child: TxnTile(
-                              txn: txns[i],
-                              categoryName: repo.categoryName(
-                                txns[i].categoryId,
-                              ),
-                              showCustomer: false,
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      TransactionEditPage(existing: txns[i]),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (i != txns.length - 1)
-                            Divider(
-                              height: 1,
-                              color: Theme.of(context).dividerColor,
-                            ),
-                        ],
+                        _CustomerTxnHistory(txns: txns, repo: repo),
                       ],
                     ),
               ),
@@ -1108,6 +1085,96 @@ class CustomerDetailPage extends StatelessWidget {
     return CardBox(
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
       child: content,
+    );
+  }
+}
+
+/// Per-customer business transactions, newest first, grouped in one pass
+/// and cached on the transaction list itself. The repository replaces
+/// that list on every change, so the cache can never go stale; it saves
+/// a full-ledger filter on every rebuild of the detail page.
+final Expando<Map<String, List<Txn>>> _txnsByCustomer = Expando();
+
+@visibleForTesting
+List<Txn> customerTxnsCached(AppRepository repo, String customerId) {
+  final source = repo.businessTxns;
+  final grouped = _txnsByCustomer[source] ??= () {
+    final map = <String, List<Txn>>{};
+    for (final t in source) {
+      final id = t.customerId;
+      if (id == null) continue;
+      (map[id] ??= <Txn>[]).add(t);
+    }
+    for (final list in map.values) {
+      list.sort((a, b) => b.date.compareTo(a.date));
+    }
+    return map;
+  }();
+  return List<Txn>.unmodifiable(grouped[customerId] ?? const <Txn>[]);
+}
+
+/// The customer's transaction rows, built a page at a time: a long-time
+/// customer has hundreds of rows, and building (and, once the card is
+/// open, mounting) every SwipeActions + TxnTile on each rebuild made the
+/// page slow. «Show more» reveals the next page.
+class _CustomerTxnHistory extends StatefulWidget {
+  const _CustomerTxnHistory({required this.txns, required this.repo});
+
+  final List<Txn> txns;
+  final AppRepository repo;
+
+  static const int pageSize = 30;
+
+  @override
+  State<_CustomerTxnHistory> createState() => _CustomerTxnHistoryState();
+}
+
+class _CustomerTxnHistoryState extends State<_CustomerTxnHistory> {
+  int _shown = _CustomerTxnHistory.pageSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final txns = widget.txns;
+    final repo = widget.repo;
+    final count = txns.length < _shown ? txns.length : _shown;
+    final divider = Divider(height: 1, color: Theme.of(context).dividerColor);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < count; i++) ...[
+          SwipeActions(
+            actions: txnSwipeActions(context, txns[i], repo),
+            child: TxnTile(
+              txn: txns[i],
+              categoryName: repo.categoryName(txns[i].categoryId),
+              showCustomer: false,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => TransactionEditPage(existing: txns[i]),
+                ),
+              ),
+            ),
+          ),
+          if (i != count - 1) divider,
+        ],
+        if (count < txns.length) ...[
+          divider,
+          TextButton(
+            key: const ValueKey('customer_txns_show_more'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, Taps.minHeight),
+            ),
+            onPressed: () =>
+                setState(() => _shown += _CustomerTxnHistory.pageSize),
+            child: Text(
+              'Show more ({count})'.trArgs({
+                'count': Fmt.number(txns.length - count),
+              }),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

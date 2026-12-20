@@ -698,6 +698,7 @@ class AmountField extends StatelessWidget {
     this.onChanged,
     this.livePreview = true,
     this.enabled = true,
+    this.allowNegative = false,
     this.textInputAction = TextInputAction.done,
   });
 
@@ -723,6 +724,12 @@ class AmountField extends StatelessWidget {
   /// interaction (e.g. a settled balance forces the amount to zero).
   final bool enabled;
 
+  /// True lets the amount be signed (leading minus, signed keyboard,
+  /// zero and negative values pass the default validator). Only for
+  /// balances that can genuinely be below zero, e.g. the opening cash
+  /// balance of an overdrawn account; ordinary amounts stay unsigned.
+  final bool allowNegative;
+
   @override
   Widget build(BuildContext context) {
     final decimals = Money.decimals(currency ?? Money.baseCurrency);
@@ -731,11 +738,21 @@ class AmountField extends StatelessWidget {
       enabled: enabled,
       autofocus: autofocus,
       textInputAction: textInputAction,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      keyboardType: TextInputType.numberWithOptions(
+        decimal: true,
+        signed: allowNegative,
+      ),
       textDirection: TextDirection.ltr,
       inputFormatters: [
         FilteringTextInputFormatter.allow(
-          RegExp(r'[0-9,.\u066C\u066B\u06F0-\u06F9\u0660-\u0669 ]'),
+          // A misplaced or repeated minus survives the formatter but
+          // tryParseAmount rejects it, so it can never save as a
+          // silently different amount.
+          RegExp(
+            allowNegative
+                ? r'[-0-9,.\u066C\u066B\u06F0-\u06F9\u0660-\u0669 ]'
+                : r'[0-9,.\u066C\u066B\u06F0-\u06F9\u0660-\u0669 ]',
+          ),
         ),
       ],
       style: const TextStyle(
@@ -752,7 +769,9 @@ class AmountField extends StatelessWidget {
       validator: (v) {
         if (validator != null) return validator!(v)?.tr;
         final parsed = tryParseAmount(v ?? '');
-        if (parsed == null || parsed <= 0) return 'Enter an amount'.tr;
+        if (parsed == null || (!allowNegative && parsed <= 0)) {
+          return 'Enter an amount'.tr;
+        }
         return null;
       },
       onTapOutside: (_) => FocusScope.of(context).unfocus(),
@@ -782,7 +801,7 @@ class AmountField extends StatelessWidget {
         final grouped = groupedNumber(parsed, decimals: decimals);
         final preview =
             value.text.trim().isNotEmpty &&
-                parsed > 0 &&
+                (allowNegative ? parsed != 0 : parsed > 0) &&
                 Fmt.normalizeDigits(value.text.trim())
                         .replaceAll('\u066C', ',') !=
                     Fmt.normalizeDigits(grouped).replaceAll('\u066C', ',')

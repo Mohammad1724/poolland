@@ -82,6 +82,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     _repo = widget.repository ?? AppRepository();
     _recordSales = RecordSalesController(_repo);
     _repo.addListener(_onRepositoryChanged);
+    _syncLanguageCode();
     _lockedNotifier.addListener(_maybeOpenQuickSms);
     _smsTapSubscription = smsAccess.notificationTaps.listen(_enqueueQuickSms);
     for (final message in smsAccess.takeBufferedNotificationTaps()) {
@@ -118,7 +119,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     final initialization = _repo.init(forceNewAttempt: forceNewAttempt);
     unawaited(
       initialization.then<void>(
-        (_) {},
+        (_) => _syncLanguageCode(),
         onError: (Object _) {
           // The attempt may have finished in the same breath as the
           // bounded wait gave up; recover instead of stranding the
@@ -178,49 +179,79 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     if (navigator == null) return;
     final message = _quickSmsQueue.removeAt(0);
     _handledQuickSmsKeys.add(message.key);
-    var suggestion = _repo.smsSuggestions
-        .where((sms) => sms.key == message.key)
-        .firstOrNull;
-    if (suggestion == null) {
-      _repo.importInboxSms([message]);
+    // Claim the sheet before importing: importInboxSms notifies
+    // synchronously, which re-enters this method through
+    // _onRepositoryChanged. Setting the flag only afterwards let a
+    // second queued tap open its own sheet first, stacking two.
+    _quickSmsOpen = true;
+    ParsedSms? suggestion;
+    try {
       suggestion = _repo.smsSuggestions
           .where((sms) => sms.key == message.key)
           .firstOrNull;
+      if (suggestion == null) {
+        _repo.importInboxSms([message]);
+        suggestion = _repo.smsSuggestions
+            .where((sms) => sms.key == message.key)
+            .firstOrNull;
+      }
+    } catch (_) {
+      // A failed import must not wedge the guard: with the flag left
+      // set, no notification sheet would open again for the rest of
+      // the session. The message is already marked handled, so move
+      // on to the next queued tap (or hand the screen back).
+      _quickSmsOpen = false;
+      _finishQuickSms(null);
+      return;
     }
-    _quickSmsOpen = true;
     unawaited(_presentQuickSms(suggestion));
   }
 
   Future<void> _presentQuickSms(ParsedSms? suggestion) async {
-    final navigator = _navigatorKey.currentState;
-    final messenger = _messengerKey.currentState;
     bool? recorded;
-    if (suggestion == null || navigator == null) {
-      if (messenger != null) {
-        showMessengerSnack(
-          messenger,
-          'No matching bank transaction was found for this SMS.',
-          duration: const Duration(milliseconds: 1800),
+    try {
+      final navigator = _navigatorKey.currentState;
+      final messenger = _messengerKey.currentState;
+      final overlayContext = navigator?.overlay?.context;
+      if (suggestion == null || overlayContext == null) {
+        if (messenger != null) {
+          showMessengerSnack(
+            messenger,
+            'No matching bank transaction was found for this SMS.',
+            duration: const Duration(milliseconds: 1800),
+          );
+        }
+      } else {
+        final sms = suggestion;
+        recorded = await showLedgerSheet<bool>(
+          overlayContext,
+          builder: (_) => SmsReviewSheet(
+            sms: sms,
+            initialCustomer: _repo.matchCustomerForSms(sms),
+          ),
         );
+        if (recorded == true && messenger != null) {
+          showMessengerSnack(
+            messenger,
+            'Transaction recorded from SMS',
+            duration: const Duration(milliseconds: 1800),
+          );
+        }
       }
-    } else {
-      final sms = suggestion;
-      recorded = await showLedgerSheet<bool>(
-        navigator.overlay!.context,
-        builder: (_) => SmsReviewSheet(
-          sms: sms,
-          initialCustomer: _repo.matchCustomerForSms(sms),
-        ),
-      );
-      if (recorded == true && messenger != null) {
-        showMessengerSnack(
-          messenger,
-          'Transaction recorded from SMS',
-          duration: const Duration(milliseconds: 1800),
-        );
-      }
+    } catch (_) {
+      // Same guard as the import above: a sheet or snackbar failure
+      // must not leave _quickSmsOpen set and silently swallow every
+      // later notification tap. Fall through to the finish step so
+      // the next queued tap still opens.
+    } finally {
+      _quickSmsOpen = false;
     }
-    _quickSmsOpen = false;
+    _finishQuickSms(recorded);
+  }
+
+  /// After one quick review ends — recorded, dismissed, or failed:
+  /// open the next queued tap, or hand the screen back.
+  void _finishQuickSms(bool? recorded) {
     if (!mounted) return;
     if (_quickSmsQueue.isNotEmpty) {
       _maybeOpenQuickSms();
@@ -269,7 +300,20 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     });
   }
 
+  /// Keeps the global translation language in step with the
+  /// settings. Done here (and once in initState) rather than inside
+  /// build, so building never mutates global state. This listener is
+  /// registered before the provider's, so the language is already
+  /// switched when the app subtree rebuilds for the new locale.
+  void _syncLanguageCode() {
+    final code = _repo.isReady ? _repo.settings.languageCode : 'fa';
+    if (AppLocalization.languageCode != code) {
+      AppLocalization.languageCode = code;
+    }
+  }
+
   void _onRepositoryChanged() {
+    _syncLanguageCode();
     _maybeOpenQuickSms();
     // Whenever the repository becomes ready — not only after a
     // failure or watchdog error — the loading screen must go.
@@ -311,6 +355,7 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
         _recordSales.ingest(uri);
       }
       recordSalesLinks.takePendingLink().then((uri) {
+        if (!mounted) return;
         if (uri != null) _recordSales.ingest(uri);
       });
     }, onError: (_) {});
@@ -371,30 +416,39 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
   Widget _readyApp() {
     return ChangeNotifierProvider<AppRepository>.value(
       value: _repo,
-      child: Consumer<AppRepository>(
-        builder: (context, repo, _) {
-          final settings = repo.settings;
-          final themeMode = switch (settings.themeMode) {
+      // Only the few settings the root depends on: a transaction
+      // save must not rebuild MaterialApp, the coordinator and the
+      // lock gate.
+      child: Selector<AppRepository, (String, String, bool, bool)>(
+        selector: (_, repo) => (
+          repo.settings.themeMode,
+          repo.settings.languageCode,
+          repo.settings.setupDone,
+          _homeReady,
+        ),
+        builder: (context, root, _) {
+          final (themeModeName, languageCode, setupDone, homeReady) = root;
+          final themeMode = switch (themeModeName) {
             'dark' => ThemeMode.dark,
             'light' => ThemeMode.light,
             _ => ThemeMode.system,
           };
 
           return _materialApp(
-            locale: Locale(settings.languageCode),
+            locale: Locale(languageCode),
             themeMode: themeMode,
-            home: !settings.setupDone
+            home: !setupDone
                 ? const OnboardingPage()
                 // Cold start from a bank-SMS notification: a plain
                 // background behind the review sheet, so the full
                 // app never flashes open for a one-transaction visit.
                 // The check flag also covers the brief window before
                 // the launch intent is read.
-                : _homeReady && (_quickLaunch || !_quickLaunchCheckDone)
+                : homeReady && (_quickLaunch || !_quickLaunchCheckDone)
                 ? const Scaffold(backgroundColor: Color(0xFF14181D))
                 // Show the one-time intro wherever the app can request
                 // at least one runtime permission (notifications or SMS).
-                : _homeReady
+                : homeReady
                 ? const HomeShell()
                 : const PermissionsIntroPage(),
             // The lock has to sit above the Navigator, not inside `home`:
@@ -419,7 +473,6 @@ class _VpnLedgerAppState extends State<VpnLedgerApp>
     // ready app, so a fully loaded ledger stayed under the
     // preparing screen; the record-sales queue pushed over it and
     // popped back to it. Loading/error get fresh navigators.
-    AppLocalization.languageCode = locale.languageCode;
     return MaterialApp(
       // The record-sales coordinator pushes its queue and shows its
       // notices through these keys, from above the Navigator.

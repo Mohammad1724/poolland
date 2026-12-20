@@ -192,7 +192,8 @@ void main() {
   group('H3 safety copy', () {
     test('wipe keeps the PIN and leaves no safety copy behind', () async {
       await repo.addCustomer(name: 'Keep me');
-      await repo.setPin('1234');
+      // Non-trivial PIN: setPin refuses easy guesses like 1234.
+      await repo.setPin('2468');
       await repo.wipeAll();
       expect(repo.customers, isEmpty);
       expect(repo.hasAppLock, isTrue, reason: 'wipe must not drop the PIN');

@@ -34,6 +34,11 @@ class _OnboardingPageState extends State<OnboardingPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
+      // Demo data first: setupDone swaps this page out at once, so a
+      // failing demo load after it went unreported (the page was gone)
+      // and left a half-seeded ledger. loadDemoData keeps the settings,
+      // so they are read only after it finishes.
+      if (demo) await repo.loadDemoData();
       final s = repo.settings.copyWith(
         businessName: _name.text.trim().isEmpty
             ? 'My VPN Business'.tr
@@ -42,7 +47,6 @@ class _OnboardingPageState extends State<OnboardingPage> {
         setupDone: true,
       );
       await repo.updateSettings(s);
-      if (demo) await repo.loadDemoData();
     } catch (e) {
       if (mounted) {
         showSnack(
@@ -69,13 +73,21 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Align(
               alignment: AlignmentDirectional.centerEnd,
               child: TextButton(
-                onPressed: () => repo.updateSettings(
-                  repo.settings.copyWith(
-                    languageCode: repo.settings.languageCode == 'fa'
-                        ? 'en'
-                        : 'fa',
-                  ),
-                ),
+                onPressed: () async {
+                  // The prefilled default name follows the language,
+                  // unless the user already typed their own.
+                  final keptDefault = _name.text == 'My VPN Business'.tr;
+                  await repo.updateSettings(
+                    repo.settings.copyWith(
+                      languageCode: repo.settings.languageCode == 'fa'
+                          ? 'en'
+                          : 'fa',
+                    ),
+                  );
+                  if (keptDefault && mounted) {
+                    _name.text = 'My VPN Business'.tr;
+                  }
+                },
                 child: Text(
                   repo.settings.languageCode == 'fa' ? 'English' : 'فارسی',
                 ),
@@ -166,7 +178,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                     AmountField(
                       controller: _cash,
                       label: 'VPN opening cash balance (optional)'.tr,
-                      currency: 'IRT',
+                      currency: repo.settings.baseCurrency,
                       validator: (_) => null,
                     ),
                   ],
