@@ -299,9 +299,25 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
         return;
       }
 
-      final messages = await smsAccess.readInbox();
-      final added = repo.importInboxSms(messages);
-      if (!mounted || !showResult) return;
+      // Only messages from the active bank rules are read, so a phone full
+      // of OTP and promo texts cannot push older bank SMS out of the window.
+      final rules = repo.activeSmsRules;
+      final result = await smsAccess.readBankInbox(
+        senderHints: rules.expand((rule) => rule.senderHints).toList(),
+        bodyHints: rules.expand((rule) => rule.bodyHints).toList(),
+      );
+      final added = repo.importInboxSms(result.messages);
+      if (!mounted) return;
+      if (result.truncated) {
+        // Never silently: older bank messages were left unread.
+        showMessengerSnack(
+          messenger,
+          'Read limit reached; some older bank messages were not read.',
+          error: true,
+        );
+        return;
+      }
+      if (!showResult) return;
       showMessengerSnack(
         messenger,
         added > 0
@@ -599,6 +615,8 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 10),
+        _retentionCard(context, repo),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -633,6 +651,57 @@ class _SmsPageState extends State<SmsPage> with WidgetsBindingObserver {
               child: _SmsHistoryCard(entry: entry),
             ),
       ],
+    );
+  }
+
+  /// How long the text of reviewed bank SMS stays on the device. The
+  /// review status, amount and recorded transaction are kept regardless.
+  Widget _retentionCard(BuildContext context, AppRepository repo) {
+    final current = repo.smsBodyRetentionDays;
+    const options = <int>[30, 90, 365, 0];
+    String label(int days) => days == 0
+        ? 'Forever'.tr
+        : days == 365
+        ? '1 year'.tr
+        : '{days} days'.trArgs({'days': Fmt.number(days)});
+    return CardBox(
+      key: const ValueKey('sms_retention_card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Keep the text of reviewed SMS for'.tr,
+            style: const TextStyle(
+              fontSize: FontSizes.body,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'After this, only the amount and review result are kept; recorded transactions are not affected.'
+                .tr,
+            style: TextStyle(
+              fontSize: FontSizes.caption,
+              height: 1.5,
+              color: SemanticColors.of(context).muted,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final days in options)
+                AppChoiceChip(
+                  label: Text(label(days)),
+                  showCheckmark: false,
+                  selected: current == days,
+                  onSelected: (_) => repo.setSmsBodyRetentionDays(days),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -781,6 +850,26 @@ class _SmsCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
+              if (!sms.senderTrusted)
+                TagChip(
+                  'Not from a bank sender',
+                  icon: Icons.gpp_maybe_rounded,
+                  color: SemanticColors.of(context).expense,
+                  dense: true,
+                ),
+              if (repo.isPossibleDuplicateSms(sms))
+                TagChip(
+                  'Possible duplicate',
+                  icon: Icons.content_copy_rounded,
+                  color: SemanticColors.of(context).warning,
+                  dense: true,
+                ),
+              if (sms.unitAssumed)
+                TagChip(
+                  'Check the unit',
+                  color: SemanticColors.of(context).warning,
+                  dense: true,
+                ),
               if (sms.cardMask != null)
                 TagChip(
                   'Card {card}'.trArgs({'card': sms.cardMask}),
@@ -1032,7 +1121,11 @@ class _SmsHistoryCard extends StatelessWidget {
             runSpacing: 6,
             children: [
               TagChip(
-                recorded ? 'Recorded'.tr : 'Rejected'.tr,
+                recorded
+                    ? 'Recorded'.tr
+                    : entry.wasDuplicate
+                    ? 'Set aside as duplicate'.tr
+                    : 'Rejected'.tr,
                 color: statusColor,
                 dense: true,
               ),
@@ -1074,7 +1167,9 @@ class _SmsHistoryCard extends StatelessWidget {
           ],
           const SizedBox(height: 8),
           Text(
-            entry.message.body,
+            entry.message.body.trim().isEmpty
+                ? 'Message text removed after the retention period'.tr
+                : entry.message.body,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -1083,7 +1178,7 @@ class _SmsHistoryCard extends StatelessWidget {
               color: SemanticColors.of(context).muted,
             ),
           ),
-          if (entry.wasRejected) ...[
+          if (entry.wasRejected && entry.message.body.trim().isNotEmpty) ...[
             const SizedBox(height: 6),
             Align(
               alignment: AlignmentDirectional.centerStart,

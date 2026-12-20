@@ -140,6 +140,7 @@ void main() {
     });
 
     tearDown(() async {
+      await repo.flushSmsDuplicates();
       await store.close();
       await tmp.delete(recursive: true);
     });
@@ -248,12 +249,18 @@ void main() {
       expect(repo.balanceOf(repo.customerById(customer.id)!), -50000);
     });
 
-    test('approving one twin rejects the queued twin for good', () async {
+    test('approving one twin sets the queued twin aside for good', () async {
+      // Twins must share proof of being one event: here the bank's
+      // reference number (finding 1 of the SMS review).
       final at = DateTime(2026, 12, 13, 12);
-      final first = sms('twin-a', 'واریز مبلغ 100,000 تومان', date: at);
+      final first = sms(
+        'twin-a',
+        'واریز مبلغ 100,000 تومان پیگیری 778899',
+        date: at,
+      );
       final twin = sms(
         'twin-b',
-        'بانک ملت واریز مبلغ 100,000 تومان کارت 6104********1234',
+        'بانک ملت واریز مبلغ 100,000 تومان کارت 6104********1234 پیگیری 778899',
         date: at.add(const Duration(seconds: 40)),
       );
       expect(first.isTransaction, isTrue);
@@ -265,20 +272,26 @@ void main() {
 
       expect(repo.smsSuggestions, isEmpty);
       expect(repo.transactions, hasLength(1));
-      expect(store.loadSmsState()[twin.key], 'rejected');
+      expect(store.loadSmsState()[twin.key], 'duplicate');
+      expect(
+        repo.smsHistory.where((e) => e.wasDuplicate).single.key,
+        twin.key,
+        reason: 'the set-aside duplicate stays visible in the history',
+      );
 
       // A later sync must not resurrect the twin as a second payment.
       final added = repo.importInboxSms([
         SmsMessage(
           id: 'twin-b',
           address: 'BANKMELAT',
-          body: 'بانک ملت واریز مبلغ 100,000 تومان کارت 6104********1234',
+          body:
+              'بانک ملت واریز مبلغ 100,000 تومان کارت 6104********1234 پیگیری 778899',
           date: at.add(const Duration(seconds: 40)),
         ),
         SmsMessage(
           id: 'twin-c',
           address: 'BANKMELAT',
-          body: 'واریز مبلغ 100,000 تومان مانده 500,000 تومان',
+          body: 'واریز مبلغ 100,000 تومان مانده 500,000 تومان پیگیری 778899',
           date: at.add(const Duration(minutes: 1)),
         ),
       ]);
@@ -288,7 +301,11 @@ void main() {
 
     test('a twin arriving after approval is not queued', () async {
       final at = DateTime(2026, 12, 13, 12);
-      final first = sms('late-a', 'واریز مبلغ 100,000 تومان', date: at);
+      final first = sms(
+        'late-a',
+        'واریز مبلغ 100,000 تومان مانده 900,000 تومان',
+        date: at,
+      );
       repo.smsSuggestions = [first];
       await repo.approveSms(first, scope: TxnScope.business);
       expect(repo.smsSuggestions, isEmpty);
@@ -297,21 +314,32 @@ void main() {
         SmsMessage(
           id: 'late-b',
           address: 'BANKMELAT',
-          body: 'بانک ملت واریز مبلغ 100,000 تومان',
+          body: 'بانک ملت واریز مبلغ 100,000 تومان مانده 900,000 تومان',
           date: at.add(const Duration(minutes: 1)),
         ),
       ]);
       expect(added, 0, reason: 'twin of an approved message');
       expect(repo.smsSuggestions, isEmpty);
       expect(repo.transactions, hasLength(1));
+      // Not silently deleted: set aside as a duplicate the user can
+      // restore if it was a payment of its own.
+      expect(
+        repo.smsHistory.where((e) => e.wasDuplicate),
+        hasLength(1),
+        reason: 'the set-aside twin stays visible in the history',
+      );
     });
 
     test('rejecting one twin rejects the other', () async {
       final at = DateTime(2026, 12, 13, 12);
-      final first = sms('rej-a', 'واریز مبلغ 100,000 تومان', date: at);
+      final first = sms(
+        'rej-a',
+        'واریز مبلغ 100,000 تومان پیگیری 4455',
+        date: at,
+      );
       final twin = sms(
         'rej-b',
-        'بانک ملت واریز مبلغ 100,000 تومان',
+        'بانک ملت واریز مبلغ 100,000 تومان پیگیری 4455',
         date: at.add(const Duration(seconds: 30)),
       );
       repo.smsSuggestions = [first, twin];
@@ -319,7 +347,7 @@ void main() {
       await repo.rejectSms(first);
 
       expect(repo.smsSuggestions, isEmpty);
-      expect(store.loadSmsState()[twin.key], 'rejected');
+      expect(store.loadSmsState()[twin.key], 'duplicate');
     });
 
     test('twin key is exact about amount and currency', () {
@@ -327,7 +355,7 @@ void main() {
         message: SmsMessage(
           id: id,
           address: 'BLU-BANK',
-          body: 'body-$id',
+          body: 'body-$id پیگیری 555111',
           date: DateTime(2026, 12, 13, 12),
         ),
         bankName: 'Blu',

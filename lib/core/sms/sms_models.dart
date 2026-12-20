@@ -82,6 +82,12 @@ class SmsHistoryEntry {
   static const String approvedStatus = 'approved';
   static const String rejectedStatus = 'rejected';
 
+  /// Set automatically when a message was collapsed as a repeat of another
+  /// message describing the same bank event (same reference, same balance or
+  /// identical text). Shown with the rejected messages and restorable, but
+  /// kept distinct so the user can tell it was not their own rejection.
+  static const String duplicateStatus = 'duplicate';
+
   final String key;
   final SmsMessage message;
   final String status;
@@ -105,7 +111,11 @@ class SmsHistoryEntry {
   });
 
   bool get wasRecorded => status == approvedStatus;
-  bool get wasRejected => status == rejectedStatus;
+  bool get wasRejected =>
+      status == rejectedStatus || status == duplicateStatus;
+
+  /// Collapsed automatically as a duplicate, not rejected by the user.
+  bool get wasDuplicate => status == duplicateStatus;
 
   Map<String, dynamic> toMap() => {
     'key': key,
@@ -177,6 +187,22 @@ class ParsedSms {
   /// Short explanation of how the message was interpreted.
   final String note;
 
+  /// How the amount's unit was determined: 'rial' / 'toman' / 'usd' /
+  /// 'eur' when the SMS states it; 'rial?' / 'toman?' when taken from the
+  /// bank rule's default; 'unknown?' when neither the SMS nor a rule says.
+  /// A trailing `?` means the unit was assumed and the user should confirm.
+  final String amountUnit;
+
+  /// False when the bank was recognized only from words in the body and the
+  /// sender is a personal mobile number — the shape of a fake bank SMS.
+  /// Such a message is never [confident] and never auto-matched to a
+  /// customer, and the review UI warns about it.
+  final bool senderTrusted;
+
+  /// The user restored this message from the duplicates; it is never
+  /// collapsed into another message again.
+  final bool restored;
+
   /// The user pasted this message instead of the app reading it from the
   /// inbox. Unlike an inbox message, it may be recorded without a matched
   /// bank rule: pasting it and pressing record is an explicit decision by
@@ -196,10 +222,16 @@ class ParsedSms {
     this.confident = false,
     this.note = '',
     this.manual = false,
+    this.amountUnit = '',
+    this.senderTrusted = true,
+    this.restored = false,
   });
 
-  /// The same result, marked as a message the user pasted.
-  ParsedSms asManual() => ParsedSms(
+  /// The amount's unit was assumed, not stated in the SMS.
+  bool get unitAssumed => amountUnit.endsWith('?');
+
+  /// The same result with flags changed.
+  ParsedSms copyWith({bool? manual, bool? restored}) => ParsedSms(
     message: message,
     bankName: bankName,
     amount: amount,
@@ -211,8 +243,14 @@ class ParsedSms {
     reference: reference,
     confident: confident,
     note: note,
-    manual: true,
+    manual: manual ?? this.manual,
+    amountUnit: amountUnit,
+    senderTrusted: senderTrusted,
+    restored: restored ?? this.restored,
   );
+
+  /// The same result, marked as a message the user pasted.
+  ParsedSms asManual() => copyWith(manual: true);
 
   String get key => message.key;
 

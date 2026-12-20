@@ -793,6 +793,12 @@ class LocalStore {
     'categories': loadCategories().map((e) => e.toMap()).toList(),
     'plans': loadPlans().map((e) => e.toMap()).toList(),
     'smsRules': loadSmsRules().map((e) => e.toMap()).toList(),
+    // The user's SMS-text retention choice (0 = keep forever). It is
+    // a preference, not review state: carrying it in the backup is
+    // what stops a restore from silently resetting "keep forever"
+    // to a deleting default on the new phone. Optional on restore,
+    // so older backups without it still import.
+    'smsBodyRetentionDays': smsBodyRetentionDays(),
     'budgets': loadBudgets().map((e) => e.toMap()).toList(),
     'recurring': loadRecurring().map((e) => e.toMap()).toList(),
     'quickExpenses': loadQuickExpenses().map((e) => e.toMap()).toList(),
@@ -849,7 +855,11 @@ class LocalStore {
   ///    biometrics, failed-attempt throttle) and the SMS review state
   ///    belong to this phone, not the backup: restoring must neither
   ///    unlock the phone nor resurrect already-reviewed bank SMS as
-  ///    fresh suggestions that could be recorded twice. The in-memory
+  ///    fresh suggestions that could be recorded twice. The SMS-text
+  ///    retention choice is the exception that travels with the
+  ///    backup when the file carries it (older files preserve the
+  ///    local choice), so a restore never silently re-enables
+  ///    irreversible text deletion. The in-memory
   ///    review *queue* is cleared by the repository instead, since its
   ///    entries were parsed against the pre-restore rules/customers.
   ///
@@ -1029,6 +1039,27 @@ class LocalStore {
     // survive a restore: the sales they deduplicate may be in the
     // backup, and re-queueing them would invite recording them twice.
     final localRecordSalesConsumed = loadRecordSalesConsumedIds();
+    // The local SMS-text retention choice, for backups taken before
+    // the choice was carried in the file: restoring one must not
+    // reset "keep forever" (or any explicit choice) to a default.
+    final localSmsBodyRetention = meta.get(_smsBodyRetentionKey);
+    // A backup that carries the choice wins over the local one —
+    // that is the point of carrying it. Validate before touching
+    // disk, like everything else in the file.
+    final retentionRaw = data['smsBodyRetentionDays'];
+    int? restoredSmsBodyRetention;
+    if (retentionRaw != null) {
+      if (retentionRaw is! num ||
+          !retentionRaw.isFinite ||
+          retentionRaw < 0 ||
+          retentionRaw > 36500 ||
+          retentionRaw != retentionRaw.roundToDouble()) {
+        throw const FormatException(
+          'Invalid SMS retention days in backup.',
+        );
+      }
+      restoredSmsBodyRetention = retentionRaw.toInt();
+    }
 
     final settingsRaw = data['settings'];
     if (settingsRaw is! Map) {
@@ -1455,6 +1486,10 @@ class LocalStore {
         _dataSchemaKey: fileDataSchema,
         if (localRecordSalesConsumed.isNotEmpty)
           _recordSalesConsumedKey: localRecordSalesConsumed,
+        if (restoredSmsBodyRetention != null)
+          _smsBodyRetentionKey: restoredSmsBodyRetention
+        else if (localSmsBodyRetention != null)
+          _smsBodyRetentionKey: localSmsBodyRetention,
         // The restored category set is authoritative: without these
         // flags ensureSeeded would resurrect personal categories the
         // user had deleted before taking the backup. An empty set is
@@ -1609,36 +1644,77 @@ class LocalStore {
   // ---------- App-lock attempt throttle (device-local) ----------
   static const _pinFailuresKey = 'pinFailedAttempts';
   static const _pinLockedUntilKey = 'pinLockedUntilMs';
+  static const _pinLockMsKey = 'pinLockDurationMs';
+  static const _pinLockElapsedStartKey = 'pinLockElapsedStartMs';
+  static const _pinLastFailureKey = 'pinLastFailureMs';
 
-  /// Consecutive wrong PINs and the current lockout deadline, if any.
+  /// Consecutive wrong PINs and the current lockout, if any.
   /// Kept in `meta`, outside settings, so it never enters a backup file
   /// and a restore cannot reset the throttle.
-  ({int failures, DateTime? lockedUntil}) pinAttemptState() {
+  ///
+  /// [lockedUntil] is wall-clock and only used for display and as a
+  /// fallback. The lockout itself is enforced on a clock the user cannot
+  /// set: [lockMs] is its length and [lockElapsedStart] the device's
+  /// time-since-boot when it began (null where that clock is unavailable).
+  /// [lastFailureAt] detects the wall clock being moved backwards.
+  ({
+    int failures,
+    DateTime? lockedUntil,
+    int? lockMs,
+    int? lockElapsedStart,
+    DateTime? lastFailureAt,
+  })
+  pinAttemptState() {
     final failures = (meta.get(_pinFailuresKey) as num?)?.toInt() ?? 0;
     final lockedMs = (meta.get(_pinLockedUntilKey) as num?)?.toInt();
+    final lastMs = (meta.get(_pinLastFailureKey) as num?)?.toInt();
     return (
       failures: failures < 0 ? 0 : failures,
       lockedUntil: lockedMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(lockedMs),
+      lockMs: (meta.get(_pinLockMsKey) as num?)?.toInt(),
+      lockElapsedStart: (meta.get(_pinLockElapsedStartKey) as num?)?.toInt(),
+      lastFailureAt: lastMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(lastMs),
     );
   }
 
   Future<void> savePinAttemptState({
     required int failures,
     DateTime? lockedUntil,
-  }) => _savePinAttemptState((failures: failures, lockedUntil: lockedUntil));
+    int? lockMs,
+    int? lockElapsedStart,
+    DateTime? lastFailureAt,
+  }) => _savePinAttemptState((
+    failures: failures,
+    lockedUntil: lockedUntil,
+    lockMs: lockMs,
+    lockElapsedStart: lockElapsedStart,
+    lastFailureAt: lastFailureAt,
+  ));
 
   Future<void> _savePinAttemptState(
-    ({int failures, DateTime? lockedUntil}) state,
+    ({
+      int failures,
+      DateTime? lockedUntil,
+      int? lockMs,
+      int? lockElapsedStart,
+      DateTime? lastFailureAt,
+    })
+    state,
   ) {
-    // One putAll so both keys land in memory (and in the write queue)
+    // One putAll so every key lands in memory (and in the write queue)
     // synchronously: a reader immediately after a wrong PIN — or an
     // app restart racing the disk write — sees the new throttle state,
-    // never half of it. Null means "no lockout" on read-back.
+    // never part of it. Null means "no lockout" on read-back.
     return meta.putAll({
       _pinFailuresKey: state.failures < 0 ? 0 : state.failures,
       _pinLockedUntilKey: state.lockedUntil?.millisecondsSinceEpoch,
+      _pinLockMsKey: state.lockMs,
+      _pinLockElapsedStartKey: state.lockElapsedStart,
+      _pinLastFailureKey: state.lastFailureAt?.millisecondsSinceEpoch,
     });
   }
 
@@ -1708,7 +1784,7 @@ class LocalStore {
 
   // ---------- Bank SMS ----------
   /// Review status for each SMS: compact key → status.
-  /// Possible statuses: approved | rejected.
+  /// Possible statuses: approved | rejected | duplicate.
   Map<String, String> loadSmsState() {
     final out = <String, String>{};
     for (final e in smsState.values) {
@@ -1732,7 +1808,8 @@ class LocalStore {
         final m = Map<String, dynamic>.from(e);
         final status = m['status'];
         if (status != SmsHistoryEntry.approvedStatus &&
-            status != SmsHistoryEntry.rejectedStatus) {
+            status != SmsHistoryEntry.rejectedStatus &&
+            status != SmsHistoryEntry.duplicateStatus) {
           continue;
         }
         if (m['message'] is! Map) continue;
@@ -1764,6 +1841,64 @@ class LocalStore {
   }
 
   Future<void> deleteSmsState(String key) => smsState.delete(key);
+
+  // ---------- SMS body retention ----------
+  static const _smsBodyRetentionKey = 'smsBodyRetentionDays';
+
+  /// Default retention for the text of reviewed bank SMS: keep it
+  /// forever. Deleting the text is irreversible — a pruned message
+  /// can never be reviewed or restored again — so it is opt-in only:
+  /// the user must explicitly pick a retention period in the SMS
+  /// page before anything is dropped. (An explicit earlier choice
+  /// stored in `meta` is untouched by this default.)
+  static const int defaultSmsBodyRetentionDays = 0;
+
+  /// Days to keep the text of reviewed SMS; 0 keeps it forever. Stored in
+  /// `meta`, and carried in backups (see [exportAll]) so a restore
+  /// cannot silently reset the choice; a backup without it preserves
+  /// the local choice instead.
+  int smsBodyRetentionDays() {
+    final v = (meta.get(_smsBodyRetentionKey) as num?)?.toInt();
+    if (v == null || v < 0) return defaultSmsBodyRetentionDays;
+    return v;
+  }
+
+  Future<void> setSmsBodyRetentionDays(int days) =>
+      meta.put(_smsBodyRetentionKey, days < 0 ? 0 : days);
+
+  /// Blank the message text (and sender) of review records older than the
+  /// retention period. Records themselves stay, so a pruned message is
+  /// still recognized as already reviewed and is never queued again.
+  /// Returns how many records were pruned.
+  Future<int> pruneSmsBodies({DateTime? now, int? retentionDays}) async {
+    final days = retentionDays ?? smsBodyRetentionDays();
+    if (days <= 0) return 0;
+    final cutoff = (now ?? DateTime.now())
+        .subtract(Duration(days: days))
+        .millisecondsSinceEpoch;
+    final updates = <dynamic, dynamic>{};
+    for (final key in smsState.keys) {
+      final e = smsState.get(key);
+      if (e is! Map) continue;
+      final at = (e['at'] as num?)?.toInt();
+      if (at == null || at > cutoff) continue;
+      final message = e['message'];
+      if (message is! Map) continue;
+      final body = '${message['body'] ?? ''}';
+      if (body.isEmpty && e['bodyPruned'] == true) continue;
+      final record = Map<String, dynamic>.from(e);
+      record['message'] = {
+        ...Map<String, dynamic>.from(message),
+        'body': '',
+        'address': '',
+      };
+      record['bodyPruned'] = true;
+      updates[key] = record;
+    }
+    if (updates.isEmpty) return 0;
+    await smsState.putAll(updates);
+    return updates.length;
+  }
 
   Future<void> clearSmsState() => smsState.clear();
 

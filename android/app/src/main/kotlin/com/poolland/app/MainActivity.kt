@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.WindowManager
 import java.io.File
@@ -43,6 +44,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val RECORD_SALES_CHANNEL_NAME = "poolland/record_sales"
         private const val APP_TASK_CHANNEL_NAME = "poolland/app_task"
         private const val WINDOW_SECURITY_CHANNEL_NAME = "poolland/window_security"
+        private const val CLOCK_CHANNEL_NAME = "poolland/clock"
         private const val WINDOW_SECURITY_PREFS = "poolland_window_security"
         private const val WINDOW_SECURITY_KEY = "flag_secure"
     }
@@ -110,6 +112,18 @@ class MainActivity : FlutterFragmentActivity() {
                     applyWindowSecurity(secure)
                     result.success(null)
                 }
+                else -> result.notImplemented()
+            }
+        }
+
+        // Time since boot for the PIN throttle: unlike the wall clock, the
+        // user cannot move it forward to end a lockout early.
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CLOCK_CHANNEL_NAME,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "elapsedRealtime" -> result.success(SystemClock.elapsedRealtime())
                 else -> result.notImplemented()
             }
         }
@@ -306,27 +320,32 @@ class MainActivity : FlutterFragmentActivity() {
         result.success(null)
     }
 
+    // MainActivity is exported (launcher), so any app can send it
+    // ACTION_OPEN_REVIEW. The payload is therefore never read from the
+    // intent: only a random token is, and the SMS is looked up in the
+    // receiver's app-private store. An unknown token (a forged intent) is
+    // ignored, so no other app can plant a "bank" SMS in the review queue.
     private fun pendingSmsNotification(source: Intent?): Map<String, Any>? {
         if (source?.action != SmsArrivalContract.ACTION_OPEN_REVIEW) return null
-        val address = source.getStringExtra(SmsArrivalContract.EXTRA_ADDRESS).orEmpty()
-        val body = source.getStringExtra(SmsArrivalContract.EXTRA_BODY).orEmpty()
-        val date = source.getLongExtra(SmsArrivalContract.EXTRA_DATE, 0L)
-        if (body.isBlank() || date <= 0L) return null
+        val token = source.getStringExtra(SmsArrivalContract.EXTRA_TOKEN)
+        val payload = SmsArrivalPayloads.load(this, token) ?: return null
         return mapOf(
-            "id" to "arrival-$date-${body.hashCode()}",
-            "address" to address,
-            "body" to body,
-            "date" to date,
+            "id" to "arrival-${payload.date}-${payload.body.hashCode()}",
+            "address" to payload.address,
+            "body" to payload.body,
+            "date" to payload.date,
         )
     }
 
     private fun clearPendingSmsNotification() {
         val current = intent ?: return
         if (current.action != SmsArrivalContract.ACTION_OPEN_REVIEW) return
+        SmsArrivalPayloads.remove(
+            this,
+            current.getStringExtra(SmsArrivalContract.EXTRA_TOKEN),
+        )
         current.action = null
-        current.removeExtra(SmsArrivalContract.EXTRA_ADDRESS)
-        current.removeExtra(SmsArrivalContract.EXTRA_BODY)
-        current.removeExtra(SmsArrivalContract.EXTRA_DATE)
+        current.removeExtra(SmsArrivalContract.EXTRA_TOKEN)
     }
 
     private fun acknowledgePendingSmsNotification(call: MethodCall): Boolean {
@@ -412,10 +431,17 @@ class MainActivity : FlutterFragmentActivity() {
             return
         }
 
+        val senderHints = call.argument<List<String>>("senderHints")
+        val bodyHints = call.argument<List<String>>("bodyHints")
+        // With hints, only bank messages are returned and the whole window
+        // is walked; without them (older Dart side), the old newest-N read.
+        val filtered = senderHints != null || bodyHints != null
         val requestedLimit = call.argument<Int>("limit") ?: 500
-        val limit = requestedLimit.coerceIn(1, 1000)
-        val sinceMillis = call.argument<Long>("sinceMillis")
+        val limit = requestedLimit.coerceIn(1, if (filtered) 2000 else 1000)
+        val sinceMillis = call.argument<Number>("sinceMillis")?.toLong()
             ?: System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        val senderHintSet = senderHints.orEmpty().toSet()
+        val bodyHintSet = bodyHints.orEmpty().toSet()
 
         // Inbox queries can touch hundreds of provider rows; keep that work
         // off the UI thread. Only the bounded recent window is returned to Dart.
@@ -429,25 +455,49 @@ class MainActivity : FlutterFragmentActivity() {
                     arrayOf(sinceMillis.toString()),
                     "date DESC",
                 )
+                var truncated = false
                 cursor?.use { rows ->
                     val idColumn = rows.getColumnIndexOrThrow("_id")
                     val addressColumn = rows.getColumnIndexOrThrow("address")
                     val bodyColumn = rows.getColumnIndexOrThrow("body")
                     val dateColumn = rows.getColumnIndexOrThrow("date")
-                    while (messages.size < limit && rows.moveToNext()) {
+                    while (rows.moveToNext()) {
                         val body = rows.getString(bodyColumn).orEmpty()
                         if (body.isBlank()) continue
+                        val address = rows.getString(addressColumn).orEmpty()
+                        if (filtered &&
+                            !SmsCandidateDetector.matchesBankRule(
+                                address,
+                                body,
+                                senderHintSet,
+                                bodyHintSet,
+                            )
+                        ) {
+                            continue
+                        }
+                        if (messages.size >= limit) {
+                            truncated = true
+                            break
+                        }
                         messages.add(
                             mapOf(
                                 "id" to rows.getLong(idColumn).toString(),
-                                "address" to rows.getString(addressColumn).orEmpty(),
+                                "address" to address,
                                 "body" to body,
                                 "date" to rows.getLong(dateColumn),
                             ),
                         )
                     }
                 }
-                runOnUiThread { result.success(messages) }
+                if (filtered) {
+                    val payload = mapOf(
+                        "messages" to messages,
+                        "truncated" to truncated,
+                    )
+                    runOnUiThread { result.success(payload) }
+                } else {
+                    runOnUiThread { result.success(messages) }
+                }
             } catch (_: SecurityException) {
                 runOnUiThread {
                     result.error(
