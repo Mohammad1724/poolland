@@ -18,6 +18,20 @@ void main() {
     expect(strings, isNot(contains('Tap to review')));
   });
 
+  test('receiver component is re-asserted on app start', () {
+    final receiver = File(
+      'android/app/src/main/kotlin/com/poolland/app/SmsReceivedReceiver.kt',
+    ).readAsStringSync();
+    final activity = File(
+      'android/app/src/main/kotlin/com/poolland/app/MainActivity.kt',
+    ).readAsStringSync();
+    // Manifest disables the component; if its runtime state is reset
+    // while the opt-in preference stays on, the switch shows enabled
+    // but nothing arrives. Startup must heal the drift.
+    expect(receiver, contains('fun reassert(context: Context)'));
+    expect(activity, contains('SmsArrivalPreferences.reassert(this)'));
+  });
+
   test('receiver keeps the amount out of the public version', () {
     final receiver = File(
       'android/app/src/main/kotlin/com/poolland/app/SmsReceivedReceiver.kt',

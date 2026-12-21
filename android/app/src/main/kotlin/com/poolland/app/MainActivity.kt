@@ -74,6 +74,7 @@ class MainActivity : FlutterFragmentActivity() {
         val secure = getSharedPreferences(WINDOW_SECURITY_PREFS, MODE_PRIVATE)
             .getBoolean(WINDOW_SECURITY_KEY, true)
         applyWindowSecurity(secure)
+        SmsArrivalPreferences.reassert(this)
     }
 
     private fun applyWindowSecurity(secure: Boolean) {

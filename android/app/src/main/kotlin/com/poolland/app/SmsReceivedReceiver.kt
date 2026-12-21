@@ -107,6 +107,28 @@ internal object SmsArrivalPreferences {
         )
     }
 
+    /**
+     * Re-assert the receiver component from the stored opt-in. The
+     * manifest disables the component, and its runtime enabled state
+     * can be reset outside the app (package update, OEM battery
+     * management) while the preference stays on — the switch then
+     * shows enabled but no SMS ever reaches the receiver. Called on
+     * every app start so the two can never drift apart silently.
+     */
+    fun reassert(context: Context) {
+        if (!isEnabled(context)) return
+        val component = ComponentName(context, SmsReceivedReceiver::class.java)
+        if (context.packageManager.getComponentEnabledSetting(component) !=
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        ) {
+            context.packageManager.setComponentEnabledSetting(
+                component,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
+
     fun updateRules(
         context: Context,
         senderHints: List<String>,
