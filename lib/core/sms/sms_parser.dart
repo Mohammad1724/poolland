@@ -248,6 +248,15 @@ class SmsParser {
   }) {
     final body = normalize(msg.body);
     final address = normalize(msg.address).toUpperCase();
+    // Telecom package notices are never bank transactions, even when a
+    // body hint or a stray amount-like number (package volume, USSD code)
+    // would otherwise match a bank rule.
+    if (isTelecomPackageNotice(msg.address, body)) {
+      return ParsedSms(
+        message: msg,
+        note: 'Non-transaction message (password, code, or notification)'.tr,
+      );
+    }
     final match = findRuleMatch(
       address,
       body,
@@ -316,6 +325,59 @@ class SmsParser {
   static final RegExp _personalNumberRe = RegExp(
     r'^(?:\+98|0098|98|0)?9\d{9}$',
   );
+
+  /// Sender ids of the mobile operators. Their package/balance notices
+  /// carry volume, duration and USSD numbers that must never be read as a
+  /// bank amount.
+  static const Set<String> _telecomSenderTokens = <String>{
+    'HAMRAH',
+    'HAMRAHAVAL',
+    'MCI',
+    'IRANCELL',
+    'MTN',
+    'RIGHTEL',
+    'همراه',
+    'ایرانسل',
+    'رایتل',
+  };
+
+  /// Whether [address]/[body] is a telecom operator notice — a known
+  /// operator sender, or an internet-package notice (volume/expiry/free
+  /// tariff) that states no currency amount. A genuine bank SMS about
+  /// buying a package states its amount in ریال/تومان and is kept.
+  /// Mirrored natively in SmsCandidateDetector.
+  static bool isTelecomPackageNotice(String address, String body) {
+    final normalizedBody = normalize(body);
+    final tokens = normalize(address)
+        .toUpperCase()
+        .split(_senderTokenSplitRe)
+        .where((t) => t.isNotEmpty)
+        .toSet();
+    final compact = tokens.join();
+    if (tokens.any(_telecomSenderTokens.contains) ||
+        _telecomSenderTokens.contains(compact)) {
+      return true;
+    }
+    final packageNotice =
+        normalizedBody.contains('بسته اینترنت') ||
+        normalizedBody.contains('حجم بسته') ||
+        normalizedBody.contains('مهلت زمانی بسته');
+    if (!packageNotice) return false;
+    final packageContext =
+        normalizedBody.contains('گیگابایت') ||
+        normalizedBody.contains('تعرفه آزاد') ||
+        normalizedBody.contains('تمدید خودکار') ||
+        normalizedBody.contains('فعالسازی بسته') ||
+        normalizedBody.contains('فعال سازی بسته');
+    if (!packageContext) return false;
+    final lower = normalizedBody.toLowerCase();
+    final statesCurrency =
+        lower.contains('ریال') ||
+        lower.contains('تومان') ||
+        lower.contains('rial') ||
+        lower.contains('toman');
+    return !statesCurrency;
+  }
 
   static List<ParsedSms> parseAll(
     Iterable<SmsMessage> messages, {
@@ -388,6 +450,19 @@ class SmsParser {
   static final RegExp _senderTokenSplitRe = RegExp(
     r'[^A-Z0-9\u0600-\u06FF]+',
   );
+
+  /// Digits of a phone-shaped sender without its country/trunk prefix, so
+  /// +989…, 09… and 9… forms of the same number compare equal.
+  static String _nationalDigits(String value) {
+    var digits = digitsOnly(value);
+    if (digits.startsWith('0098')) digits = digits.substring(4);
+    if (digits.length == 12 && digits.startsWith('98')) {
+      digits = digits.substring(2);
+    } else if (digits.length == 11 && digits.startsWith('0')) {
+      digits = digits.substring(1);
+    }
+    return digits;
+  }
   static final RegExp _allDigitsRe = RegExp(r'^\+?[0-9]+$');
 
   /// Sender-hint matching. Numeric hints (short codes) may appear inside a
@@ -405,6 +480,13 @@ class SmsParser {
     if (h.isEmpty || a.isEmpty) return false;
     if (a == h) return true;
     if (_allDigitsRe.hasMatch(h)) {
+      final hintDigits = digitsOnly(h);
+      // A full phone-shaped sender (Blu's mobile-shaped number, a landline
+      // service number) must match exactly, in any of its +98 / 0 / bare
+      // forms — never as a substring of a longer, different number.
+      if (hintDigits.length >= 10) {
+        return _nationalDigits(a) == _nationalDigits(h);
+      }
       return h.length >= 4 && a.contains(h);
     }
     final words =

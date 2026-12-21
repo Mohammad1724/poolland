@@ -81,6 +81,80 @@ void main() {
       expect(r.isTransaction, isTrue);
     });
 
+    test('Blu deposit from its mobile-shaped sender is trusted', () {
+      // Exact Blu format (name redacted); the sender is a full
+      // mobile-shaped number, so it must be allowlisted by number or the
+      // message is flagged non-bank and never notifies.
+      final r = p(
+        'بلو\n'
+        'واریز پول\n'
+        'مشتری عزیز، 2,700,000ریال به حساب شما نشست.\n'
+        'موجودی: 5,133,714 ریال\n'
+        '۱۵:۱۴\n'
+        '۱۴۰۵.۰۹.۳۰',
+        address: '+989999987641',
+      );
+
+      expect(r.bankName, 'Blu Bank');
+      expect(r.direction, SmsDirection.deposit);
+      expect(r.amount, 270000);
+      expect(r.balance, closeTo(513371.4, 0.1));
+      expect(r.senderTrusted, isTrue);
+      expect(r.confident, isTrue);
+      expect(r.isTransaction, isTrue);
+    });
+
+    test('the same Blu text from another personal number stays untrusted',
+        () {
+      final r = p(
+        'بلو\nواریز پول\nمشتری عزیز، 2,700,000ریال به حساب شما نشست.\n'
+        'موجودی: 5,133,714 ریال',
+        address: '+989121234567',
+      );
+      expect(r.bankName, 'Blu Bank');
+      expect(r.senderTrusted, isFalse);
+      expect(r.confident, isFalse);
+    });
+
+    test('Hamrah Aval internet-package notice is not a bank transaction',
+        () {
+      // Exact operator format: volume/duration/USSD numbers, no currency.
+      const body = 'مشترک گرامی\n'
+          'حجم بسته اینترنت 25گیگابایت 30روزه (6 تا 12ظهر) شما به پایان '
+          'رسید. این بسته فاقد تمدید خودکار است. در صورت نداشتن بسته '
+          'اینترنت فعال، مصرف اینترنت شما از این پس با نرخ تعرفه آزاد '
+          'محاسبه خواهد شد.\n'
+          'جهت اطلاع از وضعیت بسته اینترنت خود کد\n'
+          '*100*10#\n'
+          'و جهت فعالسازی بسته اینترنت کد\n'
+          '*100#\n'
+          'را شماره گیری فرمایید.';
+      for (final sender in ['HAMRAH_AVAL', 'IRANCELL', '']) {
+        final r = p(body, address: sender);
+        expect(r.bankName, isNull, reason: sender);
+        expect(r.amount, 0, reason: sender);
+        expect(r.direction, SmsDirection.unknown, reason: sender);
+        expect(r.isTransaction, isFalse, reason: sender);
+        expect(r.isPotentialUnrecognizedTransaction, isFalse, reason: sender);
+      }
+      // Even a bank body hint in the text cannot resurrect it.
+      final withHint = p('$body\nویپاد', address: 'HAMRAH_AVAL');
+      expect(withHint.bankName, isNull);
+      expect(withHint.isTransaction, isFalse);
+    });
+
+    test('a bank SMS buying an internet package with an amount is kept',
+        () {
+      final r = p(
+        'بانک ملت\nخرید بسته اینترنت\nمبلغ: 500,000 ریال',
+        address: 'BANKMELAT',
+      );
+      expect(r.bankName, 'Mellat Bank');
+      expect(r.direction, SmsDirection.withdraw);
+      expect(r.amount, 50000);
+      expect(r.isTransaction, isTrue);
+    });
+
     test('Recognizes Sina Bank separately from Blu Bank', () {
       final r = p(
         'بانک سینا\nواریز مبلغ 2,500,000 ریال\nمانده (بدون مسدودی): 8,000,000 ریال',

@@ -152,7 +152,18 @@ const List<BankRule> builtinBankRules = <BankRule>[
   BankRule(
     id: 'blu',
     bankName: 'Blu Bank',
-    senderHints: ['BLU', 'BLUBANK', 'BLU BANK', 'BLU-BANK', 'بلوبانک', 'بلو بانک'],
+    // Blu also sends from a full mobile-shaped number; without it in the
+    // allowlist the message matched only by body, was flagged as coming
+    // from a personal (non-bank) sender, and never notified.
+    senderHints: [
+      'BLU',
+      'BLUBANK',
+      'BLU BANK',
+      'BLU-BANK',
+      'بلوبانک',
+      'بلو بانک',
+      '989999987641',
+    ],
     bodyHints: [
       'بلوبانک',
       'بلو بانک',

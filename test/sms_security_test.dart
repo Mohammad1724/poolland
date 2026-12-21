@@ -218,6 +218,36 @@ void main() {
       expect(SmsParser.senderMatchesHint('BANKMELLAT', 'MELLAT'), isTrue);
       expect(SmsParser.senderMatchesHint('+98100010000', '100010000'), isTrue);
     });
+
+    test('full phone-shaped senders match exactly in every form', () {
+      // Blu's allowlisted number: +98, domestic and bare forms are the
+      // same sender; a longer or different number never matches.
+      for (final sender in [
+        '+989999987641',
+        '989999987641',
+        '09999987641',
+        '9999987641',
+        '+98 999-998-7641',
+      ]) {
+        expect(
+          SmsParser.senderMatchesHint(sender, '989999987641'),
+          isTrue,
+          reason: sender,
+        );
+      }
+      for (final sender in [
+        '+989999987642',
+        '+9899999876410',
+        '099999876410',
+        '+989121234567',
+      ]) {
+        expect(
+          SmsParser.senderMatchesHint(sender, '989999987641'),
+          isFalse,
+          reason: sender,
+        );
+      }
+    });
   });
 
   group('Customer matching (finding 4)', () {

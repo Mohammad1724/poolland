@@ -32,6 +32,26 @@ void main() {
     expect(activity, contains('SmsArrivalPreferences.reassert(this)'));
   });
 
+  test('receiver rejects telecom package notices and matches Blu exactly',
+      () {
+    final receiver = File(
+      'android/app/src/main/kotlin/com/poolland/app/SmsReceivedReceiver.kt',
+    ).readAsStringSync();
+    // Both native paths (arrival notification and inbox filter) reject
+    // operator package notices before any bank-hint matching.
+    expect(receiver, contains('fun isTelecomPackageNotice'));
+    expect(receiver, contains('"HAMRAH"'));
+    expect(receiver, contains('بسته اینترنت'));
+    expect(
+      'if (isTelecomPackageNotice(address, body)) return false'
+          .allMatches(receiver)
+          .length,
+      2,
+    );
+    // Full phone-shaped senders (Blu) match exactly, not by substring.
+    expect(receiver, contains('nationalDigits(address)'));
+  });
+
   test('receiver keeps the amount out of the public version', () {
     final receiver = File(
       'android/app/src/main/kotlin/com/poolland/app/SmsReceivedReceiver.kt',

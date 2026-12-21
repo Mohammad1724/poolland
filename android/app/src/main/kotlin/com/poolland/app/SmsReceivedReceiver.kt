@@ -213,11 +213,69 @@ internal object SmsCandidateDetector {
     private val senderTokenSplit = Regex("""[^A-Z0-9\u0600-\u06FF]+""")
     private val leadingLetter = Regex("""^[A-Z\u0600-\u06FF]""")
 
+    // Mobile-operator sender ids: their package notices are never bank
+    // transactions. Mirrors SmsParser.isTelecomPackageNotice.
+    private val telecomSenderTokens = setOf(
+        "HAMRAH", "HAMRAHAVAL", "MCI", "IRANCELL", "MTN", "RIGHTEL",
+        "همراه", "ایرانسل", "رایتل",
+    )
+
+    /**
+     * Whether this is a telecom operator notice — a known operator sender,
+     * or an internet-package notice (volume/expiry/free tariff) stating no
+     * currency amount. A genuine bank SMS about buying a package states
+     * its amount in ریال/تومان and is kept.
+     */
+    fun isTelecomPackageNotice(address: String, body: String): Boolean {
+        val normalizedBody = normalize(body)
+        val tokens = normalize(address).uppercase(Locale.ROOT)
+            .split(senderTokenSplit).filter { it.isNotEmpty() }
+        if (tokens.any { it in telecomSenderTokens } ||
+            tokens.joinToString("") in telecomSenderTokens
+        ) {
+            return true
+        }
+        val packageNotice = normalizedBody.contains("بسته اینترنت") ||
+            normalizedBody.contains("حجم بسته") ||
+            normalizedBody.contains("مهلت زمانی بسته")
+        if (!packageNotice) return false
+        val packageContext = normalizedBody.contains("گیگابایت") ||
+            normalizedBody.contains("تعرفه آزاد") ||
+            normalizedBody.contains("تمدید خودکار") ||
+            normalizedBody.contains("فعالسازی بسته") ||
+            normalizedBody.contains("فعال سازی بسته")
+        if (!packageContext) return false
+        val lower = normalizedBody.lowercase(Locale.ROOT)
+        val statesCurrency = lower.contains("ریال") ||
+            lower.contains("تومان") ||
+            lower.contains("rial") ||
+            lower.contains("toman")
+        return !statesCurrency
+    }
+
+    /** Digits without country/trunk prefix: +989…, 09… and 9… compare equal. */
+    private fun nationalDigits(value: String): String {
+        var digits = toLatinDigits(value).filter { it.isDigit() }
+        if (digits.startsWith("0098")) digits = digits.substring(4)
+        digits = when {
+            digits.length == 12 && digits.startsWith("98") -> digits.substring(2)
+            digits.length == 11 && digits.startsWith("0") -> digits.substring(1)
+            else -> digits
+        }
+        return digits
+    }
+
     /** Same rules as SmsParser.senderMatchesHint. */
     private fun senderMatchesHint(address: String, hint: String): Boolean {
         if (hint.isEmpty() || address.isEmpty()) return false
         if (address == hint) return true
         if (hint.all { it.isDigit() || it == '+' }) {
+            // A full phone-shaped sender (e.g. Blu's mobile-shaped number)
+            // must match exactly in any +98 / 0 / bare form, never as a
+            // substring of a longer, different number.
+            if (hint.filter { it.isDigit() }.length >= 10) {
+                return nationalDigits(address) == nationalDigits(hint)
+            }
             return hint.length >= 4 && address.contains(hint)
         }
         if (hint.length < 3) return false
@@ -322,6 +380,7 @@ internal object SmsCandidateDetector {
         senderHints: Set<String>,
         bodyHints: Set<String>,
     ): Boolean {
+        if (isTelecomPackageNotice(address, body)) return false
         val normalizedAddress = normalize(address).uppercase(Locale.ROOT)
         if (senderHints.any {
                 senderMatchesHint(normalizedAddress, normalize(it).uppercase(Locale.ROOT))
@@ -344,6 +403,8 @@ internal object SmsCandidateDetector {
         senderHints: Set<String>,
         bodyHints: Set<String>,
     ): Boolean {
+        // Telecom package notices never notify, whatever the hints say.
+        if (isTelecomPackageNotice(address, body)) return false
         val normalizedAddress = normalize(address).uppercase(Locale.ROOT)
         val normalizedBody = normalize(body)
         val amountBody = toLatinDigits(normalizedBody)
