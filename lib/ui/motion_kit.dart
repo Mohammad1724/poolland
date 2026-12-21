@@ -4,7 +4,7 @@ import 'dart:math' as math;
 // src/widgets/gesture_detector.dart, next to RawGestureDetector.
 import 'package:flutter/gestures.dart'
     show DragStartBehavior, VerticalDragGestureRecognizer, VelocityTracker;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/haptics.dart';
 import 'design.dart';

@@ -1,8 +1,10 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    hide GlobalCupertinoLocalizations, GlobalMaterialLocalizations;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:poolland/core/format_utils.dart';
 import 'package:poolland/core/localization.dart';
@@ -169,7 +171,7 @@ void main() {
       expect(find.bySemanticsLabel('Edit'), findsNothing);
       expect(find.bySemanticsLabel('Delete'), findsNothing);
       // Invoking the custom action runs the operation without a swipe.
-      tester.binding.pipelineOwner.semanticsOwner!.performAction(
+      row.owner!.performAction(
         row.id,
         ui.SemanticsAction.customAction,
         actions.first,
